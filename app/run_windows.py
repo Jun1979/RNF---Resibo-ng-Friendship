@@ -30,13 +30,22 @@ def _browser() -> str | None:
     return next((c for c in cands if c and os.path.exists(c)), None)
 
 
-def _open_window(url: str, profile: Path):
+def browser_args(exe: str, url: str, profile: Path, fullscreen: bool) -> list[str]:
+    common = [f"--user-data-dir={profile}", "--no-first-run", "--noerrdialogs", "--disable-infobars",
+              "--disable-pinch", "--overscroll-history-navigation=0",
+              "--autoplay-policy=no-user-gesture-required"]
+    if not fullscreen:
+        return [exe, f"--app={url}", "--window-size=1024,640"] + common
+    if "msedge" in exe.lower():
+        return [exe, "--kiosk", url, "--edge-kiosk-type=fullscreen"] + common
+    return [exe, "--kiosk", f"--app={url}"] + common            # leave with Alt+F4
+
+
+def _open_window(url: str, profile: Path, fullscreen: bool = False):
     exe = _browser()
     if exe:
         try:
-            subprocess.Popen([exe, f"--app={url}", "--window-size=1024,640",
-                              f"--user-data-dir={profile}", "--no-first-run",
-                              "--autoplay-policy=no-user-gesture-required"])
+            subprocess.Popen(browser_args(exe, url, profile, fullscreen))
             return
         except OSError:
             pass
@@ -50,14 +59,16 @@ def main() -> int:
         srv = kiosk.create_server(app, PORT)
     except OSError:
         print(f"Port {PORT} is busy. Is the booth already running? Close it and try again.")
-        input("Press Enter to close...")
+        if sys.stdin is not None and sys.stdin.isatty():
+            input("Press Enter to close...")
         return 1
     url = f"http://127.0.0.1:{srv.server_address[1]}/"
     print("Resibo ng Friendship - Windows test copy")
     print("Booth :", url)
     print("Admin : tap the small 'Admin' button on the first screen (first time: you set a PIN)")
     print("Close this window to stop the booth.")
-    threading.Thread(target=lambda: (time.sleep(1.0), _open_window(url, data / "browser-profile")),
+    fullscreen = bool(app.settings.get().get("win_fullscreen"))
+    threading.Thread(target=lambda: (time.sleep(1.0), _open_window(url, data / "browser-profile", fullscreen)),
                      daemon=True).start()
     try:
         srv.serve_forever()

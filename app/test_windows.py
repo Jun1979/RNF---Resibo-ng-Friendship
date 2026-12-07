@@ -181,3 +181,31 @@ def test_lan_ips_home_wifi_before_vpn(monkeypatch):
     monkeypatch.setattr(sk, "getaddrinfo", lambda *a, **k: fake)
     ips = kiosk.lan_ips()
     assert ips.index("192.168.254.20") < ips.index("169.254.1.1") < ips.index("100.113.109.60")
+
+
+def test_autostart_script_roundtrip(monkeypatch, tmp_path):
+    import winstartup
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    root = tmp_path / "RNF"
+    msg = winstartup.apply(True, root)
+    f = winstartup.startup_dir() / winstartup.NAME
+    assert f.exists() and "pythonw.exe" in f.read_text() and "run_windows.py" in f.read_text()
+    assert "start" in msg.lower()
+    winstartup.apply(False, root)
+    assert not f.exists()
+    winstartup.apply(False, root)                       # turning it off twice is fine
+
+
+def test_kiosk_browser_args():
+    import run_windows as W
+    from pathlib import Path
+    a = W.browser_args(r"C:\x\chrome.exe", "http://127.0.0.1:8765/", Path("p"), True)
+    assert "--kiosk" in a and "--app=http://127.0.0.1:8765/" in a
+    e = W.browser_args(r"C:\x\msedge.exe", "http://127.0.0.1:8765/", Path("p"), True)
+    assert "--edge-kiosk-type=fullscreen" in e
+    w = W.browser_args(r"C:\x\chrome.exe", "http://127.0.0.1:8765/", Path("p"), False)
+    assert "--kiosk" not in w and "--window-size=1024,640" in w
+
+
+def test_kiosk_settings_validate():
+    assert S.validate_patch({"win_fullscreen": True, "win_autostart": False}) == {"win_fullscreen": True, "win_autostart": False}

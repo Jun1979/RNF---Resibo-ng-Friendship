@@ -36,6 +36,7 @@ import copy_share  # noqa: E402
 import humor as H  # noqa: E402
 import humor_api  # noqa: E402
 import printer as printer_mod  # noqa: E402
+import winstartup  # noqa: E402
 import qr as qr_mod  # noqa: E402
 from settings import Auth, Settings  # noqa: E402
 
@@ -241,6 +242,8 @@ class App:
     def admin_settings(self, body: dict) -> dict:
         self.settings.update(body)
         self.booth.apply_settings()
+        if "win_autostart" in body and sys.platform == "win32":
+            winstartup.apply(self.settings.get()["win_autostart"])
         return self.admin_state()
 
     def admin_logo(self, body: dict) -> dict:

@@ -40,6 +40,8 @@ DEFAULTS: dict = {
     "photo_size": "medium",       # photo width between the margins: small / medium / large
     "receipt_margin": 40,         # blank dots at each side of the receipt (8-96)
     "receipt_font": "small",      # small / normal / large
+    "win_fullscreen": False,      # Windows test copy: open the booth full screen (kiosk)
+    "win_autostart": False,       # Windows test copy: start the booth when Windows starts
     "item_one_line": True,        # each item on one line with its price
     "paper_width": 576,           # 576 = 80 mm paper, 384 = 58 mm paper
     "theme": "",
@@ -133,6 +135,8 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             if v not in ("small", "normal", "large"):
                 raise ValueError("receipt_font: small, normal or large")
             out[key] = v
+        elif key in ("win_fullscreen", "win_autostart"):
+            out[key] = _bool(v, key)
         elif key == "item_one_line":
             out[key] = _bool(v, key)
         elif key == "photo_size":

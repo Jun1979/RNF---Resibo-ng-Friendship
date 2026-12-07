@@ -50,3 +50,12 @@ Layout (Short / Full), Photo size, Side margin, Text size, at "Each item on one 
 ## Test ng QR
 - **Colored copy:** tingnan ang "Soft colored copy (QR)" sa taas. Sa 1st QR, "WIFI:..." ang laman; sa 2nd QR, ang link na `http://<IP ng PC>:<port>/c/...`.
 - **Promo QR sa receipt:** Admin > Business > "Promo link", ilagay ang https:// link, at lalabas ang QR sa baba ng receipt.
+
+## On-screen keyboard
+Lalabas sa ilalim ng admin screen kapag tinap ang kahit anong text field (ABC, 123/simbolo, ₱, ñ). Numeric pad sa mga number field. Hindi ito lumalabas sa PIN screen (may sariling number pad). `OK` = tapos, `▼` = itago.
+
+## Full screen at auto-start (Windows)
+Admin > Business > **Windows kiosk**:
+- *Open the booth full screen*: sa susunod na start, full screen na (labas gamit ang Alt+F4).
+- *Start the booth automatically when Windows starts*: gumagawa ng `RNF Booth.vbs` sa Startup folder ng Windows. Patayin ang check para tanggalin.
+Unverified sa totoong Windows. Gawin lang pagkatapos ng test, kapag dedicated na ang PC.
