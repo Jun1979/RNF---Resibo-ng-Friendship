@@ -172,3 +172,12 @@ def test_look_settings_validate():
             assert False, bad
         except ValueError:
             pass
+
+
+def test_lan_ips_home_wifi_before_vpn(monkeypatch):
+    import kiosk
+    import socket as sk
+    fake = [(None, None, None, None, (ip, 0)) for ip in ("100.113.109.60", "192.168.254.20", "169.254.1.1")]
+    monkeypatch.setattr(sk, "getaddrinfo", lambda *a, **k: fake)
+    ips = kiosk.lan_ips()
+    assert ips.index("192.168.254.20") < ips.index("169.254.1.1") < ips.index("100.113.109.60")

@@ -69,7 +69,12 @@ def lan_ips() -> list[str]:
             found.add(sk.getsockname()[0])
     except OSError:
         pass
-    return sorted(ip for ip in found if not ip.startswith("127."))
+    def rank(ip: str):                  # home/office Wi-Fi first; VPN-style 100.64/10 (Tailscale) last
+        a, b = (int(x) for x in ip.split(".")[:2])
+        home = ip.startswith("192.168.") or a == 10 or (a == 172 and 16 <= b <= 31)
+        vpn = a == 100 and 64 <= b <= 127
+        return (0 if home else 2 if vpn else 1, ip)
+    return sorted((ip for ip in found if not ip.startswith("127.")), key=rank)
 
 
 def run_hotspot_apply() -> str:
