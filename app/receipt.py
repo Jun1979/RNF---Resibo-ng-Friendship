@@ -1,7 +1,11 @@
 """RNF receipt generator: Resibo ng Friendship.
 
-Picks a store name, 4-6 items, a total and a closing line from content/humor
+Picks a store name, 4-6 items, a total, a "hula" (friendship fortune) and a
+closing line from the humor pool (content/humor plus the buyer's own lines)
 and renders a 1-bit receipt image for an ESC/POS thermal printer.
+
+The picks fit the situation: how many people are in the photo, the time of
+day and the weekday, so the receipt feels like it guessed their friendship.
 
 Two layouts:
   short - compact, fits a thermal roll with little paper (default)
@@ -13,23 +17,26 @@ No customer photo is ever written to disk here. render() takes a PIL image
 and returns a new image; the caller decides what to do with it.
 
 Usage:
-  python3 app/receipt.py --seed 7 --layout short --out /tmp/short.png
-  python3 app/receipt.py --seed 7 --layout full --width 384 --text
+  python3 app/receipt.py --seed 7 --people 3 --out /tmp/short.png --text
+  python3 app/receipt.py --seed 7 --layout full --width 384 --out /tmp/f.png
+  python3 app/receipt.py --custom data/humor_custom.json --out /tmp/mine.png
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
 import random
-import re
+import sys
 import textwrap
-from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation
+from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-HUMOR_DIR = Path(__file__).resolve().parent.parent / "content" / "humor"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from humor import (HUMOR_DIR, Context, CustomStore, Picker, Pool,  # noqa: E402,F401
+                   fill, load_pool)
+
 MONTHS = ["ENE", "FEB", "MAR", "ABR", "MAY", "HUN",
           "HUL", "AGO", "SET", "OKT", "NOB", "DIS"]
 
@@ -40,6 +47,7 @@ LABEL_CUSTOMER = "CUSTOMER"
 LABEL_SUKI = "SUKI SINCE"
 VALUE_SUKI = "NGAYON LANG"
 LABEL_FREE = "LIBRE"
+LABEL_HULA = "HULA:"
 NOTE_PAYMENT = "(Bayad: pagkakaibigan)"
 
 FONT_DIRS = [
@@ -50,11 +58,8 @@ FONT_DIRS = [
 
 
 # --------------------------------------------------------------------------
-# Humor pool
+# Receipt data
 # --------------------------------------------------------------------------
-_QTY_PREFIX = re.compile(r"^\d+\s*x\s+", re.IGNORECASE)
-
-
 @dataclass(frozen=True)
 class Item:
     qty: int
@@ -67,64 +72,6 @@ class Item:
 
 
 @dataclass
-class Pool:
-    store_names: list[str]
-    items: list[tuple[str, int]]
-    closings: list[str]
-    theme: str | None = None
-    theme_items: list[tuple[str, int]] = field(default_factory=list)
-    theme_closings: list[str] = field(default_factory=list)
-
-
-def _read_lines(path: Path):
-    for n, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        s = raw.strip()
-        if s and not s.startswith("#"):
-            yield n, s
-
-
-def parse_item(path: Path, n: int, line: str) -> tuple[str, int]:
-    """'Ganda|0' -> ('Ganda', 0). A leading '1x ' in the name is dropped."""
-    name, _, price = line.rpartition("|")
-    name = _QTY_PREFIX.sub("", name.strip())
-    try:
-        cents = int((Decimal(price.strip().replace(",", "")) * 100)
-                    .to_integral_value())
-    except InvalidOperation:
-        raise ValueError(f"{path}:{n}: bad price in {line!r}") from None
-    if not name or cents < 0:
-        raise ValueError(f"{path}:{n}: bad item {line!r}")
-    return name, cents
-
-
-def load_pool(humor_dir: Path = HUMOR_DIR, theme: str | None = None) -> Pool:
-    humor_dir = Path(humor_dir)
-    stores = [s for _, s in _read_lines(humor_dir / "store_names.txt")]
-    closings = [s for _, s in _read_lines(humor_dir / "closing.txt")]
-    path = humor_dir / "items.txt"
-    items = [parse_item(path, n, s) for n, s in _read_lines(path)]
-    if not (stores and closings and len(items) >= 6):
-        raise ValueError("humor pool too small (need stores, closings, 6+ items)")
-
-    pool = Pool(stores, items, closings)
-    if theme:
-        tpath = humor_dir / "themes" / f"{theme}.txt"
-        if not tpath.is_file():
-            have = sorted(p.stem for p in (humor_dir / "themes").glob("*.txt"))
-            raise ValueError(f"unknown theme {theme!r}; available: {have}")
-        pool.theme = theme
-        for n, s in _read_lines(tpath):
-            if "|" in s:
-                pool.theme_items.append(parse_item(tpath, n, s))
-            else:
-                pool.theme_closings.append(s)
-    return pool
-
-
-# --------------------------------------------------------------------------
-# Receipt data
-# --------------------------------------------------------------------------
-@dataclass
 class Receipt:
     store: str
     number: int
@@ -132,6 +79,8 @@ class Receipt:
     items: list[Item]
     closing: str
     customer: str = "SUKI"
+    hula: str | None = None
+    people: int | None = None
 
     @property
     def total_cents(self) -> int:
@@ -140,27 +89,46 @@ class Receipt:
 
 def make_receipt(pool: Pool, rng: random.Random | None = None, number: int = 1,
                  when: dt.datetime | None = None, n_items: int | None = None,
-                 customer: str = "SUKI") -> Receipt:
-    """Random receipt: 4-6 distinct items unless n_items is given."""
+                 customer: str = "SUKI", people: int | None = None,
+                 picker: Picker | None = None) -> Receipt:
+    """Random receipt: 4-6 distinct items unless n_items is given.
+
+    people: how many are in the photo (the touch UI asks "Ilan kayo?").
+    Unknown is fine; lines that need it are skipped.
+    picker: keeps a memory so the same lines are not printed again too soon.
+    """
     rng = rng or random.Random()
     when = when or dt.datetime.now()
+    picker = picker or Picker()
+    ctx = Context(when, people)
     n = n_items if n_items is not None else rng.randint(4, 6)
-    if not 1 <= n <= len(pool.items):
-        raise ValueError("n_items out of range for this pool")
+    if n < 1:
+        raise ValueError("n_items must be at least 1")
 
-    picked: list[tuple[str, int]] = []
+    chosen = []
     if pool.theme_items:  # occasion theme: guarantee up to 2 themed items
-        picked += rng.sample(pool.theme_items, min(2, len(pool.theme_items), n))
-    names = {p[0] for p in picked}
-    rest = [i for i in pool.items if i[0] not in names]
-    picked += rng.sample(rest, n - len(picked))
-    rng.shuffle(picked)
+        chosen += picker.pick("items", pool.theme_items, ctx, rng, pool.boost,
+                              k=min(2, n))
+    taken = frozenset(l.text for l in chosen)
+    chosen += picker.pick("items", pool.items, ctx, rng, pool.boost,
+                          k=n - len(chosen), exclude=taken)
+    if not chosen:
+        raise ValueError("no items fit this situation")
+    rng.shuffle(chosen)
+    items = [Item(rng.choices([1, 2, 3], [6, 3, 1])[0], l.text, l.cents)
+             for l in chosen]
 
-    items = [Item(rng.choices([1, 2, 3], [6, 3, 1])[0], name, cents)
-             for name, cents in picked]
-    closing = rng.choice(pool.theme_closings or pool.closings)
-    return Receipt(rng.choice(pool.store_names), number, when, items, closing,
-                   customer)
+    store = picker.pick("stores", pool.stores, ctx, rng, pool.boost)[0].text
+    closing_src = pool.theme_closings or pool.closings
+    closing_line = picker.pick("closings", closing_src, ctx, rng, pool.boost)
+    if not closing_line:  # theme lines may all be tagged for another situation
+        closing_line = picker.pick("closings", pool.closings, ctx, rng,
+                                   pool.boost)
+    closing = fill(closing_line[0], ctx, rng)
+    hula_line = picker.pick("hulas", pool.hulas, ctx, rng, pool.boost)
+    hula = fill(hula_line[0], ctx, rng) if hula_line else None
+    picker.save()
+    return Receipt(store, number, when, items, closing, customer, hula, people)
 
 
 def money(cents: int) -> str:
@@ -179,15 +147,19 @@ def receipt_text(r: Receipt, cols: int = 34) -> str:
     """Plain-text preview (terminal / tests). Not what the printer gets."""
     rule = "-" * cols
     out = [r.store.upper().center(cols), rule,
-           f"{LABEL_NO:<12}{r.number:04d}".ljust(cols),
-           f"{_date_text(r.when)}  {r.when:%H:%M}".center(cols), rule]
+           f"No. {r.number:04d}   {_date_text(r.when)} {r.when:%H:%M}".center(cols),
+           rule]
     for it in r.items:
         lines = wrap_text(it.name, cols - 4 - 8) or [""]
         for i, ln in enumerate(lines):
             left = (f"{it.qty}x  " if i == 0 else "    ") + ln
             right = _price_text(it.cents) if i == 0 else ""
             out.append(left.ljust(cols - 8) + right.rjust(8))
-    out += [rule, f"TOTAL: {money(r.total_cents)}".center(cols), rule]
+    out += [rule, f"TOTAL: {money(r.total_cents)}".center(cols), ""]
+    if r.hula:
+        out += [ln.center(cols)
+                for ln in wrap_text(f"{LABEL_HULA} {r.hula}", cols, True)]
+        out.append("")
     out += [ln.center(cols) for ln in wrap_text(r.closing, cols, True)]
     return "\n".join(out)
 
@@ -230,11 +202,14 @@ def code128b_modules(data: str) -> str:
 # --------------------------------------------------------------------------
 # Rendering
 # --------------------------------------------------------------------------
-def _find_fonts() -> tuple[str, str]:
+def _find_fonts() -> tuple[str, str, str]:
+    """(regular, bold, oblique) DejaVu Sans Mono paths."""
     for d in FONT_DIRS:
-        reg, bold = Path(d) / "DejaVuSansMono.ttf", Path(d) / "DejaVuSansMono-Bold.ttf"
+        reg = Path(d) / "DejaVuSansMono.ttf"
+        bold = Path(d) / "DejaVuSansMono-Bold.ttf"
+        obl = Path(d) / "DejaVuSansMono-Oblique.ttf"
         if reg.is_file() and bold.is_file():
-            return str(reg), str(bold)
+            return str(reg), str(bold), str(obl if obl.is_file() else reg)
     raise FileNotFoundError(
         "DejaVu Sans Mono not found; install fonts-dejavu-core or bundle the "
         "font in the repo (it is free to redistribute).")
@@ -267,8 +242,9 @@ class _Page:
         self.pad = 24 if width >= 576 else 16
         self.avail = width - 2 * self.pad
         size = 26 if width >= 576 else 22
-        reg, bold = _find_fonts()
+        reg, bold, obl = _find_fonts()
         self.f = ImageFont.truetype(reg, size)
+        self.fi = ImageFont.truetype(obl, size)
         self.fb = ImageFont.truetype(bold, size)
         self.fh = ImageFont.truetype(bold, int(size * 1.5))   # store name
         self.ft = ImageFont.truetype(bold, int(size * 1.7))   # total
@@ -395,9 +371,14 @@ def render(r: Receipt, photo: Image.Image, layout: str = "short",
     p.center(f"TOTAL:  {money(total)}", p.ft)
     if full:
         p.center(NOTE_PAYMENT, p.f)
-    p.gap(4)
+    p.gap(6)
     if full:
         p.rule()
+    if r.hula:
+        p.center(f"{LABEL_HULA} {r.hula}", p.fi)
+        p.gap(6)
+        if full:
+            p.rule()
     p.center(r.closing, p.fb)
     if full:
         p.gap(8)
@@ -439,6 +420,14 @@ def main(argv: list[str] | None = None) -> int:
                     help="dots: 576 = 80 mm paper, 384 = 58 mm paper")
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--number", type=int, default=1, help="receipt number")
+    ap.add_argument("--people", type=int, default=None,
+                    help="how many are in the photo (1, 2, 3, 4+); omit if unknown")
+    ap.add_argument("--when", type=dt.datetime.fromisoformat, default=None,
+                    help='fake the clock, e.g. "2026-12-12 21:00" (for demos/tests)')
+    ap.add_argument("--custom", type=Path, default=None,
+                    help="buyer's humor file (data/humor_custom.json)")
+    ap.add_argument("--history", type=Path, default=None,
+                    help="file that remembers recent picks (no quick repeats)")
     ap.add_argument("--theme", default=None,
                     help="birthday, kasal, debut, barkada, graduation")
     ap.add_argument("--photo", type=Path, default=None,
@@ -447,8 +436,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--text", action="store_true", help="print text preview")
     a = ap.parse_args(argv)
 
-    pool = load_pool(theme=a.theme)
-    r = make_receipt(pool, random.Random(a.seed), number=a.number)
+    custom = CustomStore(a.custom) if a.custom else None
+    pool = load_pool(theme=a.theme, custom=custom)
+    r = make_receipt(pool, random.Random(a.seed), number=a.number,
+                     people=a.people, picker=Picker(a.history), when=a.when)
     if a.text:
         print(receipt_text(r))
     if a.out:

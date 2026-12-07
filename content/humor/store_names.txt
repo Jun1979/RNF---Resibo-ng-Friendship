@@ -1,3 +1,5 @@
+# Store names for the receipt header. One per line.
+# Keep them short (about 30 characters or less); long ones wrap to 2 lines.
 TINDAHAN NI AteNG
 SARI-SARI PHOTO STORE
 Tindahan ni Kuya
@@ -6,3 +8,45 @@ Tambayan Store
 Suki Photo Store
 Tindahan ng Barkada
 Kapitbahay Store
+Tindahan ng Tropa
+Tropa Mart
+Barkada Mini Mart
+Resibo Express
+Kuya's Corner Store
+Ate's Corner Store
+Tindahan ni Mare
+Tindahan ni Pare
+Good Vibes Sari-Sari
+Tindahan ng Good Vibes
+Tsismis at Tawa Store
+Chika Corner
+Kwentuhan Store
+Tambayan 24/7
+Tindahan ng Alaala
+Alaala Mini Mart
+Kilig Mart
+Ngiti Mart
+Pwesto ng Barkada
+Suki Corner
+Suki ng Bayan
+Kapitbahay Photo Mart
+Tindahan sa Kanto
+Kanto Photo Store
+Kanto Kwentuhan
+Bida Corner
+Selfie Sari-Sari
+Sari-Sari Selfie Store
+Tawa Trading
+Pila Muna Store
+Walang Utang Store
+Libre Lang Store
+Tindahan ng Tunay na Kaibigan
+Sulit Photo Corner
+Bukas Hanggang Gabi Store
+Tindahan ng Mga Chika
+Tropa Trading Post
+Barkada Bazaar
+Asaran Mart
+Kulitan Corner
+Hirit Hub Store
+Throwback Tindahan

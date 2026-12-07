@@ -1,0 +1,73 @@
+# "Hula" lines: the friendship fortune printed on the receipt. This is the surprise part.
+# Keep each line about 70 characters or less (it prints in 2 lines on the short receipt). The word HULA is added by the printer..
+# Optional tags at the start: [solo] [duo] [trio] [group] [umaga] [tanghali] [hapon] [gabi] [weekend] [weekday]
+# A tagged line only shows when ALL its tags match, and tagged lines are favored over generic ones.
+# Placeholders (filled in when printing, so every receipt feels personal):
+#   {people}  number of people in words (isa, dalawa, tatlo...)  - only used when the group size is known
+#   {araw}    day of the week (Lunes... Linggo)
+#   {oras}    umaga / tanghali / hapon / gabi
+#   {percent} a number from 90 to 100
+#   {years}   a number: 5, 10, 15 ... 40
+
+# --- general ---
+You'll still be friends after {years} years. May resibo na.
+Your compatibility today is {percent}%. Verified ng tindahan.
+This {araw}, a brand new inside joke is born.
+Someone here will say "isa pa nga!" in 3... 2... 1...
+Someone will send this photo to the group chat tonight.
+One of you will say "Hindi ako nakangiti diyan." You were.
+This will become somebody's profile picture. Watch.
+One of you will suggest kain muna after this.
+Next lakad, one of you will be late. We all know who.
+The first one to say "uwi na tayo" will not go home.
+Nobody paid, pero may utang na tawa ang lahat.
+Lose this receipt and you'll be back for another one.
+You'll argue later kung sino ang pinaka-photogenic.
+Someone will ask "Sino magtatago ng resibo?" Nobody will answer.
+This {araw} {oras} will be remembered. Pramis.
+A reunion you haven't planned yet is coming. Abangan.
+One of you will repeat this story in {years} years.
+Someone will say "Bukas ulit?" Yes, bukas ulit.
+Your next group photo will be even better. Or worse. Same tawa.
+Tonight's tsismis will be about this picture.
+One of you will pretend na hindi masaya. Obvious naman.
+Sa susunod na pagkikita, kayo pa rin ang magkakasama. {percent}% sure.
+This photo will outlive three phone changes.
+Someone will ask for a retake. Request denied (joke).
+Someone will tag everyone here. Prepare.
+
+# --- people count ---
+[duo] Only you two know the real story behind this smile.
+[solo] Someone special will laugh when they see this.
+[solo] You came alone, but you'll leave with a story.
+[solo] Solo ka ngayon, but the tropa is just a text away.
+[solo] This {araw}, ikaw ang bida. Walang kokontra.
+[duo] Dalawa kayo ngayon, pero mas marami ang mag-aasaran later.
+[duo] One of you is louder. Alam na ninyo kung sino.
+[duo] Magkaibigan pa rin kayo sa {years} years. Promise.
+[duo] You'll fight later, pero {percent}% bati agad.
+[duo] One of you will say "Ikaw kasi eh." The other will laugh.
+[duo] Best friends confirmed. Compatibility: {percent}%.
+[trio] One of the three of you is always late. Alam na.
+[trio] Someone will say "Ako na lang kukuha ng picture." Always the same one.
+[trio] Kayong {people}, laging may isang nasa gitna ng usapan.
+[trio] Three friends, one group chat, a thousand memes.
+[group] Kayong {people}, may isang laging wala sa group photo.
+[group] No one will win the debate kung saan kakain.
+[group] One group chat, {people} people, one thousand unread messages.
+[group] At least one of you blinked. Don't check, just enjoy.
+[group] Kayong {people}, lagi pa ring magkakasama sa next gala.
+[group] Someone will say "Isa pa, hindi ako kasama!"
+
+# --- time of day / day of week ---
+[umaga] Ang aga ng saya ninyo. Baka maghapon na ito.
+[umaga] Morning picture, afternoon tawanan, night na ang kwentuhan.
+[tanghali] Lunch muna after this. Wala nang ibang plano.
+[hapon] Merienda ang susunod ninyong plano.
+[hapon] Hapon pa lang, may kwento na kayong pang-gabi.
+[gabi] Gabi na pero may energy pa kayo. Respect.
+[gabi] Tonight, this {oras} will be the funny part of the story.
+[weekend] This weekend will be replayed in your memory. Dalawang beses.
+[weekend] Gala mode activated. See you next {araw}.
+[weekday] Ang {araw} na ito ay mas maganda kasi kasama ninyo ang tropa.
+[weekday] Small break from work, big alaala. Sulit.

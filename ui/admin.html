@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Humor Admin</title>
+<style>
+  :root {
+    --bg: #f4f1ea; --card: #ffffff; --ink: #1d1b16; --muted: #6b665a;
+    --line: #e2ddd0; --accent: #c2410c; --accent-ink: #ffffff;
+    --ok: #15803d; --bad: #b91c1c; --chip: #efe9da; --chip-on: #fde4d0;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 16px;
+           background: var(--card); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 18px; margin: 0; }
+  #stats { color: var(--muted); font-size: 13px; flex: 1; }
+  main { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+         gap: 14px; padding: 14px; height: calc(100% - 55px); }
+  #left, #right { overflow-y: auto; min-height: 0; }
+  nav { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  nav button { padding: 9px 14px; border-radius: 10px; border: 1px solid var(--line);
+               background: var(--card); font: inherit; cursor: pointer; }
+  nav button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink);
+                                     border-color: var(--accent); }
+  nav .n { opacity: .7; font-size: 12px; margin-left: 4px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+          padding: 14px; margin-bottom: 12px; }
+  .card h2 { font-size: 15px; margin: 0 0 8px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 4px 0 8px; }
+  label.f { display: block; font-size: 13px; color: var(--muted); margin: 8px 0 3px; }
+  input[type=text], input[type=number], input[type=search] {
+    width: 100%; padding: 10px 12px; font: inherit; border: 1px solid var(--line);
+    border-radius: 10px; background: #fff; }
+  input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .row { display: flex; gap: 10px; align-items: flex-end; }
+  .row > * { flex: 1; }
+  .row > .shrink { flex: 0 0 140px; }
+  button.primary { padding: 10px 18px; border-radius: 10px; border: 0; cursor: pointer;
+                   background: var(--accent); color: var(--accent-ink); font: inherit;
+                   font-weight: 600; }
+  button.ghost { padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line);
+                 background: var(--card); font: inherit; cursor: pointer; }
+  button.x { border: 0; background: none; color: var(--bad); font-size: 20px;
+             cursor: pointer; padding: 0 6px; line-height: 1; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+  .chip { padding: 5px 10px; border-radius: 999px; background: var(--chip);
+          border: 1px solid transparent; font-size: 13px; cursor: pointer; user-select: none; }
+  .chip.on { background: var(--chip-on); border-color: var(--accent); }
+  .chip.static { cursor: default; font-size: 11px; padding: 1px 7px; }
+  .grp { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  ul.lines { list-style: none; margin: 0; padding: 0; }
+  ul.lines li { display: flex; align-items: center; gap: 8px; padding: 8px 2px;
+                border-top: 1px solid var(--line); }
+  ul.lines li:first-child { border-top: 0; }
+  ul.lines .t { flex: 1; word-break: break-word; }
+  ul.lines .off .t { text-decoration: line-through; color: var(--muted); }
+  .price { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .empty { color: var(--muted); padding: 6px 0; }
+  .check { display: flex; gap: 10px; align-items: center; cursor: pointer; margin: 4px 0; }
+  .sw { flex: none; width: 22px; height: 22px; accent-color: var(--accent); }
+  #previewBox { background: #d8d3c6; border-radius: 10px; padding: 14px; text-align: center; }
+  #previewBox img { max-width: 100%; box-shadow: 0 3px 12px rgba(0,0,0,.25); background: #fff;
+                    }
+  #previewErr { color: var(--bad); font-size: 13px; margin: 0 0 8px; }
+  #previewErr:empty { display: none; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .seg button { border: 0; background: var(--card); padding: 7px 12px; font: inherit; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+  .ctrl { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+           padding: 10px 16px; border-radius: 10px; color: #fff; background: var(--ink);
+           opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+  #toast.show { opacity: 1; } #toast.bad { background: var(--bad); } #toast.ok { background: var(--ok); }
+  .warn { background: #fef3c7; border: 1px solid #f59e0b; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; height: auto; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Humor Admin</h1>
+  <div id="stats">Loading…</div>
+</header>
+<main>
+  <section id="left">
+    <div id="warn"></div>
+    <nav id="tabs" role="tablist"></nav>
+    <div id="panel"></div>
+  </section>
+  <aside id="right">
+    <div class="card">
+      <h2>Receipt preview</h2>
+      <div class="ctrl">
+        <div class="seg" id="segLayout" role="group" aria-label="Layout"></div>
+        <div class="seg" id="segPeople" role="group" aria-label="Ilan sila?"></div>
+        <button class="ghost" id="btnNew">New preview</button>
+      </div>
+      <div id="previewErr"></div>
+      <div id="previewBox"><img id="previewImg" alt="Sample receipt"></div>
+      <p class="hint">Sample photo only. Each press of “New preview” picks new random lines, using your lines and the built-in ones.</p>
+    </div>
+  </aside>
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+"use strict";
+const KINDS = ["stores", "items", "closings", "hulas"];
+const SHORT = {stores: "Store names", items: "Items", closings: "Closing", hulas: "Hula"};
+const EXAMPLE = {
+  stores: "e.g. Tindahan ng Tropa",
+  items: "e.g. Tawa na hindi kayang i-delete",
+  closings: "e.g. Walang refund sa tawa.",
+  hulas: "e.g. Someone here will say “isa pa nga!” in 3… 2… 1…"
+};
+const TAG_LABEL = {solo: "1 tao", duo: "2 tao", trio: "3 tao", group: "4 o higit pa",
+  umaga: "umaga", tanghali: "tanghali", hapon: "hapon", gabi: "gabi",
+  weekend: "weekend", weekday: "weekday"};
+const FIELD_HELP = {people: "number of people (tatlo)", araw: "day of the week (Sabado)",
+  oras: "umaga / tanghali / hapon / gabi", percent: "90-100", years: "5, 10 … 40"};
+
+let S = null, tab = "stores", tagSel = new Set(), layout = "short", people = "";
+let previewTimer = null, previewToken = 0, search = "";
+
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v === true) e.setAttribute(k, "");
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) e.append(c instanceof Node ? c : document.createTextNode(c));
+  return e;
+}
+
+let toastTimer = null;
+function toast(msg, kind) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.className = "show " + (kind || "");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = "", 2600);
+}
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : {
+    method: "POST", headers: {"Content-Type": "application/json", "X-RNF": "1"},
+    body: JSON.stringify(body)};
+  const r = await fetch(path, opt);
+  const j = await r.json().catch(() => ({error: "Bad response"}));
+  if (!r.ok) throw new Error(j.error || "Error");
+  return j;
+}
+
+async function act(path, body, okMsg) {
+  try { S = await api(path, body); render(); schedulePreview(); if (okMsg) toast(okMsg, "ok"); return true; }
+  catch (e) { toast(e.message, "bad"); return false; }
+}
+
+function tagGroup(t) {
+  for (const g of ["people", "time", "day"]) if (S.tags[g].includes(t)) return g;
+}
+
+function tagChips(tags) {
+  return tags.map(t => h("span", {class: "chip static"}, TAG_LABEL[t] || t));
+}
+
+/* ---------- rendering ---------- */
+function render() {
+  const pe = S.pool_error;
+  document.getElementById("warn").replaceChildren(pe ? h("div", {class: "warn"}, pe) : "");
+  const c = S.counts;
+  document.getElementById("stats").textContent = c
+    ? `${c.stores} stores · ${c.items} items · ${c.closings} closing · ${c.hulas} hula · about ${fmtBig(S.variety)} possible receipts`
+    : "Pool is empty: turn on built-in lines or add your own";
+  const tabs = document.getElementById("tabs");
+  tabs.replaceChildren(...KINDS.map(k => h("button", {role: "tab", "aria-selected": String(tab === k),
+      onclick: () => { tab = k; tagSel.clear(); search = ""; render(); }},
+      SHORT[k], h("span", {class: "n"}, String(S.kinds[k].custom.length ? "+" + S.kinds[k].custom.length : "")))),
+    h("button", {role: "tab", "aria-selected": String(tab === "settings"),
+      onclick: () => { tab = "settings"; render(); }}, "Settings & backup"));
+  const panel = document.getElementById("panel");
+  panel.replaceChildren(tab === "settings" ? renderSettings() : renderKind(tab));
+  renderPreviewControls();
+}
+
+function fmtBig(n) {
+  if (n >= 1e15) return (n / 1e15).toFixed(0) + " quadrillion";
+  if (n >= 1e12) return (n / 1e12).toFixed(0) + " trillion";
+  if (n >= 1e9) return (n / 1e9).toFixed(0) + " billion";
+  if (n >= 1e6) return (n / 1e6).toFixed(0) + " million";
+  return String(n);
+}
+
+function renderKind(kind) {
+  const K = S.kinds[kind];
+  const text = h("input", {type: "text", id: "newText", maxlength: K.max_len,
+    placeholder: EXAMPLE[kind], autocomplete: "off"});
+  const price = kind === "items" ? h("input", {type: "number", id: "newPrice", min: "0",
+    step: "0.01", value: "0", inputmode: "decimal"}) : null;
+  const submit = async () => {
+    const ok = await act("/api/add", {kind, text: text.value, price: price ? price.value : "0",
+      tags: [...tagSel]}, "Added");
+    if (ok) { const t = document.getElementById("newText"); t.value = ""; t.focus(); }
+  };
+  text.addEventListener("keydown", e => { if (e.key === "Enter") submit(); });
+
+  const chipGroup = (label, tags) => [h("div", {class: "grp"}, label),
+    h("div", {class: "chips"}, tags.map(t => h("span", {class: "chip" + (tagSel.has(t) ? " on" : ""),
+      role: "button", tabindex: "0", "aria-pressed": String(tagSel.has(t)),
+      onclick: () => { const g = tagGroup(t);
+        for (const o of S.tags[g]) if (o !== t) tagSel.delete(o);
+        tagSel.has(t) ? tagSel.delete(t) : tagSel.add(t);
+        const keep = text.value, kp = price ? price.value : null; render();
+        document.getElementById("newText").value = keep;
+        if (kp !== null) document.getElementById("newPrice").value = kp; }},
+      TAG_LABEL[t])))];
+
+  const fields = (kind === "closings" || kind === "hulas") ? h("div", {},
+    h("div", {class: "grp"}, "Auto-fill (inserted when the receipt prints)"),
+    h("div", {class: "chips"}, S.fields.map(f => h("span", {class: "chip", role: "button", tabindex: "0",
+      title: FIELD_HELP[f], onclick: () => { const t = document.getElementById("newText");
+        const s = t.selectionStart ?? t.value.length;
+        t.value = t.value.slice(0, s) + "{" + f + "}" + t.value.slice(t.selectionEnd ?? s);
+        t.focus(); }}, "{" + f + "}")))) : "";
+
+  const add = h("div", {class: "card"},
+    h("h2", {}, "Add your own"),
+    h("p", {class: "hint"}, kind === "hulas"
+      ? "The hula is the friendship fortune. Write only the prediction; “HULA:” is added when printing."
+      : kind === "items" ? "Price 0 prints LIBRE."
+      : "Short lines look best on the receipt."),
+    h("div", {class: "row"}, h("div", {}, h("label", {class: "f", for: "newText"}, "Text"), text),
+      price ? h("div", {class: "shrink"}, h("label", {class: "f", for: "newPrice"}, "Price (₱)"), price) : ""),
+    h("div", {class: "hint"}, "Optional: choose tags so the line only shows in that situation."),
+    chipGroup("Ilan sila?", S.tags.people), chipGroup("Oras", S.tags.time), chipGroup("Araw", S.tags.day),
+    fields, h("div", {style: "margin-top:10px"}, h("button", {class: "primary", onclick: submit}, "Add")));
+
+  const mine = h("div", {class: "card"}, h("h2", {}, `Your lines (${K.custom.length})`),
+    K.custom.length ? h("ul", {class: "lines"}, K.custom.map(e => h("li", {},
+      h("span", {class: "t"}, e.text), kind === "items" && e.price && e.price !== "0" ? h("span", {class: "price"}, "₱" + e.price) : "",
+      tagChips(e.tags), h("button", {class: "x", title: "Delete", "aria-label": "Delete " + e.text,
+        onclick: () => { if (confirm("Delete this line?")) act("/api/delete", {kind, index: e.index}, "Deleted"); }}, "×"))))
+      : h("div", {class: "empty"}, "Nothing yet. Add your first line above; your lines show up more often than the built-in ones."));
+
+  const q = search.trim().toLowerCase();
+  const rows = K.builtin.filter(b => !q || b.text.toLowerCase().includes(q));
+  const on = K.builtin.filter(b => !b.disabled).length;
+  const search_in = h("input", {type: "search", placeholder: "Search built-in lines", value: search, id: "search"});
+  search_in.addEventListener("input", () => { search = search_in.value; renderBuiltinList(); });
+  const listBox = h("div", {id: "builtinList"});
+  const builtin = h("div", {class: "card"}, h("h2", {}, `Built-in lines (${on} of ${K.builtin.length} on)`),
+    h("p", {class: "hint"}, "Switch a line off if it does not suit your shop."), search_in, listBox);
+  function renderBuiltinList() {
+    const qq = search.trim().toLowerCase();
+    const r = K.builtin.filter(b => !qq || b.text.toLowerCase().includes(qq));
+    listBox.replaceChildren(r.length ? h("ul", {class: "lines"}, r.map(b => h("li", {class: b.disabled ? "off" : ""},
+      h("input", {type: "checkbox", class: "sw", checked: !b.disabled, "aria-label": b.text,
+        onchange: ev => act("/api/disable", {kind, text: b.text, disabled: !ev.target.checked})}),
+      h("span", {class: "t"}, b.text), kind === "items" && b.price && b.price !== "0.00" ? h("span", {class: "price"}, "₱" + b.price) : "",
+      tagChips(b.tags)))) : h("div", {class: "empty"}, "No match."));
+  }
+  renderBuiltinList();
+  return h("div", {}, add, mine, builtin);
+}
+
+function renderSettings() {
+  const inc = h("input", {type: "checkbox", class: "sw", checked: S.settings.include_builtin,
+    onchange: e => act("/api/settings", {include_builtin: e.target.checked})});
+  const boost = h("input", {type: "number", min: "1", max: "10", value: String(S.settings.custom_boost),
+    style: "width:90px", onchange: e => act("/api/settings", {custom_boost: e.target.value})});
+  const file = h("input", {type: "file", accept: "application/json,.json", id: "importFile", style: "display:none"});
+  const replace = h("input", {type: "checkbox", class: "sw", id: "replace"});
+  file.addEventListener("change", async () => {
+    const f = file.files[0]; if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      if (replace.checked && !confirm("Replace ALL your lines with this backup?")) return;
+      const ok = await act("/api/import", {data, replace: replace.checked});
+      if (ok) toast(`Imported ${S.import.added} line(s), skipped ${S.import.skipped}`, "ok");
+    } catch (e) { toast("That file is not a valid backup", "bad"); }
+    file.value = "";
+  });
+  return h("div", {},
+    h("div", {class: "card"}, h("h2", {}, "Mix"),
+      h("label", {class: "check"}, inc, h("span", {}, "Use the built-in lines too")),
+      h("p", {class: "hint"}, "Turn this off to print only your own lines (you need at least one store name, one item and one closing line)."),
+      h("label", {class: "f"}, "How much more often your own lines show up (1 = same, 10 = much more)"), boost),
+    h("div", {class: "card"}, h("h2", {}, "Backup"),
+      h("p", {class: "hint"}, "Save your lines to a file, or load them into another machine."),
+      h("div", {class: "ctrl"}, h("a", {href: "/api/export", download: "rnf-humor-backup.json"}, h("button", {class: "ghost"}, "Export backup")),
+        h("button", {class: "ghost", onclick: () => file.click()}, "Import backup…"), file),
+      h("label", {class: "check"}, replace, h("span", {}, "Replace my lines instead of merging"))));
+}
+
+/* ---------- preview ---------- */
+function renderPreviewControls() {
+  const seg = (id, opts, cur, set) => document.getElementById(id).replaceChildren(...opts.map(([v, label]) =>
+    h("button", {"aria-pressed": String(cur === v), onclick: () => { set(v); renderPreviewControls(); schedulePreview(); }}, label)));
+  seg("segLayout", [["short", "Short"], ["full", "Full"]], layout, v => layout = v);
+  seg("segPeople", [["", "Ilan?"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4+"]], people, v => people = v);
+}
+function schedulePreview() { clearTimeout(previewTimer); previewTimer = setTimeout(loadPreview, 150); }
+async function loadPreview() {
+  const token = ++previewToken, err = document.getElementById("previewErr");
+  const q = new URLSearchParams({layout, people, t: Date.now()});
+  try {
+    const r = await fetch("/api/preview.png?" + q);
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || "Preview failed"); }
+    const url = URL.createObjectURL(await r.blob());
+    if (token !== previewToken) return URL.revokeObjectURL(url);
+    const img = document.getElementById("previewImg");
+    const old = img.src; img.src = url; img.hidden = false;
+    document.getElementById("previewBox").hidden = false;
+    if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+    err.textContent = "";
+  } catch (e) {
+    if (token === previewToken) { err.textContent = "Preview: " + e.message;
+      document.getElementById("previewBox").hidden = true; }
+  }
+}
+document.getElementById("btnNew").addEventListener("click", loadPreview);
+
+(async function init() {
+  try { S = await api("/api/state"); render(); loadPreview(); }
+  catch (e) { document.getElementById("stats").textContent = "Cannot reach the admin server: " + e.message; }
+})();
+</script>
+</body>
+</html>

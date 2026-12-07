@@ -23,3 +23,7 @@ venv/
 Thumbs.db
 .vscode/
 .idea/
+
+# Buyer's own humor lines and pick history (per machine)
+data/
+*.corrupt

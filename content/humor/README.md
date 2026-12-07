@@ -9,6 +9,13 @@ Lines the receipt generator picks from at random. The humor is the main selling 
 - Bikol lines can be added by the owner. Put them in their own file (`bikol.txt`) so they can be reviewed separately.
 - One line per entry. Lines starting with `#` are comments.
 
+## Tags and auto-fill
+
+- A line can start with tags in brackets, e.g. `[duo gabi] text`. It then shows only when all its tags match. Tags: `solo duo trio group`, `umaga tanghali hapon gabi`, `weekend weekday` (one per group).
+- Closing and hula lines can use `{people} {araw} {oras} {percent} {years}`.
+- `hula.txt` is the friendship fortune; the printer adds the word HULA.
+- Buyers can add their own lines from the admin page (`ui/admin.html`); those are stored in `data/humor_custom.json`, not in this folder.
+
 ## Notes for the generator
 
 - A leading `1x ` in an item name is ignored (the generator picks the quantity).
@@ -18,8 +25,9 @@ Lines the receipt generator picks from at random. The humor is the main selling 
 
 | File | Use |
 |---|---|
-| `items.txt` | Fake receipt items, format `name|price` (price `0` = LIBRE) |
+| `items.txt` | Fake receipt items, format `name\|price` (price `0` = LIBRE) |
 | `closing.txt` | Last line under the total |
+| `hula.txt` | Friendship fortune printed above the closing line |
 | `store_names.txt` | Random store names for the header |
 | `themes/<theme>.txt` | Extra lines per occasion: birthday, kasal, debut, barkada, graduation. Lines with `\|` are items, lines without are closing lines |
 

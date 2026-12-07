@@ -1,3 +1,8 @@
+# Closing line under the total. One per line, about 60 characters or less.
+# Optional tags at the start: [solo] [duo] [trio] [group] [umaga] [tanghali] [hapon] [gabi] [weekend] [weekday]
+# Optional placeholders: {people} {araw} {oras} {percent} {years}  (see hula.txt)
+
+# --- starter lines ---
 Walang palitan ng mukha.
 Bawal ang utang sa pagkakaibigan.
 Keep this receipt. Proof na masaya tayo.
@@ -7,3 +12,74 @@ Hindi ito BIR receipt, pero legit ang saya.
 Ipakita sa barkada para may ebidensya.
 Ang ganda mo, hindi na kailangan ng discount.
 Paalala: ikaw ang pinakamagandang item dito.
+
+# --- general ---
+Friendship has no expiry date.
+Walang bawian ng tawa.
+No serious faces allowed dito.
+Present this receipt for one free hirit.
+Hindi nakakain, pero nakakabusog sa saya.
+Walang return policy sa tropa.
+Paalala: ang tropa, hindi nauubos.
+Thank you, babalik ka rin for sure!
+Ingat sa uwi, may utang pa kayong tawa.
+Next time, bagong pose naman.
+This is your official proof of saya.
+Laminate this. Collector's item na ito.
+Ipa-frame mo na, may sentimental value na ito.
+Isa pa? Balik ka lang anytime!
+Tawa is non-refundable.
+Walang pila sa true friends.
+All smiles paid in full.
+Paid in full: kwentuhan.
+Tandaan: kayo ang main character.
+Ibang klase talaga kayo.
+Sulit ang araw na ito.
+Show this at your next reunion.
+Nawala ang resibo? Balik lang, picture ulit.
+Thanks for the tiwala (and the tawa).
+We don't sell memories, we give them.
+Pang-scrapbook na ito.
+Bawal magtampo, may resibo na.
+Proof na masaya kayo, signed by the store.
+Warning: baka mapagkamalan kayong sikat.
+This receipt is valid hanggang sa susunod na tawa.
+No tax, no fees, puro saya lang.
+Kung may magtanong, sabihin mong legit ito.
+Share mo na sa group chat, para fair.
+Itago mo ito sa wallet, lucky charm na.
+Ang ganda ng samahan, at ang ganda ng picture.
+Pasensya na, walang change sa saya.
+Para sa susunod na throwback.
+Libre ang tawa, libre ang ngiti, libre ang resibo.
+Tindahan lang kami, pero tropa na rin kayo.
+Good job, mga bida!
+Come back when kulang ang saya.
+
+# --- people count ---
+[solo] Mag-isa ka man, may tropa ka dito.
+[solo] Next time, isama mo ang barkada!
+[solo] Solo mo ito, pero ikaw pa rin ang bida.
+[duo] Dalawa lang kayo pero parang isang barkada.
+[duo] Best friends, certified ng tindahan.
+[duo] Two of you, one very loud friendship.
+[duo] Kayong dalawa, panalo na.
+[trio] Tatlo kayo, kumpleto na ang kaguluhan.
+[trio] Trio goals, walang kokontra.
+[trio] Three is a crowd? Hindi dito.
+[group] Ang daming tao, pero iisa ang tawa.
+[group] Kumpleto ang tropa, kumpleto ang araw.
+[group] Group photo done. Debate sa pinaka-photogenic: pending.
+[group] Kayong {people}, walang iwanan.
+
+# --- time of day / day of week ---
+[gabi] Gabi na, uwi na (pero isa pang pose).
+[gabi] Ingat sa biyahe, malalim na ang gabi.
+[umaga] Magandang umaga, ang aga ng saya ninyo!
+[umaga] Almusal ng champions: tawa.
+[hapon] Hapon pa lang, ang saya na agad.
+[tanghali] Tanghali pa lang pero full charge na kayo.
+[weekend] Weekend na weekend, saya agad.
+[weekday] Pahinga muna sa trabaho, tama lang yan.
+[weekday] Ang saya ng {araw} ninyo ha.
+[weekend] Masarap talaga ang {araw} kapag may tropa.
