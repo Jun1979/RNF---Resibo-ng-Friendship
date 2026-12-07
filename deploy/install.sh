@@ -75,6 +75,6 @@ systemctl enable rnf-kiosk.service rnf-hotspot.service rnf-display.service
 echo "== 7/7 Done"
 cat <<'MSG'
 Reboot now:   sudo reboot
-Then on the booth screen press Ctrl+Shift+Alt+S (keyboard needed once) or tap the shop name 7 times,
+Then on the booth screen tap the small Admin button on the idle screen,
 create the admin PIN, and follow docs/BENCH_TEST.md.
 MSG

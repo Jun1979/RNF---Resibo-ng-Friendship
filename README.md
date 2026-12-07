@@ -9,7 +9,7 @@ Status: the whole app is written and tested in a software simulation (274 tests,
 1. Customer taps start, taps "Ilan kayo?" (1, 2, 3, 4+), smiles through a countdown, and sees the photo.
 2. Print: a 1-bit dithered photo plus a random receipt (store name or the buyer's business name, items, total, hula, closing line, optional logo and promo QR).
 3. Optional: "Want a soft colored copy? Scan this". Two QR codes (join the booth Wi-Fi, then open the photo). Photo only, no humor, kept in memory, link expires.
-4. Hidden admin (Ctrl+Shift+Alt+S, or tap the shop name 7 times) behind a PIN: business name, logo (Browse), promo QR, humor lines, printer, camera, coin, digital copy, PIN.
+4. Admin (small Admin button on the idle screen, then PIN pad on screen): business name, logo (Browse), promo QR, humor lines, printer, camera, coin, digital copy, PIN.
 
 ## Layout
 
@@ -32,7 +32,7 @@ python3 app/kiosk.py --data ./data                   # open http://127.0.0.1:876
 python3 -m pytest app -q                             # optional: needs pytest, playwright not needed
 ```
 
-With no settings the booth uses a test-pattern camera and a simulated printer, so you can click through the whole flow. Then open `/admin` (press Ctrl+Shift+Alt+S on the booth page), create a PIN and set up the printer and camera.
+With no settings the booth uses a test-pattern camera and a simulated printer, so you can click through the whole flow. Then open `/admin` (tap the small Admin button on the idle screen), create a PIN and set up the printer and camera.
 
 ## Install on the mini PC
 

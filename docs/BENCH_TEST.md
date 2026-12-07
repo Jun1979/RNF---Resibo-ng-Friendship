@@ -12,7 +12,7 @@ Nothing below has been run on real hardware yet. Do these in order on the mini P
 
 4. `sudo bash deploy/install.sh`, then `sudo reboot`. The booth should come up on the screen by itself.
 5. If the screen is sideways, edit `/etc/rnf/display.env` (`CAGE_ARGS=-r` rotates 90 degrees; repeat for 180 or 270), reboot, and check that taps land in the right place. Touch rotation with cage is unverified.
-6. Press Ctrl+Shift+Alt+S (keyboard once), create the admin PIN.
+6. Tap the small Admin button on the idle screen, create the admin PIN with the on-screen pad.
 
 ## C. Hardware checks (Admin screen)
 

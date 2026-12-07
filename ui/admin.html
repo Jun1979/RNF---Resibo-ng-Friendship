@@ -46,6 +46,11 @@
                    background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; }
   button.ghost { padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line);
                  background: var(--card); font: inherit; cursor: pointer; }
+  .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; max-width: 360px; }
+  .pad .key { padding: 9px 0; font: inherit; font-size: 20px; font-weight: 600; border-radius: 12px;
+              border: 1px solid var(--line); background: var(--card); cursor: pointer; }
+  .pad .key.fn { font-size: 15px; background: var(--chip); }
+  .pad .key:active { background: var(--chip-on); }
   button.x { border: 0; background: none; color: var(--bad); font-size: 20px; cursor: pointer; padding: 0 6px; line-height: 1; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
   .chip { padding: 5px 10px; border-radius: 999px; background: var(--chip); border: 1px solid transparent;
@@ -174,8 +179,18 @@ function card(title, ...kids) { return h("div", {class: "card"}, h("h2", {}, tit
 
 /* ---------- login ---------- */
 function loginView(hasPin) {
-  const pin = h("input", {type: "password", inputmode: "numeric", maxlength: 12, autocomplete: "off", "aria-label": "PIN"});
-  const pin2 = h("input", {type: "password", inputmode: "numeric", maxlength: 12, autocomplete: "off", "aria-label": "Repeat PIN"});
+  // inputmode "none": no virtual keyboard is needed, the on-screen number pad below fills the fields
+  const pin = h("input", {type: "password", inputmode: "none", maxlength: 12, autocomplete: "off", "aria-label": "PIN"});
+  const pin2 = h("input", {type: "password", inputmode: "none", maxlength: 12, autocomplete: "off", "aria-label": "Repeat PIN"});
+  let cur = pin;
+  pin.addEventListener("focus", () => { cur = pin; });
+  pin2.addEventListener("focus", () => { cur = pin2; });
+  const key = (label, fn, cls) => h("button", {type: "button", class: "key " + (cls || ""), onclick: fn}, label);
+  const pad = h("div", {class: "pad"},
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => key(String(n), () => { if (cur.value.length < 12) cur.value += n; })),
+    key("Clear", () => { cur.value = ""; }, "fn"),
+    key("0", () => { if (cur.value.length < 12) cur.value += "0"; }),
+    key("\u232B", () => { cur.value = cur.value.slice(0, -1); }, "fn"));
   const go = async () => {
     await run(async () => {
       if (!hasPin) {
@@ -188,11 +203,11 @@ function loginView(hasPin) {
   };
   pin.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
   pin2.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
-  $("view").replaceChildren(h("div", {class: "card", id: "login"},
+  $("view").replaceChildren(h("div", {class: "single"}, h("div", {class: "card", id: "login"},
     h("h2", {}, hasPin ? "Enter admin PIN" : "Create your admin PIN"),
     hasPin ? "" : h("p", {class: "hint"}, "6 to 12 digits. Keep it secret: it protects the settings of this booth."),
-    pin, hasPin ? "" : h("div", {style: "margin-top:8px"}, pin2),
-    h("div", {style: "margin-top:12px"}, h("button", {class: "primary", onclick: go}, hasPin ? "Open admin" : "Save PIN"))));
+    pin, hasPin ? "" : h("div", {style: "margin-top:8px"}, pin2), pad,
+    h("div", {style: "margin-top:12px"}, h("button", {class: "primary", onclick: go}, hasPin ? "Open admin" : "Save PIN")))));
   $("sections").replaceChildren(); $("btnOut").hidden = true;
   pin.focus();
 }
