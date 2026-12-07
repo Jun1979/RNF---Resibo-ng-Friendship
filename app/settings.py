@@ -20,7 +20,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-PRINTER_KINDS = ("sim", "device", "tcp", "winspool")
+PRINTER_KINDS = ("sim", "device", "tcp", "winspool", "winpage")
 HEADER_MODES = ("auto", "business", "random")
 BAUDS = (9600, 19200, 38400, 57600, 115200)
 LOGO_MAX = (360, 140)
@@ -181,11 +181,11 @@ def _printer(v) -> dict:
     host = _text(v.get("host", ""), "printer.host", 62)
     if kind == "device" and not _DEVICE_RE.match(dev):
         raise ValueError("printer.device: pick a detected printer from the list")
-    if kind == "winspool" and (not dev or not dev.isprintable() or dev != dev.strip()):
+    if kind in ("winspool", "winpage") and (not dev or not dev.isprintable() or dev != dev.strip()):
         raise ValueError("printer.device: pick a Windows printer from the list")
     if kind == "tcp" and not _HOST_RE.match(host):
         raise ValueError("printer.host: enter the printer's IP address")
-    return {"kind": kind, "device": dev if kind in ("device", "winspool") else "",
+    return {"kind": kind, "device": dev if kind in ("device", "winspool", "winpage") else "",
             "host": host if kind == "tcp" else "",
             "port": _int(v.get("port", 9100), "printer.port", 1, 65535),
             "cut": _bool(v.get("cut", True), "printer.cut")}

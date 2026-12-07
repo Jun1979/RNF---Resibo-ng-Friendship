@@ -9,7 +9,9 @@ from __future__ import annotations
 import glob
 import os
 import socket
+import subprocess
 import sys
+import tempfile
 import threading
 from pathlib import Path
 
@@ -131,6 +133,45 @@ class WinSpoolPrinter:
             sp.ClosePrinter(h)
 
 
+class WinPagePrinter:
+    """Windows test copy only: print the receipt as a picture on a normal printer (inkjet/laser)
+    through PowerShell + System.Drawing. Not for the real booth (that uses a thermal ESC/POS printer).
+    UNVERIFIED on real Windows. The picture is written to a temp file and deleted right after."""
+    kind = "winpage"
+    SCRIPT = Path(__file__).resolve().parent / "win_print.ps1"
+
+    def __init__(self, name: str):
+        self.name = name
+
+    def send(self, data: bytes):
+        if sys.platform != "win32":
+            raise PrinterError("Windows printing only works on Windows")
+        try:
+            img = decode(data)[0]
+        except Exception as e:                  # noqa: BLE001
+            raise PrinterError(f"cannot read the receipt picture: {e}") from None
+        fd, path = tempfile.mkstemp(suffix=".png", prefix="rnf_")
+        os.close(fd)
+        try:
+            img.convert("L").save(path, "PNG")
+            cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                   str(self.SCRIPT), "-Printer", self.name, "-Image", path]
+            try:
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=90,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except FileNotFoundError:
+                raise PrinterError("PowerShell was not found") from None
+            except subprocess.TimeoutExpired:
+                raise PrinterError("the printer took too long") from None
+            if r.returncode != 0:
+                raise PrinterError("printing failed: " + ((r.stderr or r.stdout).strip()[:160] or "unknown error"))
+        finally:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+
 class DevicePrinter:
     kind = "device"
 
@@ -176,6 +217,8 @@ def make_printer(cfg: dict):
         return DevicePrinter(cfg["device"])
     if k == "winspool":
         return WinSpoolPrinter(cfg["device"])
+    if k == "winpage":
+        return WinPagePrinter(cfg["device"])
     if k == "tcp":
         return TcpPrinter(cfg["host"], int(cfg.get("port", 9100)))
     raise PrinterError(f"unknown printer kind {k!r}")

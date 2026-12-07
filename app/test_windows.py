@@ -56,6 +56,33 @@ def test_winspool_setting_validation():
             pass
 
 
+def test_winpage_setting_and_command(monkeypatch, tmp_path):
+    ok = S._printer({"kind": "winpage", "device": "Canon G3030 series"})
+    assert ok["kind"] == "winpage" and ok["device"] == "Canon G3030 series"
+    img = Image.new("L", (576, 300), 255)
+    data = P.encode(img, 576, True)
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen["cmd"] = cmd
+        seen["exists"] = __import__("os").path.exists(cmd[-1])
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(P.sys, "platform", "win32")
+    monkeypatch.setattr(P.subprocess, "run", fake_run)
+    P.make_printer(ok).send(data)
+    assert seen["exists"] and seen["cmd"][-3] == "-Image" or seen["cmd"][-2] == "-Image"
+    assert "Canon G3030 series" in seen["cmd"] and "-ExecutionPolicy" in seen["cmd"]
+    assert not __import__("os").path.exists(seen["cmd"][-1])          # temp picture deleted
+    monkeypatch.setattr(P.subprocess, "run", lambda *a, **k: types.SimpleNamespace(returncode=1, stdout="", stderr="boom"))
+    try:
+        P.make_printer(ok).send(data)
+        assert False
+    except P.PrinterError as e:
+        assert "boom" in str(e)
+    assert P.WinPagePrinter.SCRIPT.exists()
+
+
 def test_winspool_refuses_off_windows():
     if sys.platform != "win32":
         p = P.make_printer({"kind": "winspool", "device": "X"})

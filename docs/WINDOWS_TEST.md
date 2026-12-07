@@ -20,7 +20,7 @@ Walang terminal commands: i-pull lang ang repo, tapos double-click.
 | Buong flow (idle, bilang ng tao, countdown, retake, print, done) | Oo |
 | Humor engine, receipt, admin, rotate | Oo |
 | Camera | Test pattern lagi. Kung na-install ang `opencv-python-headless`, lalabas ang webcam sa Admin > Camera |
-| Printer | **Simulator (default):** may button na "SIMULATED PRINTER: TAP TO SEE THE RECEIPT" sa done screen. **Windows printer:** Admin > Printer > "Windows printer" |
+| Printer | **Simulator (default):** may button na "SIMULATED PRINTER: TAP TO SEE THE RECEIPT" sa done screen. **Windows thermal printer:** Admin > Printer > "Windows thermal receipt printer (ESC/POS)". **Inkjet/laser (halimbawa Canon):** "Normal printer", ipi-print ang receipt bilang larawan sa gitna ng papel, para makita ang itsura |
 | Colored copy | Oo, sa parehong Wi-Fi/LAN ng PC. Admin > Digital copy: piliin ang address ng PC; ilagay sa "Booth Wi-Fi name/password" ang totoong Wi-Fi mo para mag-join ang phone sa unang QR. May firewall prompt ang Windows: Allow (Private network) |
 | Coin module | Wala (Linux booth lang) |
 | Wi-Fi hotspot helper | Wala (Linux booth lang) |
@@ -37,3 +37,9 @@ Tap ang maliit na **Admin** button sa unang screen. Unang beses: gagawa ka ng PI
 - "Port 8765 is busy": may bukas nang booth. I-close ito.
 - Walang webcam sa listahan: isara ang ibang app na gumagamit ng camera; Windows Settings > Privacy > Camera: allow desktop apps.
 - Hindi ma-install ang opencv: tuloy pa rin ang booth gamit ang test pattern.
+
+## Soft colored copy (QR)
+1. Admin > Digital copy: i-check ang "Offer a soft colored copy", piliin ang address ng PC (halimbawa 192.168.x.x), ilagay ang Wi-Fi name/password ng router mo, Save.
+2. Sa booth: pagkatapos ng print, tap "WANT A SOFT COLORED COPY? SCAN THIS".
+3. QR 1: sumali ang phone sa Wi-Fi (kung nasa Wi-Fi na, laktawan). QR 2: bubukas ang link ng photo. Dapat parehong network ang phone at PC.
+4. Windows Firewall prompt: Allow, Private network. Photo ay nasa memory lang at nabubura ang link pagkalipas ng ilang minuto o pag-DONE.
