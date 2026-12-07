@@ -397,7 +397,7 @@ function copyView() {
     ttl.el, dl.el, ssid.el, pw.el, ip.el, port.el,
     A.copy_server.error ? h("p", {class: "bad"}, A.copy_server.error) : "",
     h("div", {class: "ctrl"}, h("button", {class: "primary", onclick: save}, "Save"),
-      h("button", {class: "ghost", onclick: () => run(async () => (await api("/api/admin/hotspot/apply", {})).message, "Wi-Fi settings applied")}, "Apply Wi-Fi settings now"))));
+      A.platform === "linux" ? h("button", {class: "ghost", onclick: () => run(async () => (await api("/api/admin/hotspot/apply", {})).message, "Wi-Fi settings applied")}, "Apply Wi-Fi settings now") : "")));
 }
 
 /* ---------- Security & counters ---------- */
