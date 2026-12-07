@@ -27,7 +27,9 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
+
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import booth as booth_mod  # noqa: E402
@@ -180,6 +182,23 @@ class App:
         st["copy_url"] = url is not None
         return st
 
+    def stickers_list(self) -> dict:
+        s = self.settings.get()
+        items = companions_mod.enabled_items(self.booth.companions, s["companion_builtin"], s["sticker_off"])
+        return {"enabled": s["stickers_enabled"], "max": s["sticker_max"],
+                "items": [{"id": i, "name": n} for i, n in items]}
+
+    def sticker_png(self, item_id: str) -> bytes:
+        s = self.settings.get()
+        ok = {i for i, _ in companions_mod.enabled_items(self.booth.companions, s["companion_builtin"], s["sticker_off"])}
+        if item_id not in ok:
+            raise LookupError("no such sticker")
+        art = companions_mod.art_for(item_id, self.booth.companions)
+        art.thumbnail((240, 360), Image.LANCZOS)
+        buf = io.BytesIO()
+        art.save(buf, "PNG")
+        return buf.getvalue()
+
     def qr_png(self, which: str) -> bytes:
         if which == "url":
             text = self.booth.copy_url()
@@ -201,7 +220,7 @@ class App:
         elif name == "people":
             b.set_people(body.get("n"))
         elif name == "capture":
-            b.capture()
+            b.capture(body.get("stickers"))
         elif name == "retake":
             b.retake()
         elif name == "print":
@@ -445,6 +464,11 @@ def make_handler(app: App, allowed_hosts: set):
                     if ph is None:
                         raise LookupError("no photo")
                     return self._send(200, camera_mod.to_jpeg(ph, 80, 800), "image/jpeg")
+                if p == "/api/kiosk/stickers":
+                    return self._json(200, app.stickers_list())
+                if p.startswith("/api/kiosk/sticker/") and p.endswith(".png"):
+                    sid = unquote(p[len("/api/kiosk/sticker/"):-4])
+                    return self._send(200, app.sticker_png(sid), "image/png")
                 if p == "/api/kiosk/receipt.png":
                     png = app.booth.sim_receipt_png()
                     if png is None:
@@ -457,6 +481,11 @@ def make_handler(app: App, allowed_hosts: set):
                         return
                     if p == "/api/admin/state":
                         return self._json(200, app.admin_state())
+                    if p.startswith("/api/admin/sticker/") and p.endswith(".png"):
+                        art = companions_mod.art_for(unquote(p[len("/api/admin/sticker/"):-4]), app.booth.companions)
+                        art.thumbnail((240, 360), Image.LANCZOS)
+                        buf = io.BytesIO(); art.save(buf, "PNG")
+                        return self._send(200, buf.getvalue(), "image/png")
                     if p == "/api/admin/logo.png":
                         return self._send(200, app.admin_logo_png(), "image/png")
                     if p == "/api/admin/camera.jpg":

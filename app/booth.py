@@ -15,6 +15,7 @@ import dataclasses
 import datetime as dt
 import io
 import json
+import math
 import os
 import random
 import sys
@@ -171,6 +172,9 @@ class Booth:
                 "sim_receipt": self.sim_png is not None,
                 "retakes_left": max(0, s["retakes"] - self.retakes_used),
                 "countdown": s["countdown"],
+                "snap_mode": s["snap_mode"],
+                "stickers_on": s["stickers_enabled"],
+                "sticker_max": s["sticker_max"],
                 "rotate": s["rotate"],
                 "mirror": s["mirror"],
                 "business": s["business_name"],
@@ -218,7 +222,8 @@ class Booth:
             self.state = "shoot"
             self._touch()
 
-    def capture(self):
+    def capture(self, stickers=None):
+        """stickers: what the customer left on the preview: [{id, cx, cy, h}] (fractions of the photo)."""
         s = self.settings.get()
         with self.lock:
             if self.state != "shoot":
@@ -231,18 +236,24 @@ class Booth:
             raise BoothError(self.error) from None
         if s["mirror"]:
             frame = ImageOps.mirror(frame)
-        photo, companion = frame.convert("RGB"), None
-        with self.lock:
-            solo = self.people == 1
-        if solo and s["solo_companion"]:
-            try:
-                companion, art = companions_mod.pick(self.rng, self.companions, s["companion_builtin"])
-                photo = companions_mod.composite(photo, art, self.rng)
-            except Exception:                                  # noqa: BLE001 - never lose the photo over a joke
-                companion = None
+        photo, names = frame.convert("RGB"), []
+        if s["stickers_enabled"] and isinstance(stickers, list):
+            allowed = {i for i, _ in companions_mod.enabled_items(self.companions, s["companion_builtin"], s["sticker_off"])}
+            placed = []
+            for st in stickers[:6]:
+                try:
+                    sid, cx, cy, hf = str(st["id"]), float(st["cx"]), float(st["cy"]), float(st["h"])
+                    if sid not in allowed or not all(map(math.isfinite, (cx, cy, hf))) or not (0 <= cx <= 1 and 0 <= cy <= 1):
+                        continue
+                    placed.append((companions_mod.art_for(sid, self.companions), cx, cy, min(0.9, max(0.08, hf))))
+                    names.append(sid.partition(":")[2])
+                except (KeyError, TypeError, ValueError, LookupError, OSError):
+                    continue
+            if placed:
+                photo = companions_mod.composite_many(photo, placed)
         with self.lock:
             self.photo = photo
-            self.companion = companion
+            self.companion = ", ".join(dict.fromkeys(names)) or None
             self.state = "review"
             self.error = ""
             self._touch()

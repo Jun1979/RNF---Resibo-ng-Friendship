@@ -278,7 +278,8 @@ function bizView() {
   const rfont = fSel("Text size", s.receipt_font, [["small", "Small (looks like a real receipt)"], ["normal", "Normal"], ["large", "Large"]]);
   const oneLine = fChk("Each item on one line with its price (long names get smaller or end with ...)", s.item_one_line);
   const theme = fSel("Occasion theme", s.theme, [["", "None"], ...A.themes.map(t => [t, t])]);
-  const count = fNum("Countdown seconds", s.countdown, 1, 10);
+  const snap = fSel("How the photo is taken", s.snap_mode, [["tap", "Customer taps SNAP (time to place stickers)"], ["auto", "Countdown starts by itself"]]);
+  const count = fNum("Countdown seconds after SNAP (0 = take the photo at once)", s.countdown, 0, 10);
   const retakes = fNum("Retakes allowed", s.retakes, 0, 3);
   const idle = fNum("Seconds of no touch before the booth resets", s.idle_seconds, 15, 300);
   const rot = fSel("Screen rotation (turn the whole booth screen)", s.rotate, [[0, "Normal"], [90, "Rotate 90\u00b0 clockwise"], [180, "Upside down (180\u00b0)"], [270, "Rotate 270\u00b0 (90\u00b0 counter-clockwise)"]]);
@@ -294,21 +295,34 @@ function bizView() {
   if (A.has_logo) loadBlob("/api/admin/logo.png").then(u => logoImg.src = u).catch(() => {});
 
   const collect = () => ({business_name: name.get(), header_mode: mode.get(), promo_text: promoT.get(),
-    promo_url: promoU.get(), layout: layout.get(), photo_size: photoSize.get(), receipt_margin: margin.get(), receipt_font: rfont.get(), item_one_line: oneLine.get(), solo_companion: soloComp.get(), companion_builtin: compBuiltin.get(), theme: theme.get(), countdown: count.get(), retakes: retakes.get(),
+    promo_url: promoU.get(), layout: layout.get(), photo_size: photoSize.get(), receipt_margin: margin.get(), receipt_font: rfont.get(), item_one_line: oneLine.get(), stickers_enabled: soloComp.get(), sticker_max: stkMax.get(), sticker_off: stickerOff(), companion_builtin: compBuiltin.get(), theme: theme.get(), snap_mode: snap.get(), countdown: count.get(), retakes: retakes.get(),
     idle_seconds: idle.get(), rotate: Number(rot.get()),
     ...(A.platform === "win32" ? {win_fullscreen: winFs.get(), win_autostart: winAuto.get()} : {})});
-  const soloComp = fChk("When only 1 person is in the photo, stick a made-up companion next to them", A.settings.solo_companion);
+  const soloComp = fChk("Floating stickers: customers place them on the live picture and swipe away the ones they do not want", A.settings.stickers_enabled);
+  const stkMax = fNum("How many stickers float at the start (1 to 6)", s.sticker_max, 1, 6);
+  const offSet = new Set(A.settings.sticker_off || []);
+  const tiles = [];
+  const stickerOff = () => tiles.filter(t => !t.box.checked).map(t => t.name);
+  const tile = (id, name, own) => {
+    const box = h("input", {type: "checkbox", class: "sw", checked: !offSet.has(name), "aria-label": name});
+    const img = h("img", {alt: name, style: "width:64px;height:90px;object-fit:contain;background:#f4f1ea;border-radius:8px"});
+    loadBlob("/api/admin/sticker/" + encodeURIComponent(id) + ".png").then(u => img.src = u).catch(() => {});
+    tiles.push({name, box});
+    return h("label", {style: "display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border:1px solid var(--line);border-radius:10px;width:96px;font-size:12px;text-align:center;cursor:pointer"},
+      img, h("span", {}, name), box,
+      own ? h("button", {class: "x", type: "button", title: "Remove", onclick: ev => { ev.preventDefault(); run(async () => { A = await api("/api/admin/companion/remove", {name}); bizDraft = collect(); show(); }, "Removed"); }}, "\u00d7") : "");
+  };
+  const grid = h("div", {style: "display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px"},
+    ...A.companions.builtin.map(n => tile("b:" + n, n, false)), ...A.companions.own.map(n => tile("o:" + n, n, true)));
   const compBuiltin = fChk("Also use my built-in drawings (turn OFF to use only your own pictures)", A.settings.companion_builtin);
-  const compName = fText("Name of your own companion (shown on the receipt)", "", {max: 24, ph: "e.g. Mascot ng Tindahan"});
+  const compName = fText("Name of your own sticker (shown on the receipt)", "", {max: 24, ph: "e.g. Mascot ng Tindahan"});
   const compFile = h("input", {type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true});
   compFile.addEventListener("change", async () => {
     const f = compFile.files[0]; compFile.value = ""; if (!f) return;
     if (f.size > 1_500_000) return toast("Picture is too big (max 1.5 MB)", "bad");
     const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(f); });
-    run(async () => { const keep = compName.get(); A = await api("/api/admin/companion/add", {name: keep, data_b64: b64}); bizDraft = collect(); show(); }, "Companion added");
+    run(async () => { const keep = compName.get(); A = await api("/api/admin/companion/add", {name: keep, data_b64: b64}); bizDraft = collect(); show(); }, "Sticker added");
   });
-  const ownList = h("div", {class: "chips"}, (A.companions.own.length ? A.companions.own : []).map(n =>
-    h("span", {class: "chip"}, n + " ", h("button", {class: "x", title: "Remove", onclick: () => run(async () => { A = await api("/api/admin/companion/remove", {name: n}); bizDraft = collect(); show(); }, "Removed")}, "\u00d7"))));
   const winFs = fChk("Open the booth full screen (leave with Alt+F4)", A.settings.win_fullscreen);
   const winAuto = fChk("Start the booth automatically when Windows starts", A.settings.win_autostart);
   const save = async () => { if (await saveSettings(collect())) bizDraft = null; };
@@ -322,9 +336,9 @@ function bizView() {
     card("Receipt look", layout.el, photoSize.el, margin.el, rfont.el, oneLine.el, theme.el,
       h("p", {class: "hint"}, "Save, then tap Print sample receipt in the Printer tab to see the change. \"Full\" layout looks most like a store receipt (subtotal, barcode).")),
     card("Booth behavior", count.el, retakes.el, idle.el),
-    card("Solo companion", soloComp.el, compBuiltin.el,
+    card("Stickers", soloComp.el, stkMax.el, compBuiltin.el,
       h("p", {class: "hint"}, "Built-in companions are original drawings. Your own pictures should be your own artwork or mascot, or pictures you have the right to use (best: PNG with a see-through background). Photos of celebrities or cartoon characters you do not own can cause trouble when you sell or advertise the booth."),
-      h("label", {class: "f"}, "Your own companions"), A.companions.own.length ? ownList : h("p", {class: "hint"}, "None yet."),
+      h("label", {class: "f"}, "Available stickers (check = customers can get it)"), grid,
       compName.el, h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { if (!compName.get()) return toast("Type a name first", "bad"); compFile.click(); }}, "Browse for picture…"), compFile)),
     A.platform === "win32" ? card("Windows kiosk", winFs.el, winAuto.el,
       h("p", {class: "hint"}, "Full screen applies the next time the booth starts. Turn these on only when the test is done and the PC is dedicated to the booth.")) : "",

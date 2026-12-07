@@ -275,19 +275,24 @@ class Store:
         return hit.copy()
 
 
-def pick(rng: random.Random, store: Store | None = None, include_builtin: bool = True):
-    """-> (name, RGBA picture). Falls back to built-in if nothing else is available."""
-    pool = [(n, None) for n in BUILTIN] if include_builtin else []
+def enabled_items(store: Store | None, builtin: bool = True, off=()) -> list[tuple[str, str]]:
+    """[(id, name)] of stickers the customer may get. id = "b:<name>" (built-in) or "o:<name>" (owner's)."""
+    off = set(off)
+    items = [("b:" + n, n) for n in BUILTIN if builtin and n not in off]
     if store is not None:
-        pool += [(n, store) for n in store.names()]
-    if not pool:
-        pool = [(n, None) for n in BUILTIN]
-    name, st = rng.choice(pool)
-    try:
-        return name, (st.load(name) if st else draw_builtin(name))
-    except Exception:                                   # noqa: BLE001 - a broken file must not stop a session
-        n = rng.choice(list(BUILTIN))
-        return n, draw_builtin(n)
+        items += [("o:" + n, n) for n in store.names() if n not in off]
+    if not items and builtin is False and store is not None and not store.names():
+        items = [("b:" + n, n) for n in BUILTIN if n not in off]      # nothing of the owner's yet: do not show an empty tray
+    return items
+
+
+def art_for(item_id: str, store: Store | None) -> Image.Image:
+    kind, _, name = item_id.partition(":")
+    if kind == "b" and name in BUILTIN:
+        return draw_builtin(name)
+    if kind == "o" and store is not None and name in store.names():
+        return store.load(name)
+    raise LookupError("no such sticker")
 
 
 def composite(photo: Image.Image, comp: Image.Image, rng: random.Random) -> Image.Image:
@@ -305,4 +310,25 @@ def composite(photo: Image.Image, comp: Image.Image, rng: random.Random) -> Imag
     x = base.width - sticker.width - int(base.width * 0.02) if side_right else int(base.width * 0.02)
     y = base.height - sticker.height - int(base.height * 0.02)
     base.paste(sticker.convert("RGB"), (x, y), sticker.getchannel("A"))
+    return base
+
+
+def _stick(base: Image.Image, comp: Image.Image, cx: float, cy: float, h_frac: float) -> None:
+    """Paste one sticker (white outline) centred at (cx, cy) fractions of the photo, height h_frac."""
+    h = max(8, int(base.height * h_frac))
+    c = comp.resize((max(1, int(comp.width * h / comp.height)), h), Image.LANCZOS)
+    grow = c.getchannel("A").filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(1))
+    st = Image.new("RGBA", c.size, (255, 255, 255, 0))
+    st.paste((255, 255, 255, 255), mask=grow)
+    st.alpha_composite(c)
+    x = int(cx * base.width - st.width / 2)
+    y = int(cy * base.height - st.height / 2)
+    base.paste(st.convert("RGB"), (x, y), st.getchannel("A"))
+
+
+def composite_many(photo: Image.Image, placed) -> Image.Image:
+    """placed = [(art RGBA, cx, cy, h_frac)] -> new RGB photo with every sticker where the customer put it."""
+    base = photo.convert("RGB").copy()
+    for art, cx, cy, hf in placed:
+        _stick(base, art, cx, cy, hf)
     return base

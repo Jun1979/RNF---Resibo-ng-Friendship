@@ -40,7 +40,10 @@ DEFAULTS: dict = {
     "photo_size": "medium",       # photo width between the margins: small / medium / large
     "receipt_margin": 40,         # blank dots at each side of the receipt (8-96)
     "receipt_font": "small",      # small / normal / large
-    "solo_companion": True,       # one person in the photo: stick a made-up companion next to them
+    "stickers_enabled": True,     # floating stickers the customer can place on the live preview
+    "sticker_max": 3,             # how many stickers float at the start (1-6)
+    "sticker_off": [],            # names of stickers the owner switched off
+    "snap_mode": "tap",           # tap = customer taps SNAP (time to place stickers), auto = countdown starts by itself
     "companion_builtin": True,    # include the built-in drawings (turn off to use only the owner's own pictures)
     "win_fullscreen": False,      # Windows test copy: open the booth full screen (kiosk)
     "win_autostart": False,       # Windows test copy: start the booth when Windows starts
@@ -131,13 +134,23 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             if v not in ("short", "full"):
                 raise ValueError("layout: short or full")
             out[key] = v
+        elif key == "sticker_max":
+            out[key] = _int(v, key, 1, 6)
+        elif key == "snap_mode":
+            if v not in ("tap", "auto"):
+                raise ValueError("snap_mode: tap or auto")
+            out[key] = v
+        elif key == "sticker_off":
+            if not isinstance(v, list) or len(v) > 60 or not all(isinstance(x, str) and 0 < len(x) <= 24 for x in v):
+                raise ValueError("sticker_off: a list of sticker names")
+            out[key] = sorted(set(v))
         elif key == "receipt_margin":
             out[key] = _int(v, key, 8, 96)
         elif key == "receipt_font":
             if v not in ("small", "normal", "large"):
                 raise ValueError("receipt_font: small, normal or large")
             out[key] = v
-        elif key in ("solo_companion", "companion_builtin", "win_fullscreen", "win_autostart"):
+        elif key in ("stickers_enabled", "companion_builtin", "win_fullscreen", "win_autostart"):
             out[key] = _bool(v, key)
         elif key == "item_one_line":
             out[key] = _bool(v, key)
@@ -160,7 +173,7 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
                 raise ValueError("rotate: 0, 90, 180 or 270")
             out[key] = int(v)
         elif key == "countdown":
-            out[key] = _int(v, key, 1, 10)
+            out[key] = _int(v, key, 0, 10)        # 0 = take the photo at once
         elif key == "retakes":
             out[key] = _int(v, key, 0, 3)
         elif key == "idle_seconds":

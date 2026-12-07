@@ -247,8 +247,7 @@ def test_companion_store_validation(tmp_path):
         st.add("One too many", buf.getvalue()); assert False
     except ValueError:
         pass
-    n, art = C.pick(__import__("random").Random(2), st, include_builtin=False)
-    assert n.startswith("Own ")
+    assert [n for _, n in C.enabled_items(st, False, [])][0].startswith("Own ")
 
 
 def _booth(tmp_path, **patch):
@@ -260,22 +259,90 @@ def _booth(tmp_path, **patch):
     return B.Booth(tmp_path, s, H.CustomStore(tmp_path / "humor.json"), sync_print=True)
 
 
-def test_solo_gets_companion_and_group_does_not(tmp_path):
+def test_stickers_placed_by_customer_are_composited(tmp_path):
     b = _booth(tmp_path)
-    b.start(); b.set_people(1); b.capture()
-    assert b.companion in __import__("companions").BUILTIN and b.state == "review"
+    b.start(); b.set_people(2); b.capture([{"id": "b:Multo ng Barkada", "cx": 0.8, "cy": 0.7, "h": 0.4},
+                                           {"id": "b:Robot Tropa", "cx": 0.2, "cy": 0.7, "h": 0.4}])
+    assert b.companion == "Multo ng Barkada, Robot Tropa" and b.state == "review"
     b.print()
-    png = b.sim_receipt_png()
-    assert png is not None
+    assert b.sim_receipt_png() is not None
     b.end(); assert b.companion is None
-    b.start(); b.set_people(3); b.capture()
+
+
+def test_no_stickers_left_means_none(tmp_path):
+    b = _booth(tmp_path)
+    b.start(); b.set_people(1); b.capture([])
+    assert b.companion is None
+    b.retake(); b.capture()
     assert b.companion is None
 
 
-def test_companion_can_be_turned_off(tmp_path):
-    b = _booth(tmp_path, solo_companion=False)
-    b.start(); b.set_people(1); b.capture()
+def test_bad_or_disabled_stickers_are_ignored(tmp_path):
+    b = _booth(tmp_path, sticker_off=["Robot Tropa"])
+    b.start(); b.set_people(1)
+    b.capture([{"id": "b:Robot Tropa", "cx": .5, "cy": .5, "h": .4},          # switched off by the owner
+               {"id": "b:Nope", "cx": .5, "cy": .5, "h": .4},                 # does not exist
+               {"id": "o:../x", "cx": .5, "cy": .5, "h": .4},
+               {"id": "b:Anghel Mo", "cx": 5, "cy": .5, "h": .4},             # outside the picture
+               {"id": "b:Anghel Mo", "cx": float("nan"), "cy": .5, "h": .4},
+               {"id": "b:Pusang Kalye", "cx": .5, "cy": .5, "h": .4}, "junk"])
+    assert b.companion == "Pusang Kalye"
+
+
+def test_stickers_can_be_turned_off(tmp_path):
+    b = _booth(tmp_path, stickers_enabled=False)
+    b.start(); b.set_people(1); b.capture([{"id": "b:Anghel Mo", "cx": .5, "cy": .5, "h": .4}])
     assert b.companion is None
+
+
+def test_sticker_settings_validate():
+    out = S.validate_patch({"sticker_max": 4, "sticker_off": ["A", "B", "A"], "snap_mode": "auto", "countdown": 0})
+    assert out == {"sticker_max": 4, "sticker_off": ["A", "B"], "snap_mode": "auto", "countdown": 0}
+    for bad in ({"sticker_max": 0}, {"sticker_max": 9}, {"snap_mode": "x"}, {"sticker_off": "A"}, {"sticker_off": [""]}, {"sticker_off": [1]}):
+        try:
+            S.validate_patch(bad); assert False, bad
+        except ValueError:
+            pass
+
+
+def test_enabled_items_and_art(tmp_path):
+    import io
+    import companions as C
+    st = C.Store(tmp_path / "c")
+    assert len(C.enabled_items(st, True, [])) == len(C.BUILTIN)
+    assert C.enabled_items(st, True, ["Anghel Mo"]).count(("b:Anghel Mo", "Anghel Mo")) == 0
+    buf = io.BytesIO(); Image.new("RGBA", (40, 60), (0, 200, 0, 255)).save(buf, "PNG")
+    st.add("Manok", buf.getvalue())
+    own_only = C.enabled_items(st, False, [])
+    assert own_only == [("o:Manok", "Manok")]
+    assert C.art_for("o:Manok", st).mode == "RGBA" and C.art_for("b:Robot Tropa", st).mode == "RGBA"
+    try:
+        C.art_for("o:Missing", st); assert False
+    except LookupError:
+        pass
+
+
+def test_sticker_endpoints(tmp_path):
+    import json
+    import kiosk
+    import urllib.request
+    import threading
+    app = kiosk.App(tmp_path)
+    srv = kiosk.create_server(app, 0)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        j = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/kiosk/stickers").read())
+        assert j["enabled"] and j["max"] == 3 and len(j["items"]) >= 8
+        sid = j["items"][0]["id"]
+        png = urllib.request.urlopen(f"http://127.0.0.1:{port}/api/kiosk/sticker/{sid.replace(' ', '%20')}.png").read()
+        assert png[:4] == b"\x89PNG"
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/api/kiosk/sticker/b:Nope.png"); assert False
+        except urllib.error.HTTPError as e:
+            assert e.code in (404, 400)
+    finally:
+        srv.shutdown(); app.close()
 
 
 def test_receipt_has_companion_caption():

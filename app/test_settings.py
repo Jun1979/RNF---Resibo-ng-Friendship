@@ -26,7 +26,7 @@ def test_defaults_roundtrip(tmp_path):
 
 
 @pytest.mark.parametrize("patch", [
-    {"nope": 1}, {"countdown": 0}, {"countdown": True}, {"countdown": "x"},
+    {"nope": 1}, {"countdown": -1}, {"countdown": 11}, {"countdown": True}, {"countdown": "x"},
     {"paper_width": 500}, {"layout": "big"}, {"promo_url": "javascript:alert(1)"},
     {"business_name": "x" * 33}, {"business_name": "a\x00b"},
     {"hotspot_password": "short"}, {"hotspot_ip": "10.0.0.300"},

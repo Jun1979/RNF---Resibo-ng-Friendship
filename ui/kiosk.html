@@ -64,6 +64,15 @@ body.portrait .people{grid-template-columns:repeat(2,1fr)}
   font-size:clamp(100px,48vmin,480px);font-weight:900;color:#fff;text-shadow:0 0 4vmin rgba(0,0,0,.6);pointer-events:none}
 #shootTip{position:absolute;left:0;right:0;bottom:3vmin;color:#fff;text-shadow:0 0 2vmin #000;
   font-size:clamp(18px,4vmin,34px);font-weight:700}
+#stk{position:absolute;inset:0;pointer-events:none;z-index:3}
+.stk{position:absolute;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;
+  transform:translate(-50%,-50%);filter:drop-shadow(0 .6vmin .8vmin rgba(0,0,0,.5));transition:opacity .25s}
+.stk.gone{opacity:0;pointer-events:none}
+#stk.locked .stk{pointer-events:none}
+#snapBtn{position:absolute;left:50%;bottom:3vmin;transform:translateX(-50%);z-index:4;min-width:34vmin}
+#addStk{position:absolute;right:2.5vmin;top:2.5vmin;z-index:4;padding:1.6vmin 3vmin;min-height:0;font-size:clamp(14px,2.6vmin,24px)}
+#stkTip{position:absolute;left:2.5vmin;top:2.5vmin;right:30vmin;z-index:4;color:#fff;text-shadow:0 0 1.5vmin #000;
+  font-size:clamp(13px,2.4vmin,22px);font-weight:700;text-align:left;pointer-events:none}
 #flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:8;transition:opacity .35s}
 #flash.on{opacity:1;transition:none}
 
@@ -128,8 +137,12 @@ body.portrait .qrs img{width:30vmin;height:30vmin}
 
   <section class="screen" id="shoot">
     <img id="cam" alt="">
+    <div id="stk"></div>
+    <div id="stkTip"></div>
+    <button class="btn ghost" id="addStk" style="display:none;background:#fff">+ STICKER</button>
     <div id="count"></div>
     <div id="shootTip">Smile! Tingin sa camera</div>
+    <button class="btn" id="snapBtn" style="display:none">SNAP!</button>
   </section>
 
   <section class="screen" id="review">
@@ -260,7 +273,13 @@ function render(){
   switch (S.state){
     case "idle": soloPick = false; show("idle"); counting = false; clearTimeout(autoEnd); autoEnd = null; break;
     case "people": show(soloPick ? "solo" : "people"); break;
-    case "shoot": show("shoot"); startCountdown(); break;
+    case "shoot": {
+      const first = shown !== "shoot";
+      show("shoot");
+      if (first) initShoot();
+      if (S.snap_mode === "auto") startCountdown();
+      break;
+    }
     case "review": show("review"); break;
     case "printing": show("printing"); break;
     case "done":
@@ -271,10 +290,104 @@ function render(){
   }
 }
 
+/* ---- floating stickers: place them on the live picture, swipe away the ones you do not want ---- */
+let stk = [];                       // {id, el, cx, cy, h}: centre and height as fractions of the picture
+let stkItems = [], stkTop = 5, pingT = null;
+function camRect(){                 // where the (contain-fitted) camera picture really is, in stage pixels
+  const box = $("shoot"), W = box.offsetWidth, H = box.offsetHeight, cam = $("cam");
+  const ar = (cam.naturalWidth && cam.naturalHeight) ? cam.naturalWidth / cam.naturalHeight : 4 / 3;
+  let w = W, h = W / ar;
+  if (h > H){ h = H; w = H * ar; }
+  return {x: (W - w) / 2, y: (H - h) / 2, w, h};
+}
+function layoutStk(s){
+  const r = camRect(), hp = s.h * r.h;
+  s.el.style.height = hp + "px";
+  s.el.style.left = (r.x + s.cx * r.w) + "px";
+  s.el.style.top = (r.y + s.cy * r.h) + "px";
+}
+function layoutAll(){ stk.forEach(layoutStk); }
+addEventListener("resize", layoutAll);
+function toLocal(dx, dy){           // screen movement -> stage movement (the stage may be rotated)
+  const t = (ROT || 0) * Math.PI / 180, c = Math.cos(t), s = Math.sin(t);
+  return [dx * c + dy * s, -dx * s + dy * c];
+}
+function removeStk(s, vx, vy){
+  stk = stk.filter(o => o !== s);
+  s.el.classList.add("gone");
+  if (vx || vy) s.el.style.transform = "translate(calc(-50% + " + vx * 300 + "px), calc(-50% + " + vy * 300 + "px))";
+  setTimeout(() => s.el.remove(), 300);
+  updateStkUi();
+}
+function addSticker(item, cx, cy){
+  const el = new Image();
+  el.className = "stk"; el.draggable = false; el.alt = ""; el.src = "/api/kiosk/sticker/" + encodeURIComponent(item.id) + ".png";
+  const s = {id: item.id, el, cx, cy, h: 0.36};
+  el.style.zIndex = ++stkTop;
+  const ptr = new Map(); let hist = [];
+  el.addEventListener("pointerdown", e => {
+    el.setPointerCapture(e.pointerId); ptr.set(e.pointerId, [e.clientX, e.clientY]);
+    el.style.zIndex = ++stkTop; hist = []; act2ping();
+  });
+  el.addEventListener("pointermove", e => {
+    if (!ptr.has(e.pointerId)) return;
+    const r = camRect(), old = ptr.get(e.pointerId), now = [e.clientX, e.clientY];
+    if (ptr.size === 1){
+      const [lx, ly] = toLocal(now[0] - old[0], now[1] - old[1]);
+      s.cx += lx / r.w; s.cy += ly / r.h;
+      hist.push([performance.now(), lx, ly]); hist = hist.filter(q => q[0] > performance.now() - 120);
+    } else if (ptr.size === 2){
+      const others = [...ptr.entries()].find(([id]) => id !== e.pointerId)[1];
+      const d0 = Math.hypot(old[0] - others[0], old[1] - others[1]), d1 = Math.hypot(now[0] - others[0], now[1] - others[1]);
+      if (d0 > 8) s.h = Math.min(0.9, Math.max(0.12, s.h * d1 / d0));
+    }
+    ptr.set(e.pointerId, now); layoutStk(s);
+  });
+  const up = e => {
+    if (!ptr.has(e.pointerId)) return;
+    ptr.delete(e.pointerId);
+    if (ptr.size) return;
+    const t = performance.now(), recent = hist.filter(q => q[0] > t - 120);
+    let vx = 0, vy = 0;
+    if (recent.length > 1){ const dt = Math.max(16, t - recent[0][0]); vx = recent.reduce((a, q) => a + q[1], 0) / dt; vy = recent.reduce((a, q) => a + q[2], 0) / dt; }
+    const r = camRect(), fast = Math.hypot(vx, vy) > 1.1;
+    const out = s.cx < 0.04 || s.cx > 0.96 || s.cy < 0.02 || s.cy > 0.98;
+    if (fast || out) removeStk(s, vx, vy); else { s.cx = Math.min(0.98, Math.max(0.02, s.cx)); s.cy = Math.min(0.98, Math.max(0.02, s.cy)); layoutStk(s); }
+  };
+  el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
+  stk.push(s); $("stk").append(el); layoutStk(s); updateStkUi();
+}
+function act2ping(){ api("/api/kiosk/ping", {}).catch(() => {}); }
+function updateStkUi(){
+  const on = S && S.stickers_on && stkItems.length > 0;
+  $("addStk").style.display = on && !counting && stk.length < 6 ? "" : "none";
+  $("stkTip").textContent = on && !counting ? "Hilahin ang sticker kung saan mo gusto. I-swipe palayo kung ayaw. Dalawang daliri para lakihan." : "";
+}
+async function initShoot(){
+  counting = false; stk.forEach(s => s.el.remove()); stk = []; $("stk").classList.remove("locked");
+  $("snapBtn").style.display = S.snap_mode === "tap" ? "" : "none";
+  $("shootTip").style.opacity = S.snap_mode === "tap" ? 0 : 1;
+  clearInterval(pingT); pingT = setInterval(() => { if (shown === "shoot") act2ping(); }, 4000);
+  stkItems = [];
+  if (S.stickers_on){
+    try { const j = await api("/api/kiosk/stickers"); stkItems = j.enabled ? j.items : []; } catch (e) { stkItems = []; }
+    const pool = stkItems.slice().sort(() => Math.random() - 0.5).slice(0, S.sticker_max || 3);
+    pool.forEach((it, i) => addSticker(it, pool.length === 1 ? 0.8 : 0.18 + 0.64 * i / (pool.length - 1) + (Math.random() - .5) * 0.06, 0.66 + (Math.random() - .5) * 0.08));
+  }
+  updateStkUi();
+}
+$("addStk").onclick = () => {
+  const have = new Set(stk.map(s => s.id)), free = stkItems.filter(i => !have.has(i.id));
+  const pickFrom = free.length ? free : stkItems; if (!pickFrom.length) return;
+  addSticker(pickFrom[Math.floor(Math.random() * pickFrom.length)], 0.5 + (Math.random() - .5) * 0.5, 0.6 + (Math.random() - .5) * 0.2);
+};
+$("snapBtn").onclick = () => { $("snapBtn").style.display = "none"; startCountdown(); };
+
 async function startCountdown(){
   if (counting) return;
   counting = true;
-  const n = S.countdown || 3;
+  $("stk").classList.add("locked"); updateStkUi();
+  const n = S.countdown;
   for (let i = n; i > 0; i--){
     if (!counting) return;
     $("count").textContent = i;
@@ -285,7 +398,7 @@ async function startCountdown(){
   $("count").textContent = "";
   const f = $("flash"); f.classList.add("on"); setTimeout(() => f.classList.remove("on"), 60);
   counting = false;
-  await act("capture");
+  await act("capture", {stickers: stk.map(s => ({id: s.id, cx: s.cx, cy: s.cy, h: s.h}))});
 }
 
 async function poll(){
