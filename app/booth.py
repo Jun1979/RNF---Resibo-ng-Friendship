@@ -27,6 +27,7 @@ from PIL import Image, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import camera as camera_mod  # noqa: E402
+import companions as companions_mod  # noqa: E402
 import coin as coin_mod  # noqa: E402
 import copy_share  # noqa: E402
 import humor as H  # noqa: E402
@@ -93,6 +94,7 @@ class Booth:
         self.sync_print = sync_print          # tests: run the print job inline
         self.lock = threading.RLock()
         self.counters = Counters(self.dir / "counters.json")
+        self.companions = companions_mod.Store(self.dir / "companions")
         self.picker = H.Picker(self.dir / "history.json")
         self.copy = copy_store or copy_share.CopyStore()
         self.preview = camera_mod.Preview(settings.get()["camera"]["source"], camera_opener)
@@ -110,6 +112,7 @@ class Booth:
         self.state = "idle"
         self.people = None
         self.photo = None               # PIL RGB, RAM only
+        self.companion = None           # name of the made-up companion stuck on a solo photo
         self.sim_png = None             # simulator receipt picture, RAM only, wiped with the photo
         self.retakes_used = 0
         self.token = None               # colour-copy token
@@ -228,8 +231,18 @@ class Booth:
             raise BoothError(self.error) from None
         if s["mirror"]:
             frame = ImageOps.mirror(frame)
+        photo, companion = frame.convert("RGB"), None
         with self.lock:
-            self.photo = frame.convert("RGB")
+            solo = self.people == 1
+        if solo and s["solo_companion"]:
+            try:
+                companion, art = companions_mod.pick(self.rng, self.companions, s["companion_builtin"])
+                photo = companions_mod.composite(photo, art, self.rng)
+            except Exception:                                  # noqa: BLE001 - never lose the photo over a joke
+                companion = None
+        with self.lock:
+            self.photo = photo
+            self.companion = companion
             self.state = "review"
             self.error = ""
             self._touch()
@@ -243,6 +256,7 @@ class Booth:
             if self.retakes_used >= s["retakes"]:
                 raise BoothError("No more retakes")
             self.photo = None
+            self.companion = None
             self.state = "shoot"
             self.retakes_used += 1
             self._touch()
@@ -254,13 +268,13 @@ class Booth:
             self.state = "printing"
             self.error = ""
             self._touch()
-            photo, people = self.photo.copy(), self.people
+            photo, people, companion = self.photo.copy(), self.people, self.companion
         if self.sync_print:
-            self._print_job(photo, people)
+            self._print_job(photo, people, companion)
         else:
-            threading.Thread(target=self._print_job, args=(photo, people), daemon=True).start()
+            threading.Thread(target=self._print_job, args=(photo, people, companion), daemon=True).start()
 
-    def _print_job(self, photo, people):
+    def _print_job(self, photo, people, companion=None):
         s = self.settings.get()
         ok = False
         try:
@@ -270,7 +284,8 @@ class Booth:
                                when=now, people=people, picker=self.picker)
             if s["business_name"] and s["header_mode"] in ("auto", "business"):
                 r = dataclasses.replace(r, store=s["business_name"])
-            img = R.render(r, photo, s["layout"], s["paper_width"], self.brand(), look=self.look())
+            img = R.render(r, photo, s["layout"], s["paper_width"], self.brand(), look=self.look(),
+                         companion=companion)
             printer_mod.print_image(self.printer, img, s["paper_width"], s["printer"]["cut"])
             if s["printer"]["kind"] == "sim":       # no paper: show the receipt on screen instead
                 buf = io.BytesIO()

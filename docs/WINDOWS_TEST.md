@@ -59,3 +59,6 @@ Admin > Business > **Windows kiosk**:
 - *Open the booth full screen*: sa susunod na start, full screen na (labas gamit ang Alt+F4).
 - *Start the booth automatically when Windows starts*: gumagawa ng `RNF Booth.vbs` sa Startup folder ng Windows. Patayin ang check para tanggalin.
 Unverified sa totoong Windows. Gawin lang pagkatapos ng test, kapag dedicated na ang PC.
+
+## Solo companion
+Kapag 1 tao ang napili, may random na "kasama" na idinidikit sa photo (multo, tuta, pusa, robot, cardboard, anghel, imaginary friend, manok). Lumalabas din sa review, sa colored copy at may linyang "Kasama mo: ..." sa receipt. Original drawings ito. Admin > Business > **Solo companion**: i-off/on, o magdagdag ng sarili mong picture (Browse). Walang artista o kilalang cartoon character na kasama, para hindi ka magka-problema sa karapatan kapag ibinenta o in-advertise ang booth.

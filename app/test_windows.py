@@ -209,3 +209,80 @@ def test_kiosk_browser_args():
 
 def test_kiosk_settings_validate():
     assert S.validate_patch({"win_fullscreen": True, "win_autostart": False}) == {"win_fullscreen": True, "win_autostart": False}
+
+
+# ---------------- solo companion ----------------
+def test_builtin_companions_draw_and_composite():
+    import random
+    import companions as C
+    ph = Image.new("RGB", (640, 480), (200, 200, 200))
+    for n in C.BUILTIN:
+        art = C.draw_builtin(n)
+        assert art.mode == "RGBA" and art.size == (C.W, C.H)
+        out = C.composite(ph, art, random.Random(1))
+        assert out.size == ph.size and out.tobytes() != ph.tobytes()
+    assert len(C.BUILTIN) >= 8
+
+
+def test_companion_store_validation(tmp_path):
+    import io
+    import companions as C
+    st = C.Store(tmp_path / "c")
+    buf = io.BytesIO(); Image.new("RGBA", (50, 80), (255, 0, 0, 255)).save(buf, "PNG")
+    st.add("Mascot Ko", buf.getvalue())
+    assert st.names() == ["Mascot Ko"] and st.load("Mascot Ko").mode == "RGBA"
+    for bad in ("", "../x", "a/b", "x" * 40, "Multo ng Barkada"):
+        try:
+            st.add(bad, buf.getvalue()); assert False, bad
+        except ValueError:
+            pass
+    try:
+        st.add("Ok name", b"not a picture"); assert False
+    except ValueError:
+        pass
+    st.remove("Mascot Ko"); assert st.names() == []
+    for i in range(C.MAX_CUSTOM):
+        st.add(f"Own {i}", buf.getvalue())
+    try:
+        st.add("One too many", buf.getvalue()); assert False
+    except ValueError:
+        pass
+    n, art = C.pick(__import__("random").Random(2), st, include_builtin=False)
+    assert n.startswith("Own ")
+
+
+def _booth(tmp_path, **patch):
+    import booth as B
+    import humor as H
+    s = S.Settings(tmp_path)
+    if patch:
+        s.update(patch)
+    return B.Booth(tmp_path, s, H.CustomStore(tmp_path / "humor.json"), sync_print=True)
+
+
+def test_solo_gets_companion_and_group_does_not(tmp_path):
+    b = _booth(tmp_path)
+    b.start(); b.set_people(1); b.capture()
+    assert b.companion in __import__("companions").BUILTIN and b.state == "review"
+    b.print()
+    png = b.sim_receipt_png()
+    assert png is not None
+    b.end(); assert b.companion is None
+    b.start(); b.set_people(3); b.capture()
+    assert b.companion is None
+
+
+def test_companion_can_be_turned_off(tmp_path):
+    b = _booth(tmp_path, solo_companion=False)
+    b.start(); b.set_people(1); b.capture()
+    assert b.companion is None
+
+
+def test_receipt_has_companion_caption():
+    import random
+    import humor
+    import receipt as R
+    r = R.make_receipt(humor.load_pool(), random.Random(1), number=1, people=1)
+    a = R.render(r, R.demo_photo(), "short", 576, None)
+    b = R.render(r, R.demo_photo(), "short", 576, None, companion="Multo ng Barkada")
+    assert b.size[1] > a.size[1]

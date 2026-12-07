@@ -32,6 +32,7 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import booth as booth_mod  # noqa: E402
 import camera as camera_mod  # noqa: E402
+import companions as companions_mod  # noqa: E402
 import copy_share  # noqa: E402
 import humor as H  # noqa: E402
 import humor_api  # noqa: E402
@@ -225,6 +226,7 @@ class App:
             "settings": s,
             "themes": list(themes_list()),
             "has_logo": self.settings.get_logo() is not None,
+            "companions": {"own": self.booth.companions.names(), "builtin": list(companions_mod.BUILTIN)},
             "counters": self.booth.counters.snapshot(),
             "coin": {"credit": self.booth.coin.state()["credit"],
                      "total_pesos": self.booth.coin.total_pesos,
@@ -252,6 +254,18 @@ class App:
         except Exception:      # noqa: BLE001
             raise ValueError("could not read the file") from None
         self.settings.set_logo(raw)
+        return self.admin_state()
+
+    def admin_companion_add(self, body: dict) -> dict:
+        try:
+            raw = base64.b64decode(str(body.get("data_b64", "")), validate=True)
+        except Exception:      # noqa: BLE001
+            raise ValueError("could not read the file") from None
+        self.booth.companions.add(str(body.get("name", "")), raw)
+        return self.admin_state()
+
+    def admin_companion_remove(self, body: dict) -> dict:
+        self.booth.companions.remove(str(body.get("name", "")))
         return self.admin_state()
 
     def admin_logo_clear(self, body: dict) -> dict:
@@ -337,6 +351,7 @@ class App:
 
 ADMIN_POST = {
     "settings": "admin_settings", "logo": "admin_logo", "logo/clear": "admin_logo_clear",
+    "companion/add": "admin_companion_add", "companion/remove": "admin_companion_remove",
     "printer/test": "admin_printer_test", "printer/receipt": "admin_receipt_test",
     "coin/simulate": "admin_coin_simulate", "coin/refund": "admin_coin_refund",
     "hotspot/apply": "admin_hotspot", "counters": "admin_counters_reset",
@@ -481,7 +496,7 @@ def make_handler(app: App, allowed_hosts: set):
                 n = int(self.headers.get("Content-Length", "0"))
             except ValueError:
                 return self._json(400, {"error": "bad length"})
-            limit = MAX_LOGO_BODY if p == "/api/admin/logo" else MAX_BODY
+            limit = MAX_LOGO_BODY if p in ("/api/admin/logo", "/api/admin/companion/add") else MAX_BODY
             if n < 0 or n > limit:
                 self.close_connection = True
                 return self._json(413, {"error": "file too big"})
