@@ -51,6 +51,7 @@ LABEL_HULA = "REMINDER:"
 NOTE_PAYMENT = "(Bayad: pagkakaibigan)"
 
 FONT_DIRS = [
+    str(Path(__file__).resolve().parent / "fonts"),      # bundled copy (needed on Windows)
     "/usr/share/fonts/truetype/dejavu",
     "/usr/share/fonts/dejavu",
     "/usr/share/fonts/TTF",

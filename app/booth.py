@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import io
 import json
 import os
 import random
@@ -109,6 +110,7 @@ class Booth:
         self.state = "idle"
         self.people = None
         self.photo = None               # PIL RGB, RAM only
+        self.sim_png = None             # simulator receipt picture, RAM only, wiped with the photo
         self.retakes_used = 0
         self.token = None               # colour-copy token
         self.last_touch = self.clock()
@@ -160,6 +162,7 @@ class Booth:
                 "state": self.state,
                 "people": self.people,
                 "has_photo": self.photo is not None,
+                "sim_receipt": self.sim_png is not None,
                 "retakes_left": max(0, s["retakes"] - self.retakes_used),
                 "countdown": s["countdown"],
                 "rotate": s["rotate"],
@@ -266,6 +269,11 @@ class Booth:
                 r = dataclasses.replace(r, store=s["business_name"])
             img = R.render(r, photo, s["layout"], s["paper_width"], self.brand())
             printer_mod.print_image(self.printer, img, s["paper_width"], s["printer"]["cut"])
+            if s["printer"]["kind"] == "sim":       # no paper: show the receipt on screen instead
+                buf = io.BytesIO()
+                img.convert("1").save(buf, "PNG")
+                with self.lock:
+                    self.sim_png = buf.getvalue()
             self.counters.bump("prints")
             ok = True
         except (printer_mod.PrinterError, ValueError, OSError) as e:
@@ -311,6 +319,10 @@ class Booth:
         if not self.token or not self.copy.exists(self.token):
             return None
         return f"http://{s['hotspot_ip']}:{s['copy_port']}/c/{self.token}"
+
+    def sim_receipt_png(self):
+        with self.lock:
+            return self.sim_png
 
     def wifi_text(self) -> str:
         s = self.settings.get()

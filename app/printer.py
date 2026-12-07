@@ -9,6 +9,7 @@ from __future__ import annotations
 import glob
 import os
 import socket
+import sys
 import threading
 from pathlib import Path
 
@@ -89,6 +90,47 @@ class SimPrinter:
             return decode(self.jobs[-1])[0] if self.jobs else None
 
 
+class WinSpoolPrinter:
+    """Windows: send raw ESC/POS bytes to an installed printer through the print spooler (RAW).
+    UNVERIFIED on real hardware. Needs the printer installed in Windows (any driver; a
+    "Generic / Text Only" driver is the safest because it does not touch the bytes)."""
+    kind = "winspool"
+
+    def __init__(self, name: str):
+        self.name = name
+
+    def send(self, data: bytes):
+        if sys.platform != "win32":
+            raise PrinterError("Windows printing only works on Windows")
+        import ctypes
+        from ctypes import wintypes
+        sp = ctypes.WinDLL("winspool.drv", use_last_error=True)
+
+        class DocInfo(ctypes.Structure):
+            _fields_ = [("pDocName", wintypes.LPWSTR), ("pOutputFile", wintypes.LPWSTR),
+                        ("pDatatype", wintypes.LPWSTR)]
+
+        h = wintypes.HANDLE()
+        if not sp.OpenPrinterW(self.name, ctypes.byref(h), None):
+            raise PrinterError(f"cannot open printer {self.name!r} (error {ctypes.get_last_error()})")
+        try:
+            if not sp.StartDocPrinterW(h, 1, ctypes.byref(DocInfo("RNF receipt", None, "RAW"))):
+                raise PrinterError(f"printer refused the job (error {ctypes.get_last_error()})")
+            try:
+                if not sp.StartPagePrinter(h):
+                    raise PrinterError("printer refused the page")
+                written = wintypes.DWORD(0)
+                buf = ctypes.create_string_buffer(data, len(data))
+                ok = sp.WritePrinter(h, buf, len(data), ctypes.byref(written))
+                sp.EndPagePrinter(h)
+                if not ok or written.value != len(data):
+                    raise PrinterError("printer did not take all the data")
+            finally:
+                sp.EndDocPrinter(h)
+        finally:
+            sp.ClosePrinter(h)
+
+
 class DevicePrinter:
     kind = "device"
 
@@ -132,6 +174,8 @@ def make_printer(cfg: dict):
         return SimPrinter()
     if k == "device":
         return DevicePrinter(cfg["device"])
+    if k == "winspool":
+        return WinSpoolPrinter(cfg["device"])
     if k == "tcp":
         return TcpPrinter(cfg["host"], int(cfg.get("port", 9100)))
     raise PrinterError(f"unknown printer kind {k!r}")
@@ -139,6 +183,34 @@ def make_printer(cfg: dict):
 
 def print_image(printer, img: Image.Image, width: int, cut: bool = True):
     printer.send(encode(img, width, cut))
+
+
+def list_windows_printers() -> list[dict]:
+    """Printers installed in Windows (empty list anywhere else or on error)."""
+    if sys.platform != "win32":
+        return []
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class PI4(ctypes.Structure):
+            _fields_ = [("pPrinterName", wintypes.LPWSTR), ("pServerName", wintypes.LPWSTR),
+                        ("Attributes", wintypes.DWORD)]
+
+        sp = ctypes.WinDLL("winspool.drv", use_last_error=True)
+        flags = 0x2 | 0x4                      # PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS
+        need, ret = wintypes.DWORD(0), wintypes.DWORD(0)
+        sp.EnumPrintersW(flags, None, 4, None, 0, ctypes.byref(need), ctypes.byref(ret))
+        if need.value == 0:
+            return []
+        buf = ctypes.create_string_buffer(need.value)
+        if not sp.EnumPrintersW(flags, None, 4, buf, need, ctypes.byref(need), ctypes.byref(ret)):
+            return []
+        arr = ctypes.cast(buf, ctypes.POINTER(PI4))
+        names = sorted({arr[i].pPrinterName for i in range(ret.value) if arr[i].pPrinterName})
+        return [{"device": n, "label": n} for n in names]
+    except Exception:                          # noqa: BLE001 - listing must never crash the admin page
+        return []
 
 
 def list_devices() -> list[dict]:
@@ -163,10 +235,14 @@ def test_page(width: int) -> Image.Image:
     h = 330
     img = Image.new("L", (width, h), 255)
     d = ImageDraw.Draw(img)
-    try:
-        f = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf", 24)
-    except OSError:
-        f = ImageFont.load_default()
+    f = ImageFont.load_default()
+    for cand in (Path(__file__).resolve().parent / "fonts" / "DejaVuSansMono-Bold.ttf",
+                 Path("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf")):
+        try:
+            f = ImageFont.truetype(str(cand), 24)
+            break
+        except OSError:
+            continue
     d.rectangle([0, 0, width - 1, h - 1], outline=0, width=2)
     d.text((10, 8), "RNF PRINTER TEST", fill=0, font=f)
     d.text((10, 38), f"{width} dots = {width // 8} mm", fill=0, font=f)

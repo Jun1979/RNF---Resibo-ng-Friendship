@@ -150,6 +150,7 @@ body.portrait .qrs img{width:30vmin;height:30vmin}
   <section class="screen col" id="done">
     <h2>Kunin na ang resibo mo!</h2>
     <p>Salamat, suki!</p>
+    <button class="btn alt" id="simBtn" style="display:none">SIMULATED PRINTER: TAP TO SEE THE RECEIPT</button>
     <button class="btn alt" id="copyBtn">WANT A SOFT COLORED COPY? SCAN THIS</button>
     <button class="btn ghost" id="doneBtn">DONE</button>
   </section>
@@ -163,6 +164,13 @@ body.portrait .qrs img{width:30vmin;height:30vmin}
     <p class="small" id="copyNote"></p>
     <button class="btn" id="copyDone">DONE</button>
   </section>
+</div>
+<div id="simView" style="display:none;position:absolute;inset:0;z-index:30;background:#222;flex-direction:column">
+  <div style="padding:1.2vmin 2vmin;color:#fff;display:flex;justify-content:space-between;align-items:center;gap:2vmin">
+    <b>SIMULATED RECEIPT (no printer connected)</b>
+    <button class="btn" id="simClose" style="min-height:0;padding:1vmin 3vmin;background:#fff;color:#1a1208;border:3px solid #fff">CLOSE</button>
+  </div>
+  <div style="flex:1;min-height:0;overflow:auto;text-align:center;-webkit-overflow-scrolling:touch"><img id="simImg" alt="receipt" style="max-width:96%;background:#fff;margin:1vmin auto 3vmin"></div>
 </div>
 <div id="banner" role="alert"></div>
 <div id="flash"></div>
@@ -243,6 +251,8 @@ function render(){
   $("retakeBtn").style.display = S.retakes_left > 0 ? "" : "none";
   $("retakeLeft").textContent = S.retakes_left > 1 ? "(" + S.retakes_left + ")" : "";
   $("copyBtn").style.display = S.copy_enabled ? "" : "none";
+  $("simBtn").style.display = S.sim_receipt ? "" : "none";
+  if (!S.sim_receipt) $("simView").style.display = "none";
   $("ssid").textContent = S.ssid || "";
   $("copyNote").textContent = "Link expires in " + S.ttl_minutes + " minutes. Photo lang, walang humor.";
   if (S.error) banner(S.error);
@@ -255,7 +265,7 @@ function render(){
     case "printing": show("printing"); break;
     case "done":
       if (shown !== "copy") show("done");
-      if (!autoEnd) autoEnd = setTimeout(() => act("end"), S.copy_enabled ? 90000 : 12000);
+      if (!autoEnd) autoEnd = setTimeout(() => act("end"), (S.copy_enabled || S.sim_receipt) ? 90000 : 12000);
       if (S.copy_ready) show("copy");
       break;
   }
@@ -294,6 +304,8 @@ $("soloNo").onclick = () => { soloPick = false; show("people"); };
 $("printBtn").onclick = () => act("print");
 $("retakeBtn").onclick = () => { counting = false; act("retake"); };
 $("copyBtn").onclick = () => act("copy");
+$("simBtn").onclick = () => { $("simImg").src = "/api/kiosk/receipt.png?t=" + Date.now(); $("simView").style.display = "flex"; act("ping"); };
+$("simClose").onclick = () => { $("simView").style.display = "none"; };
 $("doneBtn").onclick = () => act("end");
 $("copyDone").onclick = () => act("end");
 

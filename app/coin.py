@@ -13,9 +13,13 @@ from __future__ import annotations
 import os
 import re
 import select
-import termios
 import threading
 import time
+
+try:
+    import termios                  # Linux and macOS only; the coin module is not supported on Windows
+except ImportError:
+    termios = None
 
 _LINE = re.compile(rb"^COIN (\d{1,4})$")
 VALID_COINS = (1, 5, 10, 20)
@@ -34,8 +38,8 @@ def parse_line(line: bytes) -> int:
     return v if v in VALID_COINS else 0
 
 
-_BAUD = {9600: termios.B9600, 19200: termios.B19200, 38400: termios.B38400,
-         57600: termios.B57600, 115200: termios.B115200}
+_BAUD = ({9600: termios.B9600, 19200: termios.B19200, 38400: termios.B38400,
+          57600: termios.B57600, 115200: termios.B115200} if termios else {})
 
 
 class CoinAcceptor:
@@ -50,6 +54,8 @@ class CoinAcceptor:
         self.thread = None
 
     def start(self):
+        if termios is None:
+            raise CoinError("the coin module needs the Linux booth (it is not available on Windows)")
         try:
             self.fd = os.open(self.device, os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
         except OSError as e:

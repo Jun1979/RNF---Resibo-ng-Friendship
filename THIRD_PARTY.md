@@ -36,3 +36,9 @@ Its art-specific assets (fortune text, mascot, voice clips, artist QR) must not 
 
 - Source: https://github.com/haliknihudas666/open-piso-wifi
 - License: MIT. Not copied. Check its LICENSE file for the copyright line before reusing anything.
+
+## DejaVu Sans Mono (bundled font)
+
+- Files: `app/fonts/DejaVuSansMono*.ttf`, license text in `app/fonts/LICENSE.txt`.
+- Source: https://dejavu-fonts.github.io/ . Bitstream Vera / DejaVu license (free to use and redistribute, may be sold as part of a larger package; the fonts must keep their names if unmodified).
+- Why: the receipt is drawn with this font. Windows does not ship it, so it is bundled; the booth looks the same on Windows and Linux.

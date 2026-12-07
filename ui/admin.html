@@ -296,8 +296,14 @@ async function loadBlob(path) { const r = await raw(path); if (!r.ok) throw new 
 /* ---------- Printer ---------- */
 function printerView() {
   const p = A.settings.printer;
-  const kind = fSel("Printer connection", p.kind, [["sim", "No printer (simulator, for testing)"],
-    ["device", "USB printer"], ["tcp", "Network printer (IP address)"]]);
+  const win = A.platform === "win32";
+  const kinds = [["sim", "No printer (simulator, for testing)"]];
+  if (win) kinds.push(["winspool", "Windows printer (installed in Windows)"]);
+  else kinds.push(["device", "USB printer"]);
+  kinds.push(["tcp", "Network printer (IP address)"]);
+  const kind = fSel("Printer connection", p.kind, kinds);
+  const wps = A.devices.winprinters || [];
+  const wdev = fSel("Windows printer", p.device, wps.length ? wps.map(d => [d.device, d.label]) : [["", "No Windows printer found"]]);
   const devs = A.devices.printers;
   const dev = fSel("USB printer", p.device, devs.length ? devs.map(d => [d.device, d.label]) : [["", "No USB printer detected"]]);
   const host = fText("Printer IP address", p.host, {max: 62, ph: "192.168.1.50"});
@@ -305,10 +311,10 @@ function printerView() {
   const cut = fChk("Cut the paper after each receipt", p.cut);
   const width = fSel("Paper roll", A.settings.paper_width, [[384, "58 mm roll"], [576, "80 mm roll"]]);
   const box = h("div", {});
-  const sync = () => box.replaceChildren(...(kind.get() === "device" ? [dev.el] : kind.get() === "tcp" ? [host.el, port.el] : []));
+  const sync = () => box.replaceChildren(...(kind.get() === "device" ? [dev.el] : kind.get() === "winspool" ? [wdev.el] : kind.get() === "tcp" ? [host.el, port.el] : []));
   kind.sel.addEventListener("change", sync); sync();
   const save = () => saveSettings({paper_width: Number(width.get()), printer: {kind: kind.get(),
-    device: kind.get() === "device" ? dev.get() : "", host: host.get(), port: port.get(), cut: cut.get()}});
+    device: kind.get() === "device" ? dev.get() : kind.get() === "winspool" ? wdev.get() : "", host: host.get(), port: port.get(), cut: cut.get()}});
   const test = path => run(async () => { await api(path, {}); }, "Sent to printer");
   return h("div", {},
     card("Printer", kind.el, box, width.el, cut.el,
@@ -372,7 +378,11 @@ function copyView() {
   const dl = fNum("Downloads allowed per link", s.copy_max_downloads, 1, 20);
   const ssid = fText("Booth Wi-Fi name", s.hotspot_ssid, {max: 32});
   const pw = fText("Booth Wi-Fi password (8+ characters, empty = open)", s.hotspot_password, {max: 63});
-  const ip = fText("Booth address on that Wi-Fi", s.hotspot_ip, {max: 15});
+  const lan = A.platform !== "linux" && (A.lan_ips || []).length;
+  const ip = lan ? fSel("This PC's address on your Wi-Fi/LAN", s.hotspot_ip,
+      (A.lan_ips.includes(s.hotspot_ip) ? [] : [[A.lan_ips[0], A.lan_ips[0] + " (pick this one)"]])
+        .concat(A.lan_ips.map(x => [x, x])))
+    : fText("Booth address on that Wi-Fi", s.hotspot_ip, {max: 15});
   const port = fNum("Share port", s.copy_port, 1024, 65535);
   const save = () => saveSettings({copy_enabled: en.get(), copy_ttl_minutes: ttl.get(), copy_max_downloads: dl.get(),
     hotspot_ssid: ssid.get(), hotspot_password: pw.get(), hotspot_ip: ip.get(), copy_port: port.get()});

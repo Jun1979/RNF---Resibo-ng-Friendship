@@ -132,3 +132,9 @@ Business and content:
 
 - Screen orientation: the kiosk and admin pages follow the real screen shape (wide or tall) by themselves. If the screen is mounted turned, set Screen rotation in admin (Business). It rotates the page in the browser (CSS), so no OS or touch-matrix change is needed. Simulated at 1024x600 and 600x1024 with real clicks; NOT yet verified on the real touch panel.
 - Browser demo: `demo/index.html` (built by `tools/build_demo.py` from ui/kiosk.html + content/humor, tested in Chrome at phone and tablet size, camera path tested with Chrome's fake camera only). For showing the product to buyers; it is not the booth software.
+
+
+## Windows test copy (added)
+- `run_windows.bat` + `app/run_windows.py` + `docs/WINDOWS_TEST.md`: run the real app on Windows before the Linux build. Bundled DejaVu fonts (`app/fonts/`), guarded `termios`, DirectShow camera probe, `WinSpoolPrinter` (RAW), on-screen simulated receipt, LAN IP picker for the colored copy, hotspot helper refused off Linux.
+- Tested here (Linux): 302 tests, Windows-mode admin screenshots, sim receipt screenshot, wiped after DONE.
+- **Unverified on real Windows:** Python 3.14 wheels, webcam (DSHOW), spooler RAW printing to Xprinter/Star, firewall prompt for the copy server, camera privacy settings.

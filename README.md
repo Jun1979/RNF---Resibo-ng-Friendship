@@ -54,3 +54,6 @@ Rebuild it after changing the UI or the humor lines: `python3 tools/build_demo.p
 - The phone or tablet camera works only when the page is opened over HTTPS (or localhost). Over plain http it falls back to a test pattern.
 - Everything stays in the browser. The photo is not uploaded anywhere. The QR codes on the copy screen are samples only.
 - The layout follows the screen shape by itself (portrait or landscape).
+
+## Windows test copy
+Double-click `run_windows.bat`. See `docs/WINDOWS_TEST.md`.

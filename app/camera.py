@@ -15,6 +15,7 @@ from __future__ import annotations
 import io
 import math
 import os
+import sys
 import threading
 import time
 
@@ -96,7 +97,9 @@ class OpenCVCamera:
         import cv2
         s = self.source
         if s.startswith("index:"):
-            cap = cv2.VideoCapture(int(s[6:]))
+            # Windows: DirectShow opens webcams faster and more reliably than the default backend
+            cap = (cv2.VideoCapture(int(s[6:]), cv2.CAP_DSHOW) if sys.platform == "win32"
+                   else cv2.VideoCapture(int(s[6:])))
         elif s.startswith("dev:"):
             cap = cv2.VideoCapture(s[4:], cv2.CAP_V4L2)
         elif s.startswith("file:"):
@@ -173,9 +176,29 @@ def open_camera(source: str):
     return OpenCVCamera(source).start()
 
 
+def _probe_windows_cameras(max_index: int = 4) -> list[dict]:
+    """Windows has no device files: try the first few camera numbers briefly.
+    A camera that is busy (already open in the booth or another app) is not listed."""
+    try:
+        import cv2
+    except ImportError:
+        return []
+    found = []
+    for i in range(max_index):
+        cap = cv2.VideoCapture(i, cv2.CAP_DSHOW)
+        try:
+            if cap.isOpened():
+                found.append({"source": f"index:{i}", "label": f"Webcam {i + 1}"})
+        finally:
+            cap.release()
+    return found
+
+
 def list_cameras() -> list[dict]:
     """Detected webcams (V4L2 nodes). The 'fake' test pattern is always offered."""
     out = [{"source": "fake", "label": "Test pattern (no camera)"}]
+    if sys.platform == "win32":
+        return out + _probe_windows_cameras()
     try:
         names = sorted(n for n in os.listdir("/dev") if n.startswith("video") and n[5:].isdigit())
     except OSError:

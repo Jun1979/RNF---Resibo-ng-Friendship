@@ -20,6 +20,7 @@ import argparse
 import base64
 import io
 import json
+import socket
 import subprocess
 import sys
 import threading
@@ -54,8 +55,28 @@ def themes_list() -> tuple:
     return tuple(sorted(p.stem for p in d.glob("*.txt"))) if d.is_dir() else ()
 
 
+def lan_ips() -> list[str]:
+    """This computer's IPv4 addresses (for the colored-copy link on a normal Wi-Fi/LAN)."""
+    found = set()
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            found.add(info[4][0])
+    except OSError:
+        pass
+    try:                                            # the address used to reach the outside world
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sk:
+            sk.connect(("192.0.2.1", 9))            # no packet is sent
+            found.add(sk.getsockname()[0])
+    except OSError:
+        pass
+    return sorted(ip for ip in found if not ip.startswith("127."))
+
+
 def run_hotspot_apply() -> str:
     """Ask the root helper to apply data/settings.json hotspot values. Fixed command."""
+    if sys.platform != "linux":
+        raise ValueError("the Wi-Fi hotspot helper only exists on the Linux booth; "
+                         "on Windows, connect the phone to the same Wi-Fi as this PC")
     try:
         r = subprocess.run(HOTSPOT_CMD, capture_output=True, text=True, timeout=40)
     except FileNotFoundError:
@@ -204,7 +225,10 @@ class App:
                      "error": self.booth.hw_errors["coin"] or self.booth.coin.state()["error"]},
             "devices": {"printers": printer_mod.list_devices(),
                         "serial": printer_mod.list_serial_devices(),
-                        "cameras": camera_mod.list_cameras()},
+                        "cameras": camera_mod.list_cameras(),
+                        "winprinters": printer_mod.list_windows_printers()},
+            "platform": sys.platform,
+            "lan_ips": lan_ips(),
             "copy_server": {"error": self.copy_runner.error},
             "camera_error": self.booth.preview.error,
         }
@@ -393,6 +417,11 @@ def make_handler(app: App, allowed_hosts: set):
                     if ph is None:
                         raise LookupError("no photo")
                     return self._send(200, camera_mod.to_jpeg(ph, 80, 800), "image/jpeg")
+                if p == "/api/kiosk/receipt.png":
+                    png = app.booth.sim_receipt_png()
+                    if png is None:
+                        raise LookupError("no receipt")
+                    return self._send(200, png, "image/png")
                 if p == "/api/admin/status":
                     return self._json(200, app.admin_status(self._token()))
                 if p.startswith("/api/admin/"):
