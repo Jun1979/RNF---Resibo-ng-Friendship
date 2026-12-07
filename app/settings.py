@@ -40,6 +40,7 @@ DEFAULTS: dict = {
     "theme": "",
     "mirror": True,
     "countdown": 3,
+    "rotate": 0,                  # screen rotation in the browser: 0, 90, 180, 270
     "retakes": 1,
     "idle_seconds": 45,
     "require_coin": False,
@@ -131,6 +132,10 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             out[key] = v
         elif key in ("mirror", "require_coin", "copy_enabled"):
             out[key] = _bool(v, key)
+        elif key == "rotate":
+            if isinstance(v, bool) or v not in (0, 90, 180, 270):
+                raise ValueError("rotate: 0, 90, 180 or 270")
+            out[key] = int(v)
         elif key == "countdown":
             out[key] = _int(v, key, 1, 10)
         elif key == "retakes":

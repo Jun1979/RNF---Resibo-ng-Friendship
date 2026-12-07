@@ -40,7 +40,7 @@ Status: BUILT and tested in simulation (see Tests). Not run on real hardware yet
 - Architecture: Python backend `app/kiosk.py` on 127.0.0.1:8765 (stdlib http.server, no web framework) serving `ui/kiosk.html` (customer) and `ui/admin.html` (hidden admin). Chromium in kiosk mode inside `cage` shows it; systemd units in `deploy/`.
 - Modules: `booth.py` (session, photo in RAM only, receipt counter), `camera.py` (OpenCV webcam, test-pattern camera, MJPEG preview), `printer.py` (ESC/POS raster GS v 0; device file, TCP, simulator), `coin.py` (ESP32 serial `COIN <pesos>` lines), `receipt.py` + `humor.py` + `humor_api.py` (receipt and humor), `qr.py` (own QR encoder, verified against reportlab and OpenCV), `copy_share.py` (optional colored copy), `settings.py` (validated settings, logo, admin PIN).
 - Privacy: customer photos are never written to disk. The photo exists in RAM during a session and is dropped at the end, after idle, or about 2 minutes after printing.
-- Admin: small Admin button on the idle screen (touch only, no keyboard shortcut), then on-screen number pad for the PIN. PIN of 6-12 digits (created on first use, PBKDF2-salted, 5 wrong tries lock for 60 s). Sections: Business (name, logo Browse picker, promo text and QR link, layout, theme, countdown, retakes, idle), Humor, Printer (detected-device dropdown, paper width, test page), Camera, Coin, Digital copy and Wi-Fi, Security (counters, change PIN). No typed file paths anywhere.
+- Admin: small Admin button on the idle screen (touch only, no keyboard shortcut), then on-screen number pad for the PIN. PIN of 6-12 digits (created on first use, PBKDF2-salted, 5 wrong tries lock for 60 s). Sections: Business (name, logo Browse picker, promo text and QR link, layout, theme, countdown, retakes, idle, screen rotation 0/90/180/270), Humor, Printer (detected-device dropdown, paper width, test page), Camera, Coin, Digital copy and Wi-Fi, Security (counters, change PIN). No typed file paths anywhere.
 - Still open: read-only or overlay root so a power cut cannot corrupt the system (not set up).
 
 ## Receipt design (approved sample)
@@ -129,3 +129,5 @@ Business and content:
 - Test and simulate before saying it works. For UI, take browser screenshots and check them.
 - No personal names in UI text, receipts or browser-delivered files.
 - Do not commit customer photos or secrets (admin PIN, keys).
+
+- Screen orientation: the kiosk and admin pages follow the real screen shape (wide or tall) by themselves. If the screen is mounted turned, set Screen rotation in admin (Business). It rotates the page in the browser (CSS), so no OS or touch-matrix change is needed. Simulated at 1024x600 and 600x1024 with real clicks; NOT yet verified on the real touch panel.

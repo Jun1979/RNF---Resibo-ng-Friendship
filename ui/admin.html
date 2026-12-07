@@ -11,7 +11,8 @@
     --ok: #15803d; --bad: #b91c1c; --chip: #efe9da; --chip-on: #fde4d0;
   }
   * { box-sizing: border-box; }
-  html, body { height: 100%; }
+  html, body { height: 100%; overflow: hidden; }
+  #stage { background: var(--bg); overflow: hidden; display: flex; flex-direction: column; }
   body { margin: 0; background: var(--bg); color: var(--ink);
          font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   header { display: flex; align-items: center; gap: 12px; padding: 8px 16px; flex-wrap: wrap;
@@ -21,7 +22,7 @@
   #sections button { padding: 8px 13px; border-radius: 10px; border: 1px solid var(--line);
                      background: var(--card); font: inherit; cursor: pointer; }
   #sections button[aria-selected="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
-  #view { height: calc(100% - 56px); overflow: hidden; }
+  #view { flex: 1; min-height: 0; overflow: hidden; position: relative; }
   .single { max-width: 780px; margin: 0 auto; padding: 14px; height: 100%; overflow-y: auto; }
   .humor { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
            gap: 14px; padding: 14px; height: 100%; }
@@ -75,8 +76,8 @@
   .seg button { border: 0; background: var(--card); padding: 7px 12px; font: inherit; cursor: pointer; }
   .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
   .ctrl { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
-  #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); padding: 10px 16px; border-radius: 10px;
-           color: #fff; background: var(--ink); opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; z-index: 20; }
+  #toast { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); padding: 10px 16px; border-radius: 10px;
+           color: #fff; background: var(--ink); opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90%; z-index: 20; }
   #toast.show { opacity: 1; } #toast.bad { background: var(--bad); } #toast.ok { background: var(--ok); }
   .warn { background: #fef3c7; border: 1px solid #f59e0b; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
   .bad { color: var(--bad); }
@@ -86,12 +87,14 @@
   .logoBox { display: flex; gap: 12px; align-items: center; margin: 6px 0; }
   .logoBox img { max-width: 220px; max-height: 90px; border: 1px dashed var(--line); background: #fff; padding: 4px; }
   #camBox img { max-width: 100%; border-radius: 10px; margin-top: 8px; }
-  #login { max-width: 360px; margin: 10vh auto; }
+  #login { max-width: 360px; margin: 24px auto; }
   #login input { font-size: 22px; letter-spacing: .3em; text-align: center; }
-  @media (max-width: 800px) { .humor { grid-template-columns: 1fr; height: auto; overflow: auto; } #view { overflow: auto; } }
+  body.narrow .humor { grid-template-columns: 1fr; height: auto; overflow: auto; }
+  body.narrow #view { overflow: auto; }
 </style>
 </head>
 <body>
+<div id="stage">
 <header>
   <h1>RNF Admin</h1>
   <div id="sections"></div>
@@ -100,6 +103,7 @@
 </header>
 <div id="view"></div>
 <div id="toast" role="status"></div>
+</div>
 
 <script>
 "use strict";
@@ -109,6 +113,20 @@ try { TOKEN = sessionStorage.getItem("rnf_t") || ""; } catch (e) { /* storage bl
 let A = null;                 // admin state
 let HS = null;                // humor state
 let section = "business";
+
+// --- layout: wide or tall follows the real screen shape; "rotate" (admin setting) turns the whole page
+let ROT = 0;
+function fit(){
+  const vw = innerWidth, vh = innerHeight, swap = ROT % 180 !== 0;
+  const w = swap ? vh : vw, hgt = swap ? vw : vh, st = $("stage");
+  st.style.cssText = "position:fixed;width:" + w + "px;height:" + hgt + "px;left:" + ((vw - w) / 2) + "px;top:" +
+    ((vh - hgt) / 2) + "px;transform:" + (ROT ? "rotate(" + ROT + "deg)" : "none") + ";transform-origin:50% 50%;" +
+    "--sw:" + w + "px;--sh:" + hgt + "px";
+  document.body.classList.toggle("portrait", w < hgt);
+  document.body.classList.toggle("narrow", w <= 800);
+}
+function setRot(r){ r = [0, 90, 180, 270].includes(r) ? r : 0; if (r !== ROT || !$("stage").style.width){ ROT = r; fit(); } }
+addEventListener("resize", fit);
 
 function h(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -221,6 +239,7 @@ function nav() {
   $("btnOut").hidden = false;
 }
 function show() {
+  if (A) setRot(A.settings.rotate);
   nav();
   const v = $("view");
   if (section === "humor") { renderHumor(); return; }
@@ -244,6 +263,7 @@ function bizView() {
   const count = fNum("Countdown seconds", s.countdown, 1, 10);
   const retakes = fNum("Retakes allowed", s.retakes, 0, 3);
   const idle = fNum("Seconds of no touch before the booth resets", s.idle_seconds, 15, 300);
+  const rot = fSel("Screen rotation (turn the whole booth screen)", s.rotate, [[0, "Normal"], [90, "Rotate 90\u00b0 clockwise"], [180, "Upside down (180\u00b0)"], [270, "Rotate 270\u00b0 (90\u00b0 counter-clockwise)"]]);
 
   const file = h("input", {type: "file", accept: "image/png,image/jpeg,image/gif,image/webp", hidden: true});
   file.addEventListener("change", async () => {
@@ -257,7 +277,7 @@ function bizView() {
 
   const collect = () => ({business_name: name.get(), header_mode: mode.get(), promo_text: promoT.get(),
     promo_url: promoU.get(), layout: layout.get(), theme: theme.get(), countdown: count.get(), retakes: retakes.get(),
-    idle_seconds: idle.get()});
+    idle_seconds: idle.get(), rotate: Number(rot.get())});
   const save = async () => { if (await saveSettings(collect())) bizDraft = null; };
   return h("div", {},
     card("Shop details", name.el, mode.el,
@@ -268,6 +288,7 @@ function bizView() {
       promoT.el, promoU.el),
     card("Receipt look", layout.el, theme.el),
     card("Booth behavior", count.el, retakes.el, idle.el),
+    card("Screen", rot.el, h("p", {class: "hint"}, "The layout switches to tall or wide by itself, depending on how the screen is mounted. Use this only if the picture is sideways or upside down.")),
     h("button", {class: "primary", onclick: save}, "Save"));
 }
 async function loadBlob(path) { const r = await raw(path); if (!r.ok) throw new Error("x"); return URL.createObjectURL(await r.blob()); }
@@ -538,6 +559,8 @@ async function boot() {
     await refresh(); show();
   } catch (e) { $("view").replaceChildren(h("div", {class: "single"}, "Cannot reach the booth software: " + e.message)); }
 }
+fit();
+fetch("/api/kiosk/state").then(r => r.json()).then(j => { if (!A) setRot(j.rotate); }).catch(() => {});
 boot();
 </script>
 </body>

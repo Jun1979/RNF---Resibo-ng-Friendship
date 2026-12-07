@@ -148,3 +148,15 @@ def test_token_expiry_and_pin_change(tmp_path):
     with pytest.raises(ValueError):
         a.login("482915")
     assert a.check(a.login("573920"))
+
+
+def test_rotate_setting(tmp_path):
+    s = Settings(tmp_path)
+    assert s.get()["rotate"] == 0
+    for ok in (0, 90, 180, 270):
+        s.update({"rotate": ok})
+        assert s.get()["rotate"] == ok
+    for bad in (45, -90, 360, "90", True, None, 90.5):
+        with pytest.raises(ValueError):
+            s.update({"rotate": bad})
+    assert s.get()["rotate"] == 270

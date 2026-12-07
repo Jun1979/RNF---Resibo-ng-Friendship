@@ -11,7 +11,7 @@ Nothing below has been run on real hardware yet. Do these in order on the mini P
 ## B. Install
 
 4. `sudo bash deploy/install.sh`, then `sudo reboot`. The booth should come up on the screen by itself.
-5. If the screen is sideways, edit `/etc/rnf/display.env` (`CAGE_ARGS=-r` rotates 90 degrees; repeat for 180 or 270), reboot, and check that taps land in the right place. Touch rotation with cage is unverified.
+5. If the screen is sideways or upside down, tap Admin, PIN, Business, Screen rotation, pick the angle and Save (no reboot). The layout switches between wide and tall by itself. Check that taps land where you touch on the real panel. (`CAGE_ARGS` in `/etc/rnf/display.env` is the OS-level alternative, unverified.)
 6. Tap the small Admin button on the idle screen, create the admin PIN with the on-screen pad.
 
 ## C. Hardware checks (Admin screen)

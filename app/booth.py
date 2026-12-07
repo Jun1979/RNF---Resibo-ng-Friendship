@@ -162,6 +162,7 @@ class Booth:
                 "has_photo": self.photo is not None,
                 "retakes_left": max(0, s["retakes"] - self.retakes_used),
                 "countdown": s["countdown"],
+                "rotate": s["rotate"],
                 "mirror": s["mirror"],
                 "business": s["business_name"],
                 "require_coin": s["require_coin"],

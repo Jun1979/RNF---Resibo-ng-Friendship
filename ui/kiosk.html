@@ -14,6 +14,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
   font-family:var(--mono);touch-action:manipulation}
 body{background-image:radial-gradient(circle at 20% 15%,#ffe39a 0,transparent 45%),
   radial-gradient(circle at 85% 90%,#ffd0cf 0,transparent 40%)}
+#stage{overflow:hidden;background:var(--bg)}
 #app{height:100%;display:flex;flex-direction:column}
 .screen{display:none;flex:1;min-height:0;padding:3vmin 4vmin;gap:3vmin;
   align-items:center;justify-content:center;text-align:center}
@@ -37,7 +38,7 @@ p{margin:0;font-size:clamp(16px,3.2vmin,28px);line-height:1.3}
 .receipt{background:var(--paper);border:.5vmin dashed var(--ink);border-radius:1vmin;padding:3vmin 4vmin;
   box-shadow:1vmin 1vmin 0 rgba(0,0,0,.12)}
 .big{font-size:clamp(60px,22vmin,220px);font-weight:900;line-height:1;color:var(--red)}
-#banner{position:fixed;left:50%;top:2vmin;transform:translateX(-50%);max-width:90vw;z-index:9;
+#banner{position:absolute;left:50%;top:2vmin;transform:translateX(-50%);max-width:calc(var(--sw,100vw)*.9);z-index:9;
   background:var(--ink);color:#fff;padding:1.6vmin 3vmin;border-radius:2vmin;font-size:clamp(14px,2.8vmin,24px);
   display:none}
 #banner.on{display:block}
@@ -52,7 +53,7 @@ p{margin:0;font-size:clamp(16px,3.2vmin,28px);line-height:1.3}
 .people .btn{min-height:24vmin;font-size:clamp(34px,10vmin,90px);background:var(--paper);color:var(--ink);
   border:.6vmin solid var(--ink);box-shadow:0 1.2vmin 0 var(--ink)}
 .people .btn:active{box-shadow:0 .2vmin 0 var(--ink)}
-@media (orientation:portrait){.people{grid-template-columns:repeat(2,1fr)}}
+body.portrait .people{grid-template-columns:repeat(2,1fr)}
 
 /* camera */
 #shoot{padding:0;gap:0;position:relative;background:#000}
@@ -62,18 +63,15 @@ p{margin:0;font-size:clamp(16px,3.2vmin,28px);line-height:1.3}
   font-size:clamp(100px,48vmin,480px);font-weight:900;color:#fff;text-shadow:0 0 4vmin rgba(0,0,0,.6);pointer-events:none}
 #shootTip{position:absolute;left:0;right:0;bottom:3vmin;color:#fff;text-shadow:0 0 2vmin #000;
   font-size:clamp(18px,4vmin,34px);font-weight:700}
-#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:8;transition:opacity .35s}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:8;transition:opacity .35s}
 #flash.on{opacity:1;transition:none}
 
 /* review */
 #photo{max-width:100%;max-height:58vmin;border:.8vmin solid var(--paper);box-shadow:1vmin 1vmin 0 rgba(0,0,0,.25);
   border-radius:1vmin;background:#222}
 #review{flex-direction:column}
-@media (orientation:landscape){
-  #review{flex-direction:row}
-  #review .side{display:flex;flex-direction:column;gap:3vmin;align-items:center}
-  #photo{max-height:80vmin;max-width:60vw}
-}
+body:not(.portrait) #review{flex-direction:row}
+body:not(.portrait) #photo{max-height:80vmin;max-width:calc(var(--sw,100vw)*.6)}
 #review .side{display:flex;flex-direction:column;gap:3vmin;align-items:center}
 
 /* printing */
@@ -88,14 +86,15 @@ p{margin:0;font-size:clamp(16px,3.2vmin,28px);line-height:1.3}
 .qrs figure{margin:0;display:flex;flex-direction:column;gap:1.4vmin;align-items:center}
 .qrs img{width:34vmin;height:34vmin;image-rendering:pixelated;background:#fff;padding:1.2vmin;border-radius:1.4vmin}
 .qrs figcaption{font-size:clamp(14px,2.8vmin,24px);font-weight:700}
-@media (orientation:portrait){.qrs{flex-direction:column;align-items:center}.qrs img{width:30vmin;height:30vmin}}
+body.portrait .qrs{flex-direction:column;align-items:center}
+body.portrait .qrs img{width:30vmin;height:30vmin}
 .step{display:inline-block;width:1.7em;height:1.7em;line-height:1.7em;border-radius:50%;background:var(--red);color:#fff;margin-right:.4em}
-#wait{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(255,243,209,.85);z-index:7}
+#wait{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(255,243,209,.85);z-index:7}
 #wait.on{display:flex}
 </style>
 </head>
 <body>
-<div id="app">
+<div id="stage"><div id="app">
   <section class="screen col on" id="idle">
     <span class="tag">OFFICIAL TROPA RECEIPT</span>
     <h1 id="title">RESIBO NG PAGKAKAIBIGAN</h1>
@@ -167,6 +166,7 @@ p{margin:0;font-size:clamp(16px,3.2vmin,28px);line-height:1.3}
 <div id="banner" role="alert"></div>
 <div id="flash"></div>
 <div id="wait"><h2>Sandali lang...</h2></div>
+</div>
 
 <script>
 "use strict";
@@ -176,6 +176,19 @@ let shown = "";                     // screen currently visible
 let counting = false;               // countdown running
 let autoEnd = null;                 // timer to leave the done screen
 let busy = false;
+
+// --- layout: wide or tall follows the real screen shape; "rotate" (admin setting) turns the whole page
+let ROT = 0;
+function fit(){
+  const vw = innerWidth, vh = innerHeight, swap = ROT % 180 !== 0;
+  const w = swap ? vh : vw, hgt = swap ? vw : vh, st = $("stage");
+  st.style.cssText = "position:fixed;width:" + w + "px;height:" + hgt + "px;left:" + ((vw - w) / 2) + "px;top:" +
+    ((vh - hgt) / 2) + "px;transform:" + (ROT ? "rotate(" + ROT + "deg)" : "none") + ";transform-origin:50% 50%;" +
+    "--sw:" + w + "px;--sh:" + hgt + "px";
+  document.body.classList.toggle("portrait", w < hgt);
+}
+function setRot(r){ r = [0, 90, 180, 270].includes(r) ? r : 0; if (r !== ROT || !$("stage").style.width){ ROT = r; fit(); } }
+addEventListener("resize", fit);
 let soloPick = false;              // solo confirmation is showing (server still in "people")
 
 function show(name){
@@ -265,7 +278,7 @@ async function startCountdown(){
 }
 
 async function poll(){
-  try { S = await api("/api/kiosk/state"); render(); } catch (e) { /* server restarting */ }
+  try { S = await api("/api/kiosk/state"); setRot(S.rotate); render(); } catch (e) { /* server restarting */ }
   setTimeout(poll, 700);
 }
 
@@ -287,6 +300,7 @@ $("copyDone").onclick = () => act("end");
 $("adminBtn").onclick = () => { location.href = "/admin"; };
 document.addEventListener("contextmenu", e => e.preventDefault());
 
+fit();
 poll();
 </script>
 </body>
