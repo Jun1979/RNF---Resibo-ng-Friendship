@@ -9,6 +9,11 @@ Lines the receipt generator picks from at random. The humor is the main selling 
 - Bikol lines can be added by the owner. Put them in their own file (`bikol.txt`) so they can be reviewed separately.
 - One line per entry. Lines starting with `#` are comments.
 
+## Notes for the generator
+
+- A leading `1x ` in an item name is ignored (the generator picks the quantity).
+- Long lines wrap on the receipt, so length is not a hard limit, but short lines look better on 58 mm paper.
+
 ## Files
 
 | File | Use |
@@ -16,6 +21,6 @@ Lines the receipt generator picks from at random. The humor is the main selling 
 | `items.txt` | Fake receipt items, format `name|price` (price `0` = LIBRE) |
 | `closing.txt` | Last line under the total |
 | `store_names.txt` | Random store names for the header |
-| `themes/<theme>.txt` | Extra lines per occasion: birthday, kasal, debut, barkada, graduation |
+| `themes/<theme>.txt` | Extra lines per occasion: birthday, kasal, debut, barkada, graduation. Lines with `\|` are items, lines without are closing lines |
 
 All lines in these files are starter drafts. Review the tone and replace anything that does not sound right.

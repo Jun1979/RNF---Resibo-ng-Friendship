@@ -47,7 +47,19 @@ Online purchases: search Shopee first, then Lazada.
 
 576 px wide (80 mm), dithered photo. Header `* TINDAHAN *`, `SARI-SARI PHOTO STORE`, RESIBO NO., PETSA, CUSTOMER, items such as `1x Ganda`, `2x Ngiti`, `1x Kilig LIBRE`, `UTANG P0.00`, `TOTAL: P0.00 (Bayad: pagkakaibigan)`, `Walang palitan ng mukha.`, barcode.
 
-The first sample was about 1,470 px tall, which is too long. Make a short version and an event version.
+The first sample was about 1,470 px tall, which is too long.
+
+### Receipt generator (built, `app/receipt.py`)
+
+- Picks a store name, 4-6 distinct items (qty 1-3), a total and a closing line from `content/humor`. Optional `--theme` (birthday, kasal, debut, barkada, graduation) guarantees 2 themed items and a themed closing line.
+- Two layouts: `short` (default, about 98-115 mm of paper at 203 dpi: store, number and date, small photo, items, total, closing) and `full` (the approved sample: meta rows, subtotal/diskuwento/utang, payment note, Code128 barcode, about 172 mm).
+- Width is in dots: 576 = 80 mm paper, 384 = 58 mm paper. Printer width is still unmeasured, so both are tested.
+- Item price `0` prints `LIBRE`, so every total is `P0.00` until the pool has priced items. Non-zero prices work and are tested.
+- Output is a 1-bit PIL image (Floyd-Steinberg dithered photo). It does not talk to the printer yet; the ESC/POS print step is separate.
+- The customer row defaults to `SUKI` (no personal names). The approved sample image has dummy names in it; do not copy those.
+- Needs DejaVu Sans Mono on the kiosk (`fonts-dejavu-core`) or a bundled copy. Needs Pillow (`app/requirements.txt`).
+- Tests: `python3 -m pytest app/test_receipt.py -q` (30 tests, include a no-clipping stress test of every humor line at both widths, and a Code128 cross-check against reportlab).
+- Try it: `python3 app/receipt.py --seed 7 --layout short --out /tmp/r.png`
 
 ## Not yet verified
 
@@ -57,12 +69,15 @@ The first sample was about 1,470 px tall, which is too long. Make a short versio
 - Webcam quality needed for events.
 - Whether shops and sari-sari owners will buy (demand in Albay and Bicol).
 - Code review of the upstream base before relying on it.
+- Receipt output on a real thermal printer (only checked as PNG on screen so far; dot density, contrast and the dithered photo need a paper test).
+- The barcode is a valid Code128-B (matches reportlab's encoder) but has not been scanned by a real scanner. It is decorative anyway.
+- Humor pool review: `Aling Nena's Photo Corner` reads like a personal name, and `TINDAHAN NI AteNG` has odd casing. Owner to confirm or replace in `content/humor/store_names.txt`.
 
 ## Next steps
 
 1. Measure both printers (paper width, model number).
-2. Expand the humor pool (see `content/humor/README.md`) and write the receipt generator.
-3. Write the OpenCV webcam `hardware.py` so the base runs on a mini PC.
+2. Expand the humor pool to 100 lines (see `content/humor/README.md`). The receipt generator is done (see above).
+3. Write the OpenCV webcam `hardware.py` and the ESC/POS print step so the base runs on a mini PC.
 4. Bench test: webcam, printer and receipt output on the mini PC. Then the Linux kiosk. Then a demo unit at Infinity PC.
 
 ## Working rules
