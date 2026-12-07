@@ -3,25 +3,31 @@ setlocal
 cd /d "%~dp0"
 title Resibo ng Friendship - Windows test copy
 
-rem ---- find Python -------------------------------------------------------
+rem ---- find a Python that really runs (the "py" launcher can point to a deleted install) ----
 set "PY="
-where py >nul 2>nul && set "PY=py -3"
-if not defined PY ( where python >nul 2>nul && set "PY=python" )
+python -c "import sys,venv" >nul 2>nul && set "PY=python"
+if not defined PY ( py -3 -c "import sys,venv" >nul 2>nul && set "PY=py -3" )
 if not defined PY (
-  echo Python was not found. Install Python 3 from python.org ^(tick "Add python.exe to PATH"^), then double-click this file again.
+  echo Walang gumaganang Python na nakita. Install Python 3 from python.org ^(tick "Add python.exe to PATH"^), tapos double-click ulit.
+  echo ^(Kung nag-install ka na, baka sira ang "py" launcher: sa cmd, i-type  where python  para makita kung alin ang gumagana.^)
   pause
   exit /b 1
 )
+echo Using: %PY%
+%PY% --version
+
+rem ---- a half-made environment from a failed first run is removed ----
+if exist ".venv-win" if not exist ".venv-win\Scripts\python.exe" rmdir /s /q ".venv-win"
 
 rem ---- first run: private environment + packages ------------------------------
 if not exist ".venv-win\Scripts\python.exe" (
   echo First run: setting up. This needs internet once and takes a few minutes...
   %PY% -m venv .venv-win
-  if errorlevel 1 ( echo Could not create the environment. & pause & exit /b 1 )
+  if errorlevel 1 ( echo Could not create the environment. Ipadala ang screenshot ng window na ito. & pause & exit /b 1 )
   ".venv-win\Scripts\python.exe" -m pip install --upgrade pip
   ".venv-win\Scripts\python.exe" -m pip install pillow numpy
   if errorlevel 1 (
-    echo Could not install the required packages ^(pillow, numpy^). Take a photo of this window and send it to support.
+    echo Could not install the required packages ^(pillow, numpy^). Ipadala ang screenshot ng window na ito.
     rmdir /s /q ".venv-win"
     pause
     exit /b 1
@@ -36,4 +42,6 @@ if not exist ".venv-win\Scripts\python.exe" (
 )
 
 ".venv-win\Scripts\python.exe" app\run_windows.py
-if errorlevel 1 pause
+echo.
+echo Booth closed. Kung may error sa itaas, i-screenshot.
+pause
