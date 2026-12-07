@@ -259,7 +259,10 @@ function bizView() {
   const promoT = fText("Promo text under the QR", s.promo_text, {max: 48, ph: "e.g. Follow us sa FB"});
   const promoU = fText("Promo link (becomes a QR code on the receipt)", s.promo_url, {max: 120, ph: "https://..."});
   const layout = fSel("Receipt layout", s.layout, [["short", "Short (saves paper)"], ["full", "Full (more lines)"]]);
-  const photoSize = fSel("Photo size on the short receipt", s.photo_size, [["small", "Small"], ["medium", "Medium"], ["large", "Large (full width)"]]);
+  const photoSize = fSel("Photo size", s.photo_size, [["small", "Small"], ["medium", "Medium"], ["large", "Large (fills the space between the margins)"]]);
+  const margin = fNum("Side margin (blank space left and right, 8 to 96)", s.receipt_margin, 8, 96);
+  const rfont = fSel("Text size", s.receipt_font, [["small", "Small (looks like a real receipt)"], ["normal", "Normal"], ["large", "Large"]]);
+  const oneLine = fChk("Each item on one line with its price (long names get smaller or end with ...)", s.item_one_line);
   const theme = fSel("Occasion theme", s.theme, [["", "None"], ...A.themes.map(t => [t, t])]);
   const count = fNum("Countdown seconds", s.countdown, 1, 10);
   const retakes = fNum("Retakes allowed", s.retakes, 0, 3);
@@ -277,7 +280,7 @@ function bizView() {
   if (A.has_logo) loadBlob("/api/admin/logo.png").then(u => logoImg.src = u).catch(() => {});
 
   const collect = () => ({business_name: name.get(), header_mode: mode.get(), promo_text: promoT.get(),
-    promo_url: promoU.get(), layout: layout.get(), photo_size: photoSize.get(), theme: theme.get(), countdown: count.get(), retakes: retakes.get(),
+    promo_url: promoU.get(), layout: layout.get(), photo_size: photoSize.get(), receipt_margin: margin.get(), receipt_font: rfont.get(), item_one_line: oneLine.get(), theme: theme.get(), countdown: count.get(), retakes: retakes.get(),
     idle_seconds: idle.get(), rotate: Number(rot.get())});
   const save = async () => { if (await saveSettings(collect())) bizDraft = null; };
   return h("div", {},
@@ -287,7 +290,8 @@ function bizView() {
         h("button", {class: "ghost", hidden: !A.has_logo, onclick: () => run(async () => { A = await api("/api/admin/logo/clear", {}); bizDraft = collect(); show(); }, "Logo removed")}, "Remove"), file),
       h("p", {class: "hint"}, "Any picture works. It is turned into black and white dots for the thermal printer, so simple bold logos look best."),
       promoT.el, promoU.el),
-    card("Receipt look", layout.el, photoSize.el, theme.el),
+    card("Receipt look", layout.el, photoSize.el, margin.el, rfont.el, oneLine.el, theme.el,
+      h("p", {class: "hint"}, "Save, then tap Print sample receipt in the Printer tab to see the change. \"Full\" layout looks most like a store receipt (subtotal, barcode).")),
     card("Booth behavior", count.el, retakes.el, idle.el),
     card("Screen", rot.el, h("p", {class: "hint"}, "The layout switches to tall or wide by itself, depending on how the screen is mounted. Use this only if the picture is sideways or upside down.")),
     h("button", {class: "primary", onclick: save}, "Save"));

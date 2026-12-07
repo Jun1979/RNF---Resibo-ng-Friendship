@@ -50,9 +50,11 @@ def _int(v) -> int:
 class Api:
     """All humor operations; the HTTP layer only routes to these."""
 
-    def __init__(self, store: H.CustomStore, brand_provider=None, themes_provider=None):
+    def __init__(self, store: H.CustomStore, brand_provider=None, themes_provider=None,
+                 look_provider=None):
         self.store = store
         self.lock = threading.Lock()
+        self.look_provider = look_provider        # () -> receipt.Look | None
         self.brand_provider = brand_provider      # () -> receipt.Brand | None
         self.themes_provider = themes_provider
 
@@ -137,7 +139,8 @@ class Api:
         r = R.make_receipt(pool, rng, number=rng.randint(1, 9999),
                            when=dt.datetime.now(), people=people)
         brand = self.brand_provider() if self.brand_provider else None
-        img = R.render(r, _demo_photo(), layout, width, brand)
+        img = R.render(r, _demo_photo(), layout, width, brand,
+                       look=self.look_provider() if self.look_provider else None)
         buf = io.BytesIO()
         img.save(buf, "PNG")
         return buf.getvalue()

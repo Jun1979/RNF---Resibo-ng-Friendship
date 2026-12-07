@@ -145,3 +145,30 @@ def test_photo_size_setting_and_width():
     def height(scale):
         return R.render(r, ph, "short", 576, None, photo_scale=scale).size[1]
     assert height(1.0) > height(0.8) > height(0.62)      # bigger photo = taller receipt
+
+
+def test_one_line_items_fit_and_margin():
+    import random
+    import humor
+    import numpy as np
+    import receipt as R
+    r = R.make_receipt(humor.load_pool(), random.Random(2), number=1)
+    long_item = R.Item(1, "Napakahabang pangalan ng item na hindi talaga kasya sa isang linya ng papel", 12345)
+    r = R.dataclasses.replace(r, items=[long_item])
+    look = R.Look(margin=60, font="small", photo_scale=0.8, one_line_items=True)
+    img = R.render(r, R.demo_photo(), "short", 576, None, look=look)
+    a = np.array(img.convert("L"))
+    assert (a[:, :56] > 128).all() and (a[:, -56:] > 128).all()        # nothing drawn in the margins
+    two = R.render(r, R.demo_photo(), "short", 576, None, look=R.Look(margin=60, font="small", photo_scale=0.8))
+    assert img.size[1] < two.size[1]                                    # one line is shorter than wrapped lines
+
+
+def test_look_settings_validate():
+    out = S.validate_patch({"receipt_margin": 30, "receipt_font": "normal", "item_one_line": False})
+    assert out == {"receipt_margin": 30, "receipt_font": "normal", "item_one_line": False}
+    for bad in ({"receipt_margin": 2}, {"receipt_margin": 500}, {"receipt_font": "huge"}, {"item_one_line": "yes"}):
+        try:
+            S.validate_patch(bad)
+            assert False, bad
+        except ValueError:
+            pass

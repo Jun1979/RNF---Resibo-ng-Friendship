@@ -24,6 +24,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import datetime as dt
 import random
 import sys
@@ -243,15 +244,40 @@ class Brand:
     promo_url: str = ""               # printed as a QR code
 
 
+FONT_FACTORS = {"small": 0.85, "normal": 1.0, "large": 1.2}
+
+
+@dataclass
+class Look:
+    """How the receipt is drawn (owner settings). Defaults = the original compact look."""
+    margin: int | None = None         # blank dots left and right; None = automatic
+    font: str = "normal"              # small / normal / large
+    photo_scale: float = 0.62         # photo width as a share of the space between the margins
+    one_line_items: bool = False      # shrink or cut an item name so name + price fit on one line
+
+    @staticmethod
+    def from_settings(s: dict) -> "Look":
+        sizes = {"small": 0.62, "medium": 0.8, "large": 1.0}
+        return Look(margin=s.get("receipt_margin"), font=s.get("receipt_font", "normal"),
+                    photo_scale=sizes.get(s.get("photo_size", "small"), 0.62),
+                    one_line_items=bool(s.get("item_one_line", False)))
+
+
 class _Page:
     """Top-to-bottom 1-bit canvas with a y cursor. Cropped in finish()."""
 
-    def __init__(self, width: int):
+    def __init__(self, width: int, look: Look | None = None):
+        look = look or Look()
+        self.look = look
         self.w = width
-        self.pad = 24 if width >= 576 else 16
+        self.pad = look.margin if look.margin is not None else (24 if width >= 576 else 16)
+        self.pad = max(8, min(self.pad, width // 4))
         self.avail = width - 2 * self.pad
-        size = 26 if width >= 576 else 22
+        base = 26 if width >= 576 else 22
+        size = max(12, round(base * FONT_FACTORS.get(look.font, 1.0)))
+        self._size = size
         reg, bold, obl = _find_fonts()
+        self._reg = reg
         self.f = ImageFont.truetype(reg, size)
         self.fi = ImageFont.truetype(obl, size)
         self.fb = ImageFont.truetype(bold, size)
@@ -291,7 +317,32 @@ class _Page:
         self.d.text((x0, self.y), "-" * n, font=self.f, fill=0)
         self.y += self.lh(self.f)
 
+    def _one_line_item(self, it: Item) -> None:
+        """qty, name and price on a single line: shrink the name a little, then cut with ..."""
+        cw = self.f.getlength("M")
+        price = _price_text(it.cents)
+        price_px = self.f.getlength(price)
+        x_name = self.pad + 3 * cw
+        room = self.w - self.pad - price_px - 0.8 * cw - x_name
+        name, font = it.name, self.f
+        for k in range(0, 4):                              # up to 3 steps smaller (about 12% each)
+            font = self.f if k == 0 else ImageFont.truetype(self._reg, max(10, round(self._size * (1 - 0.12 * k))))
+            if font.getlength(name) <= room:
+                break
+        else:
+            while len(name) > 1 and font.getlength(name + "...") > room:
+                name = name[:-1]
+            name = name.rstrip() + "..."
+        qty = f"{it.qty}x"
+        self.d.text((self.pad, self.y), qty, font=self.f, fill=0)
+        dy = (self.f.getmetrics()[0] - font.getmetrics()[0])        # keep baselines level
+        self.d.text((x_name, self.y + dy), name, font=font, fill=0)
+        self.d.text((self.w - self.pad - price_px, self.y), price, font=self.f, fill=0)
+        self.y += self.lh(self.f)
+
     def item_row(self, it: Item) -> None:
+        if self.look.one_line_items:
+            return self._one_line_item(it)
         cols, price_w = self.cols(self.f), 7
         name_w = max(8, cols - 4 - price_w - 1)
         lines = wrap_text(it.name, name_w) or [""]
@@ -358,11 +409,16 @@ class _Page:
 
 def render(r: Receipt, photo: Image.Image, layout: str = "short",
            width: int = 576, brand: Brand | None = None,
-           photo_scale: float = 0.62) -> Image.Image:
+           photo_scale: float | None = None, look: Look | None = None) -> Image.Image:
     """Render a receipt to a 1-bit PIL image `width` dots wide."""
     if layout not in ("short", "full"):
         raise ValueError("layout must be 'short' or 'full'")
-    p = _Page(width)
+    legacy = look is None and photo_scale is None
+    if look is None:
+        look = Look(photo_scale=0.62 if photo_scale is None else photo_scale)
+    elif photo_scale is not None:
+        look = dataclasses.replace(look, photo_scale=photo_scale)
+    p = _Page(width, look)
     full = layout == "full"
 
     if brand and brand.logo is not None:
@@ -387,7 +443,7 @@ def render(r: Receipt, photo: Image.Image, layout: str = "short",
             p.center(when, p.f)
     p.rule()
 
-    photo_w = p.avail if full else (int(p.avail * min(1.0, max(0.3, photo_scale))) // 8) * 8
+    photo_w = p.avail if (full and legacy) else (int(p.avail * min(1.0, max(0.3, look.photo_scale))) // 8) * 8
     p.gap(6)
     p.photo(photo, photo_w)
     p.rule()

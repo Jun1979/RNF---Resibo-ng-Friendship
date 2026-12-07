@@ -37,7 +37,10 @@ DEFAULTS: dict = {
     "promo_text": "",
     "promo_url": "",
     "layout": "short",
-    "photo_size": "large",        # photo width on the short layout: small / medium / large
+    "photo_size": "medium",       # photo width between the margins: small / medium / large
+    "receipt_margin": 40,         # blank dots at each side of the receipt (8-96)
+    "receipt_font": "small",      # small / normal / large
+    "item_one_line": True,        # each item on one line with its price
     "paper_width": 576,           # 576 = 80 mm paper, 384 = 58 mm paper
     "theme": "",
     "mirror": True,
@@ -124,6 +127,14 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             if v not in ("short", "full"):
                 raise ValueError("layout: short or full")
             out[key] = v
+        elif key == "receipt_margin":
+            out[key] = _int(v, key, 8, 96)
+        elif key == "receipt_font":
+            if v not in ("small", "normal", "large"):
+                raise ValueError("receipt_font: small, normal or large")
+            out[key] = v
+        elif key == "item_one_line":
+            out[key] = _bool(v, key)
         elif key == "photo_size":
             if v not in PHOTO_SIZES:
                 raise ValueError("photo_size: small, medium or large")

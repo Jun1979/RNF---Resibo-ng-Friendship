@@ -43,3 +43,10 @@ Tap ang maliit na **Admin** button sa unang screen. Unang beses: gagawa ka ng PI
 2. Sa booth: pagkatapos ng print, tap "WANT A SOFT COLORED COPY? SCAN THIS".
 3. QR 1: sumali ang phone sa Wi-Fi (kung nasa Wi-Fi na, laktawan). QR 2: bubukas ang link ng photo. Dapat parehong network ang phone at PC.
 4. Windows Firewall prompt: Allow, Private network. Photo ay nasa memory lang at nabubura ang link pagkalipas ng ilang minuto o pag-DONE.
+
+## Receipt look (Admin > Business > Receipt look)
+Layout (Short / Full), Photo size, Side margin, Text size, at "Each item on one line with its price". Save, tapos Printer tab > Print sample receipt. Ang **Full** layout ang pinaka-resibo ang itsura (subtotal, barcode).
+
+## Test ng QR
+- **Colored copy:** tingnan ang "Soft colored copy (QR)" sa taas. Sa 1st QR, "WIFI:..." ang laman; sa 2nd QR, ang link na `http://<IP ng PC>:<port>/c/...`.
+- **Promo QR sa receipt:** Admin > Business > "Promo link", ilagay ang https:// link, at lalabas ang QR sa baba ng receipt.

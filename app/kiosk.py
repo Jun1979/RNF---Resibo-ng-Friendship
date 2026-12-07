@@ -37,7 +37,7 @@ import humor as H  # noqa: E402
 import humor_api  # noqa: E402
 import printer as printer_mod  # noqa: E402
 import qr as qr_mod  # noqa: E402
-from settings import PHOTO_SIZES, Auth, Settings  # noqa: E402
+from settings import Auth, Settings  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 UI_DIR = ROOT / "ui"
@@ -145,7 +145,7 @@ class App:
         self.booth = booth_mod.Booth(self.data_dir, self.settings, self.humor_store,
                                      copy_store=self.copy_store, camera_opener=camera_opener,
                                      sync_print=sync_print)
-        self.humor = humor_api.Api(self.humor_store, self.booth.brand)
+        self.humor = humor_api.Api(self.humor_store, self.booth.brand, look_provider=self.booth.look)
         self.hotspot_apply = hotspot_apply
         self.stop = threading.Event()
         self.copy_runner = CopyRunner(self.settings, self.copy_store, copy_bind_host)
@@ -276,7 +276,7 @@ class App:
         pool = H.load_pool(custom=self.humor_store, theme=s["theme"] or None)
         r = R.make_receipt(pool, random.Random(), number=0, when=dt.datetime.now(), people=2)
         img = R.render(r, R.demo_photo(), s["layout"], s["paper_width"], self.booth.brand(),
-                       photo_scale=PHOTO_SIZES[s["photo_size"]])
+                       look=self.booth.look())
         try:
             printer_mod.print_image(self.booth.printer, img, s["paper_width"], s["printer"]["cut"])
         except printer_mod.PrinterError as e:
