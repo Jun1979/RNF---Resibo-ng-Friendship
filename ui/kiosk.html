@@ -6,132 +6,210 @@
 <title>Resibo ng Pagkakaibigan</title>
 <link rel="icon" href="data:,">
 <style>
+@font-face{font-family:"DM Sans";src:url(/assets/DMSans-var.woff2) format("woff2");font-weight:100 1000;font-style:normal;font-display:block}
 :root{
-  --bg:#fff3d1; --ink:#1d1a16; --red:#d62839; --yellow:#ffc93c; --blue:#1d4e89; --paper:#fffdf7;
-  --mono:ui-monospace,"DejaVu Sans Mono","Liberation Mono",Menlo,Consolas,monospace;
+  /* counter = the shop counter the receipt lies on; paper = thermal paper; blue = shop-signage blue; yellow = price-tag yellow (used once) */
+  --counter:#E7ECF2; --paper:#FFFFFF; --ink:#0F2440; --muted:#586A82; --line:#C5D0DE;
+  --blue:#1F57E0; --blue-d:#1744B5; --yellow:#FFC633; --ok:#1E9E5A;
+  --r:2.4vmin;
+  --sans:"DM Sans",system-ui,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
-html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);
-  font-family:var(--mono);touch-action:manipulation}
-body{background-image:radial-gradient(circle at 20% 15%,#ffe39a 0,transparent 45%),
-  radial-gradient(circle at 85% 90%,#ffd0cf 0,transparent 40%)}
-#stage{overflow:hidden;background:var(--bg)}
-#app{height:100%;display:flex;flex-direction:column}
-.screen{display:none;flex:1;min-height:0;padding:3vmin 4vmin;gap:3vmin;
+html,body{margin:0;height:100%;overflow:hidden;background:var(--counter);color:var(--ink);
+  font-family:var(--sans);font-optical-sizing:auto;-webkit-font-smoothing:antialiased;touch-action:manipulation}
+#stage{overflow:hidden;background:var(--counter)}
+#app{height:100%;display:flex;flex-direction:column;position:relative}
+
+/* type */
+h1{margin:0;font-size:clamp(28px,6.4vmin,60px);font-weight:800;line-height:1.04;letter-spacing:-.02em}
+h2{margin:0;font-size:clamp(24px,5.4vmin,48px);font-weight:700;line-height:1.1;letter-spacing:-.02em}
+p{margin:0;font-size:clamp(16px,3vmin,26px);font-weight:500;line-height:1.35;color:var(--muted)}
+.small{font-size:clamp(13px,2.4vmin,20px);color:var(--muted)}
+.small:empty{display:none}
+.tag{display:inline-block;background:var(--yellow);color:var(--ink);padding:.7vmin 2.2vmin;border-radius:99px;
+  font-weight:700;font-size:clamp(12px,2.3vmin,19px)}
+
+/* screens: only the screen that appears moves, once, in answer to the tap */
+.screen{display:none;flex:1;min-height:0;padding:3vmin 4vmin;gap:3vmin;position:relative;
   align-items:center;justify-content:center;text-align:center}
-.screen.on{display:flex}
-.col{flex-direction:column}
-h1{margin:0;font-size:clamp(28px,7vmin,64px);line-height:1.05;letter-spacing:-.02em}
-h2{margin:0;font-size:clamp(24px,6vmin,52px);line-height:1.1}
-p{margin:0;font-size:clamp(16px,3.2vmin,28px);line-height:1.3}
-.small{font-size:clamp(13px,2.4vmin,20px);opacity:.75}
-.tag{display:inline-block;background:var(--ink);color:var(--yellow);padding:.4vmin 2vmin;
-  border-radius:99px;font-weight:700;font-size:clamp(13px,2.4vmin,20px);letter-spacing:.12em}
-.btn{appearance:none;border:0;cursor:pointer;font:inherit;font-weight:800;color:#fff;background:var(--red);
-  min-height:14vmin;min-width:22vmin;padding:2vmin 5vmin;border-radius:3vmin;
-  font-size:clamp(22px,5.4vmin,46px);box-shadow:0 1.2vmin 0 #8f1523;transition:transform .08s,box-shadow .08s}
-.btn:active{transform:translateY(1vmin);box-shadow:0 .2vmin 0 #8f1523}
-.btn.alt{background:var(--blue);box-shadow:0 1.2vmin 0 #0f2d52}
-.btn.alt:active{box-shadow:0 .2vmin 0 #0f2d52}
-.btn.ghost{background:transparent;color:var(--ink);box-shadow:none;border:.5vmin dashed var(--ink)}
-.btn[disabled]{opacity:.4;pointer-events:none}
+.screen.on{display:flex;animation:enter .26s ease-out}
+.screen.col{flex-direction:column}
+.screen.hasSteps{padding-top:11vmin}
+@keyframes enter{from{opacity:0;transform:translateY(1.4vmin)}to{opacity:1;transform:none}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* buttons */
+.btn{appearance:none;border:0;cursor:pointer;font:inherit;font-weight:700;color:#fff;background:var(--blue);
+  min-height:13vmin;min-width:22vmin;padding:1.6vmin 5vmin;border-radius:var(--r);
+  font-size:clamp(20px,4.4vmin,38px);letter-spacing:-.01em;line-height:1.15;
+  transition:transform .12s ease,background-color .12s ease}
+.btn:active{transform:scale(.97);background:var(--blue-d)}
+.btn.alt{background:var(--ink)}
+.btn.alt:active{background:#07172B}
+.btn.ghost{background:var(--paper);color:var(--ink);box-shadow:inset 0 0 0 .4vmin var(--line)}
+.btn.ghost:active{background:#EDF1F6}
+.btn[disabled]{opacity:.35;pointer-events:none}
+.btn:focus-visible,#adminBtn:focus-visible{outline:.5vmin solid var(--ink);outline-offset:.6vmin}
 .row{display:flex;gap:3vmin;align-items:center;justify-content:center;flex-wrap:wrap}
-.receipt{background:var(--paper);border:.5vmin dashed var(--ink);border-radius:1vmin;padding:3vmin 4vmin;
-  box-shadow:1vmin 1vmin 0 rgba(0,0,0,.12)}
-.big{font-size:clamp(60px,22vmin,220px);font-weight:900;line-height:1;color:var(--red)}
+
 #banner{position:absolute;left:50%;top:2vmin;transform:translateX(-50%);max-width:calc(var(--sw,100vw)*.9);z-index:9;
-  background:var(--ink);color:#fff;padding:1.6vmin 3vmin;border-radius:2vmin;font-size:clamp(14px,2.8vmin,24px);
-  display:none}
+  background:var(--ink);color:#fff;padding:1.6vmin 3vmin;border-radius:2vmin;border-left:1vmin solid var(--yellow);
+  font-size:clamp(14px,2.8vmin,24px);font-weight:600;display:none;box-shadow:0 1vmin 3vmin rgba(15,36,64,.28)}
 #banner.on{display:block}
 
+/* where you are in the flow: a real sequence, so it is numbered by position, not by label */
+#steps{position:absolute;top:3.2vmin;left:0;right:0;display:none;justify-content:center;align-items:center;margin:0;padding:0;list-style:none}
+body:not([data-step="0"]):not([data-step="2"]) #steps{display:flex}
+#steps li{display:flex;align-items:center;gap:1.1vmin;font-size:clamp(13px,2.5vmin,21px);font-weight:600;color:var(--muted)}
+#steps li::before{content:"";width:1.9vmin;height:1.9vmin;border-radius:50%;box-shadow:inset 0 0 0 .3vmin var(--line)}
+#steps li:not(:last-child)::after{content:"";width:4vmin;height:.3vmin;margin:0 1.6vmin;background:var(--line)}
+#steps li.done::before{background:var(--ink);box-shadow:none}
+#steps li.cur{color:var(--ink)}
+#steps li.cur::before{background:var(--blue);box-shadow:0 0 0 .5vmin rgba(31,87,224,.22)}
+
+/* idle: the one memorable thing - a receipt prints in on the counter */
 #idle{position:relative}
-#adminBtn{position:absolute;right:2vmin;bottom:2vmin;appearance:none;border:.3vmin solid rgba(0,0,0,.25);
-  background:transparent;color:rgba(0,0,0,.45);font:inherit;font-size:clamp(12px,2.2vmin,18px);
-  padding:1.2vmin 2.4vmin;border-radius:99px;cursor:pointer}
+.strip{--z:2.6vmin;position:relative;width:min(78vmin,92%);background:var(--paper);
+  padding:calc(var(--z)*1.5) 4.6vmin calc(var(--z)*1.8);display:flex;flex-direction:column;align-items:center;gap:1.8vmin;
+  filter:drop-shadow(0 .8vmin 2.4vmin rgba(15,36,64,.14));animation:printin 1.05s cubic-bezier(.3,.6,.2,1)}
+.strip::before,.strip::after{content:"";position:absolute;left:0;right:0;height:calc(var(--z)*.55);background-repeat:repeat-x;background-size:var(--z) 100%}
+.strip::before{bottom:calc(100% - 1px);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 11' preserveAspectRatio='none'%3E%3Cpath d='M0 11L10 0L20 11Z' fill='%23fff'/%3E%3C/svg%3E")}
+.strip::after{top:calc(100% - 1px);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 11' preserveAspectRatio='none'%3E%3Cpath d='M0 0L10 11L20 0Z' fill='%23fff'/%3E%3C/svg%3E")}
+@keyframes printin{from{clip-path:inset(-4vmin -4vmin 100% -4vmin)}to{clip-path:inset(-4vmin -4vmin -4vmin -4vmin)}}
+.strip h1{font-size:clamp(30px,7.6vmin,72px)}
+.strip p{max-width:44ch;font-size:clamp(16px,3.3vmin,30px)}
+.strip p.small{font-size:clamp(13px,2.6vmin,22px)}
+.perf{width:100%;margin:.6vmin 0 0;border:0;border-top:.5vmin dotted var(--line)}
+.total{display:flex;justify-content:space-between;align-items:baseline;width:100%;font-weight:800;
+  font-size:clamp(20px,4.2vmin,36px);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.strip .btn{width:100%;margin-top:.8vmin}
+#adminBtn{position:absolute;right:2.4vmin;bottom:2.4vmin;appearance:none;border:0;background:transparent;color:var(--muted);
+  font:inherit;font-size:clamp(12px,2.1vmin,17px);font-weight:600;padding:1.4vmin 2.4vmin;border-radius:99px;cursor:pointer;opacity:.7}
 
 /* people */
-.people{display:grid;grid-template-columns:repeat(4,1fr);gap:3vmin;width:100%;max-width:140vmin}
-.people .btn{min-height:24vmin;font-size:clamp(34px,10vmin,90px);background:var(--paper);color:var(--ink);
-  border:.6vmin solid var(--ink);box-shadow:0 1.2vmin 0 var(--ink)}
-.people .btn:active{box-shadow:0 .2vmin 0 var(--ink)}
+.people{display:grid;grid-template-columns:repeat(4,1fr);gap:2.6vmin;width:100%;max-width:150vmin}
+.people .btn{min-height:30vmin;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1vmin;
+  background:var(--paper);color:var(--ink);box-shadow:inset 0 0 0 .4vmin var(--line);
+  font-size:clamp(40px,12vmin,100px);font-weight:800;line-height:1}
+.people .btn small{font-size:clamp(13px,2.6vmin,22px);font-weight:600;color:var(--muted);letter-spacing:0}
+.people .btn:active{background:var(--blue);color:#fff;box-shadow:none}
+.people .btn:active small{color:#dbe6ff}
 body.portrait .people{grid-template-columns:repeat(2,1fr)}
 
 /* camera */
-#shoot{padding:0;gap:0;position:relative;background:#000}
+#shoot{padding:0;gap:0;background:#000}
+#shoot.on{animation:fade .2s ease-out}
+#shoot::before,#shoot::after{content:"";position:absolute;left:0;right:0;z-index:2;pointer-events:none}
+#shoot::before{top:0;height:22vmin;background:linear-gradient(rgba(8,20,38,.6),transparent)}
+#shoot::after{bottom:0;height:30vmin;background:linear-gradient(transparent,rgba(8,20,38,.62))}
 #cam{width:100%;height:100%;object-fit:contain;background:#000}  /* contain: preview shows exactly what gets printed */
 #cam.mirror{transform:scaleX(-1)}
-#count{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-  font-size:clamp(100px,48vmin,480px);font-weight:900;color:#fff;text-shadow:0 0 4vmin rgba(0,0,0,.6);pointer-events:none}
-#shootTip{position:absolute;left:0;right:0;bottom:3vmin;color:#fff;text-shadow:0 0 2vmin #000;
-  font-size:clamp(18px,4vmin,34px);font-weight:700}
+#count{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:5;
+  font-size:clamp(100px,48vmin,480px);font-weight:800;font-variant-numeric:tabular-nums;color:#fff;
+  text-shadow:0 0 5vmin rgba(8,20,38,.55);pointer-events:none}
+#count.tick{animation:tick .9s ease-out}
+@keyframes tick{from{transform:scale(1.35);opacity:0}25%{opacity:1}to{transform:scale(1);opacity:1}}
+#shootTip{position:absolute;left:0;right:0;bottom:4vmin;z-index:4;color:#fff;font-size:clamp(18px,3.6vmin,32px);font-weight:600}
 #stk{position:absolute;inset:0;pointer-events:none;z-index:3}
 .stk{position:absolute;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;
   transform:translate(-50%,-50%);filter:drop-shadow(0 .6vmin .8vmin rgba(0,0,0,.5));transition:opacity .25s}
 .stk.gone{opacity:0;pointer-events:none}
 #stk.locked .stk{pointer-events:none}
-#snapBtn{position:absolute;left:50%;bottom:3vmin;transform:translateX(-50%);z-index:4;min-width:34vmin}
-#addStk{position:absolute;right:2.5vmin;top:2.5vmin;z-index:4;padding:1.6vmin 3vmin;min-height:0;font-size:clamp(14px,2.6vmin,24px)}
-#stkTip{position:absolute;left:2.5vmin;top:2.5vmin;right:30vmin;z-index:4;color:#fff;text-shadow:0 0 1.5vmin #000;
-  font-size:clamp(13px,2.4vmin,22px);font-weight:700;text-align:left;pointer-events:none}
+#snapBtn{position:absolute;left:50%;bottom:3.4vmin;transform:translateX(-50%);z-index:4;width:18vmin;height:18vmin;
+  min-width:0;min-height:0;padding:0;border-radius:50%;background:#fff;color:var(--ink);
+  box-shadow:0 0 0 1vmin rgba(255,255,255,.4);font-size:clamp(16px,3.4vmin,30px)}
+#snapBtn:active{transform:translateX(-50%) scale(.94);background:var(--counter)}
+#addStk{position:absolute;right:2.5vmin;top:2.5vmin;z-index:4;padding:1.4vmin 3vmin;min-height:0;min-width:0;
+  background:rgba(255,255,255,.94);color:var(--ink);box-shadow:none;font-size:clamp(14px,2.6vmin,24px)}
+#stkTip{position:absolute;left:2.5vmin;top:2.5vmin;right:30vmin;z-index:4;color:#fff;
+  font-size:clamp(13px,2.3vmin,21px);font-weight:600;text-align:left;pointer-events:none}
 #flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:8;transition:opacity .35s}
 #flash.on{opacity:1;transition:none}
 
 /* review */
-#photo{max-width:100%;max-height:58vmin;border:.8vmin solid var(--paper);box-shadow:1vmin 1vmin 0 rgba(0,0,0,.25);
-  border-radius:1vmin;background:#222}
+#photo{max-width:100%;max-height:56vmin;border:1.2vmin solid #fff;border-radius:.8vmin;background:#222;
+  box-shadow:0 1vmin 3vmin rgba(15,36,64,.2)}
 #review{flex-direction:column}
-body:not(.portrait) #review{flex-direction:row}
-body:not(.portrait) #photo{max-height:80vmin;max-width:calc(var(--sw,100vw)*.6)}
-#review .side{display:flex;flex-direction:column;gap:3vmin;align-items:center}
+body:not(.portrait) #review{flex-direction:row;gap:6vmin}
+body:not(.portrait) #photo{max-height:74vmin;max-width:calc(var(--sw,100vw)*.6)}
+#review .side{display:flex;flex-direction:column;gap:2.6vmin;align-items:stretch}
+#review .side h2{text-align:center}
 
-/* printing */
-.printer{width:30vmin;height:30vmin;position:relative}
-.printer .slot{position:absolute;left:0;right:0;top:35%;height:6vmin;background:var(--ink);border-radius:3vmin}
-.printer .paper{position:absolute;left:12%;right:12%;top:0;height:60%;background:var(--paper);border:.4vmin dashed var(--ink);
-  animation:out 1.6s ease-in-out infinite alternate}
-@keyframes out{from{transform:translateY(0)}to{transform:translateY(14vmin)}}
+/* printing: paper slides out of the slot */
+.printer{width:32vmin;height:34vmin;position:relative}
+.printer .slot{position:absolute;left:0;right:0;top:0;height:11vmin;background:var(--ink);border-radius:2.4vmin;z-index:2}
+.printer .paper{position:absolute;left:14%;right:14%;top:5vmin;height:28vmin;background:var(--paper);
+  background-image:repeating-linear-gradient(transparent 0 2.2vmin,var(--line) 2.2vmin 2.7vmin);background-origin:content-box;background-clip:content-box;
+  padding:6vmin 2.4vmin 2vmin;animation:feed 1.7s ease-in-out infinite alternate}
+@keyframes feed{from{transform:translateY(-18vmin)}to{transform:translateY(0)}}
+
+/* done */
+.okmark{width:15vmin;height:15vmin}
+.okmark circle{fill:var(--ok)}
+.okmark path{fill:none;stroke:#fff;stroke-width:4.5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:40;stroke-dashoffset:40;animation:draw .5s .25s ease-out forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+#done .row,#done .btn{max-width:100%}
 
 /* qr */
-.qrs{display:flex;gap:4vmin;align-items:flex-start;justify-content:center}
-.qrs figure{margin:0;display:flex;flex-direction:column;gap:1.4vmin;align-items:center}
-.qrs img{width:34vmin;height:34vmin;image-rendering:pixelated;background:#fff;padding:1.2vmin;border-radius:1.4vmin}
-.qrs figcaption{font-size:clamp(14px,2.8vmin,24px);font-weight:700}
+.qrs{display:flex;gap:3vmin;align-items:flex-start;justify-content:center}
+.qrs figure{margin:0;display:flex;flex-direction:column;gap:1.4vmin;align-items:center;background:var(--paper);
+  padding:2vmin 2.4vmin;border-radius:var(--r);box-shadow:inset 0 0 0 .3vmin var(--line)}
+.qrs img{width:32vmin;height:32vmin;image-rendering:pixelated;background:#fff}
+.qrs figcaption{font-size:clamp(14px,2.6vmin,23px);font-weight:600;max-width:34vmin}
 body.portrait .qrs{flex-direction:column;align-items:center}
-body.portrait .qrs img{width:30vmin;height:30vmin}
-.step{display:inline-block;width:1.7em;height:1.7em;line-height:1.7em;border-radius:50%;background:var(--red);color:#fff;margin-right:.4em}
-#wait{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(255,243,209,.85);z-index:7}
+body.portrait .qrs img{width:28vmin;height:28vmin}
+.step{display:inline-flex;align-items:center;justify-content:center;width:1.7em;height:1.7em;border-radius:50%;background:var(--blue);color:#fff;margin-right:.45em;font-size:.9em}
+
+#wait{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(231,236,242,.9);z-index:7}
 #wait.on{display:flex}
+#wait h2::before{content:"";display:block;width:8vmin;height:8vmin;margin:0 auto 2.4vmin;border:1vmin solid var(--line);border-top-color:var(--blue);border-radius:50%;animation:spin .8s linear infinite}
+
+/* simulated receipt (no printer connected) */
+#simView{display:none;position:absolute;inset:0;z-index:30;background:var(--ink);flex-direction:column}
+#simView .bar{padding:1.4vmin 2.4vmin;color:#fff;display:flex;justify-content:space-between;align-items:center;gap:2vmin;font-weight:600;font-size:clamp(13px,2.4vmin,20px)}
+#simView .bar .btn{min-height:0;min-width:0;padding:1.2vmin 3.4vmin;background:#fff;color:var(--ink);font-size:clamp(14px,2.6vmin,22px)}
+#simView .scroll{flex:1;min-height:0;overflow:auto;text-align:center;-webkit-overflow-scrolling:touch}
+#simView img{max-width:96%;background:#fff;margin:1vmin auto 3vmin}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 </style>
 </head>
-<body>
+<body data-step="0">
 <div id="stage"><div id="app">
+  <ol id="steps" aria-hidden="true"><li>Ilan kayo</li><li>Kuha</li><li>Check</li><li>Print</li></ol>
+
   <section class="screen col on" id="idle">
-    <span class="tag">OFFICIAL TROPA RECEIPT</span>
-    <h1 id="title">RESIBO NG PAGKAKAIBIGAN</h1>
-    <p>May picture ka na, may resibo ka pa. Walang bayad ang saya!</p>
-    <p class="small" id="bizLine"></p>
-    <p class="small" id="coinInfo"></p>
-    <button class="btn" id="startBtn">Tap to start!</button>
+    <div class="strip">
+      <span class="tag">Official tropa receipt</span>
+      <h1 id="title">Resibo ng Pagkakaibigan</h1>
+      <p>May picture ka na, may resibo ka pa. Walang bayad ang saya!</p>
+      <p class="small" id="bizLine"></p>
+      <hr class="perf">
+      <div class="total"><span>Total</span><span id="totalAmt">₱0.00</span></div>
+      <p class="small" id="coinInfo"></p>
+      <button class="btn" id="startBtn">Tap to start</button>
+    </div>
     <button id="adminBtn" aria-label="Admin">Admin</button>
   </section>
 
-  <section class="screen col" id="people">
+  <section class="screen col hasSteps" id="people">
     <h2>Ilan kayo?</h2>
     <p class="small">Para swak ang paalala sa resibo ninyo</p>
     <div class="people">
-      <button class="btn" data-n="1">1</button>
-      <button class="btn" data-n="2">2</button>
-      <button class="btn" data-n="3">3</button>
-      <button class="btn" data-n="4">4+</button>
+      <button class="btn" data-n="1">1<small>Solo</small></button>
+      <button class="btn" data-n="2">2<small>Dalawa</small></button>
+      <button class="btn" data-n="3">3<small>Tatlo</small></button>
+      <button class="btn" data-n="4">4+<small>Barkada</small></button>
     </div>
   </section>
 
-  <section class="screen col" id="solo">
+  <section class="screen col hasSteps" id="solo">
     <h2>Solo ka lang?</h2>
     <p>Mas masaya ang may kabonding. Pwede mong tawagin ang kaibigan mo, o ituloy na natin.</p>
     <div class="row">
       <button class="btn" id="soloYes">Ok lang, tuloy!</button>
-      <button class="btn alt" id="soloNo">Hihintayin ko ang kasama</button>
+      <button class="btn ghost" id="soloNo">Hihintayin ko ang kasama</button>
     </div>
   </section>
 
@@ -139,51 +217,49 @@ body.portrait .qrs img{width:30vmin;height:30vmin}
     <img id="cam" alt="">
     <div id="stk"></div>
     <div id="stkTip"></div>
-    <button class="btn ghost" id="addStk" style="display:none;background:#fff">+ STICKER</button>
+    <button class="btn" id="addStk" style="display:none">+ Sticker</button>
     <div id="count"></div>
     <div id="shootTip">Smile! Tingin sa camera</div>
-    <button class="btn" id="snapBtn" style="display:none">SNAP!</button>
+    <button class="btn" id="snapBtn" style="display:none">Snap</button>
   </section>
 
-  <section class="screen" id="review">
+  <section class="screen hasSteps" id="review">
     <img id="photo" alt="Your photo">
     <div class="side">
       <h2>Ayos ba?</h2>
-      <button class="btn" id="printBtn">PRINT!</button>
-      <button class="btn ghost" id="retakeBtn">RETAKE <span id="retakeLeft"></span></button>
+      <button class="btn" id="printBtn">Print</button>
+      <button class="btn ghost" id="retakeBtn">Retake <span id="retakeLeft"></span></button>
     </div>
   </section>
 
-  <section class="screen col" id="printing">
+  <section class="screen col hasSteps" id="printing">
     <div class="printer"><div class="paper"></div><div class="slot"></div></div>
     <h2>Nagpi-print ng resibo...</h2>
     <p class="small">Sandali lang po</p>
   </section>
 
-  <section class="screen col" id="done">
+  <section class="screen col hasSteps" id="done">
+    <svg class="okmark" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="26"/><path d="M15 27l8 8 15-17"/></svg>
     <h2>Kunin na ang resibo mo!</h2>
     <p>Salamat, suki!</p>
-    <button class="btn alt" id="simBtn" style="display:none">SIMULATED PRINTER: TAP TO SEE THE RECEIPT</button>
-    <button class="btn alt" id="copyBtn">WANT A SOFT COLORED COPY? SCAN THIS</button>
-    <button class="btn ghost" id="doneBtn">DONE</button>
+    <button class="btn alt" id="simBtn" style="display:none">See the receipt (simulated printer)</button>
+    <button class="btn alt" id="copyBtn">Get a colored copy on your phone</button>
+    <button class="btn ghost" id="doneBtn">Done</button>
   </section>
 
-  <section class="screen col" id="copy">
-    <h2>Colored copy, sa phone mo</h2>
+  <section class="screen col hasSteps" id="copy">
+    <h2>Colored copy sa phone mo</h2>
     <div class="qrs">
       <figure><img id="qrWifi" alt="Wi-Fi QR"><figcaption><span class="step">1</span>Scan to join <b id="ssid"></b></figcaption></figure>
       <figure><img id="qrUrl" alt="Photo QR"><figcaption><span class="step">2</span>Then scan to open your photo</figcaption></figure>
     </div>
     <p class="small" id="copyNote"></p>
-    <button class="btn" id="copyDone">DONE</button>
+    <button class="btn" id="copyDone">Done</button>
   </section>
 </div>
-<div id="simView" style="display:none;position:absolute;inset:0;z-index:30;background:#222;flex-direction:column">
-  <div style="padding:1.2vmin 2vmin;color:#fff;display:flex;justify-content:space-between;align-items:center;gap:2vmin">
-    <b>SIMULATED RECEIPT (no printer connected)</b>
-    <button class="btn" id="simClose" style="min-height:0;padding:1vmin 3vmin;background:#fff;color:#1a1208;border:3px solid #fff">CLOSE</button>
-  </div>
-  <div style="flex:1;min-height:0;overflow:auto;text-align:center;-webkit-overflow-scrolling:touch"><img id="simImg" alt="receipt" style="max-width:96%;background:#fff;margin:1vmin auto 3vmin"></div>
+<div id="simView">
+  <div class="bar"><span>Simulated receipt (no printer connected)</span><button class="btn" id="simClose">Close</button></div>
+  <div class="scroll"><img id="simImg" alt="receipt"></div>
 </div>
 <div id="banner" role="alert"></div>
 <div id="flash"></div>
@@ -217,6 +293,9 @@ function show(name){
   if (shown === name) return;
   document.querySelectorAll(".screen").forEach(e => e.classList.toggle("on", e.id === name));
   shown = name;
+  const STEP = {people:1, solo:1, shoot:2, review:3, printing:4, done:4, copy:4}[name] || 0;
+  document.body.dataset.step = STEP;
+  document.querySelectorAll("#steps li").forEach((li, i) => { li.classList.toggle("done", i + 1 < STEP); li.classList.toggle("cur", i + 1 === STEP); });
   if (name === "shoot"){ $("cam").classList.toggle("mirror", !!(S && S.mirror)); $("cam").src = "/camera.mjpg?t=" + Date.now(); }
   else if ($("cam").getAttribute("src")){ $("cam").removeAttribute("src"); }
   if (name === "review"){ $("photo").src = "/api/kiosk/photo.jpg?t=" + Date.now(); }
@@ -261,6 +340,8 @@ function render(){
   }
   $("coinInfo").textContent = info;
   $("startBtn").disabled = !S.can_start;
+  const price = S.require_coin ? Number(S.price) : 0;
+  $("totalAmt").textContent = "\u20B1" + (isFinite(price) ? price : 0).toFixed(2);
   $("retakeBtn").style.display = S.retakes_left > 0 ? "" : "none";
   $("retakeLeft").textContent = S.retakes_left > 1 ? "(" + S.retakes_left + ")" : "";
   $("copyBtn").style.display = S.copy_enabled ? "" : "none";
@@ -391,6 +472,7 @@ async function startCountdown(){
   for (let i = n; i > 0; i--){
     if (!counting) return;
     $("count").textContent = i;
+    $("count").classList.remove("tick"); void $("count").offsetWidth; $("count").classList.add("tick");
     $("shootTip").style.opacity = i === n ? 1 : 0;
     await new Promise(r => setTimeout(r, 1000));
   }

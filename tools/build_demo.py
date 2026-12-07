@@ -70,6 +70,8 @@ def build() -> str:
         "url": png_uri("https://example.com/rnf-demo-photo")}))
 
     s = sub(s, "<title>Resibo ng Pagkakaibigan</title>", "<title>Resibo ng Pagkakaibigan - demo</title>")
+    font = base64.b64encode((ROOT / "ui" / "fonts" / "DMSans-var.woff2").read_bytes()).decode()
+    s = sub(s, "url(/assets/DMSans-var.woff2)", "url(data:font/woff2;base64," + font + ")")   # one self-contained file
     s = sub(s, "</style>", CSS + "</style>")
     s = sub(s, '<img id="cam" alt="">', '<canvas id="cam" width="640" height="480"></canvas>')
     s = sub(s, '<p class="small" id="coinInfo"></p>',

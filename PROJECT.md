@@ -138,3 +138,10 @@ Business and content:
 - `run_windows.bat` + `app/run_windows.py` + `docs/WINDOWS_TEST.md`: run the real app on Windows before the Linux build. Bundled DejaVu fonts (`app/fonts/`), guarded `termios`, DirectShow camera probe, `WinSpoolPrinter` (RAW), on-screen simulated receipt, LAN IP picker for the colored copy, hotspot helper refused off Linux.
 - Tested here (Linux): 302 tests, Windows-mode admin screenshots, sim receipt screenshot, wiped after DONE.
 - **Unverified on real Windows:** Python 3.14 wheels, webcam (DSHOW), spooler RAW printing to Xprinter/Star, firewall prompt for the copy server, camera privacy settings.
+
+## UI look (kiosk and admin)
+- One visual system for both pages: cool-grey "counter" background, white "paper" surfaces, deep-blue ink, signage-blue buttons, one yellow price-tag accent (only the idle stamp and the banner edge). No gradients, no offset shadows, no dashed borders.
+- Font: DM Sans only, bundled in `ui/fonts/` and served from `/assets/` so the booth never needs the internet (OFL, see THIRD_PARTY.md). The demo build inlines it.
+- The idle screen is a receipt that prints in on the counter (zigzag edges, dotted rule, Total line that shows the coin price). Screens fade in once when they appear; the step line (Ilan kayo, Kuha, Check, Print) shows where the customer is. Reduced-motion is respected.
+- Admin keeps its layout and classes; only colours, type and spacing changed, so the on-screen keyboard and all flows behave as before.
+- Verified: 325 tests, screenshots at 1024x600, 600x1024 and rotated 90, sticker/solo/QR/keyboard flows. Not verified: look on the real APILL 7" panel (colour and brightness differ per screen).

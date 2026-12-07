@@ -45,6 +45,7 @@ from settings import Auth, Settings  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 UI_DIR = ROOT / "ui"
+ASSETS = {"/assets/DMSans-var.woff2": ("DMSans-var.woff2", "font/woff2")}   # offline font for both pages
 DEFAULT_PORT = 8765
 MAX_BODY = 1_000_000
 MAX_LOGO_BODY = 3_300_000
@@ -447,6 +448,9 @@ def make_handler(app: App, allowed_hosts: set):
                 if p == "/admin":
                     return self._send(200, (UI_DIR / "admin.html").read_bytes(),
                                       "text/html; charset=utf-8")
+                if p in ASSETS:     # fixed list of bundled files, never a path from the request
+                    name, ctype = ASSETS[p]
+                    return self._send(200, (UI_DIR / "fonts" / name).read_bytes(), ctype)
                 if p == "/favicon.ico":
                     self.send_response(204)
                     self.send_header("Content-Length", "0")

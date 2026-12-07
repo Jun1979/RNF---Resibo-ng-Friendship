@@ -42,3 +42,7 @@ Its art-specific assets (fortune text, mascot, voice clips, artist QR) must not 
 - Files: `app/fonts/DejaVuSansMono*.ttf`, license text in `app/fonts/LICENSE.txt`.
 - Source: https://dejavu-fonts.github.io/ . Bitstream Vera / DejaVu license (free to use and redistribute, may be sold as part of a larger package; the fonts must keep their names if unmodified).
 - Why: the receipt is drawn with this font. Windows does not ship it, so it is bundled; the booth looks the same on Windows and Linux.
+
+## DM Sans (bundled font, screens)
+- Files: `ui/fonts/DMSans-var.woff2` (Latin subset of the variable font), license text in `ui/fonts/OFL-DMSans.txt`.
+- Source: https://fonts.google.com/specimen/DM+Sans . SIL Open Font License 1.1: free to use, embed and redistribute inside a product that is sold; the font itself may not be sold on its own.

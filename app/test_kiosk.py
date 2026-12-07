@@ -124,7 +124,7 @@ def test_binds_loopback_host_and_header_rules(ctx):
         assert ctx.call("POST", "/api/kiosk/start", raw=b"x" * 1_000_001, headers=h)[0] == 413
     except (BrokenPipeError, ConnectionResetError):
         pass
-    for p in ("/../../etc/passwd", "/ui/kiosk.html", "/app/kiosk.py", "/data/settings.json",
+    for p in ("/../../etc/passwd", "/ui/kiosk.html", "/assets/../app/kiosk.py", "/assets/x.woff2", "/app/kiosk.py", "/data/settings.json",
               "/api/kiosk/qr.png?which=../../x"):
         assert ctx.call("GET", p)[0] == 404, p
 
@@ -330,3 +330,13 @@ def test_copy_runner_reports_bind_error_and_retries(tmp_path):
     r.step()
     assert r.srv is None and "cannot start" in r.error and r.key is None
     app.close()
+
+
+def test_bundled_font_is_served_offline(ctx):
+    code, hdr, body = ctx.call("GET", "/assets/DMSans-var.woff2")
+    assert code == 200 and hdr["Content-Type"] == "font/woff2" and body[:4] == b"wOF2"
+    for p in ("/", "/admin"):
+        assert b"/assets/DMSans-var.woff2" in ctx.call("GET", p)[2]
+        page = ctx.call("GET", p)[2]
+        for bad in (b'src="http', b'href="http', b"url(http", b"@import"):     # nothing is loaded from the internet
+            assert bad not in page, (p, bad)
