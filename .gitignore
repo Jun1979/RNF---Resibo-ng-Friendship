@@ -1,0 +1,25 @@
+# Customer and test photos
+photos/
+captures/
+*.jpg
+*.jpeg
+!docs/**/*.jpg
+
+# Secrets and local config
+.env
+*.key
+*.pem
+secrets/
+local_settings.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OS and editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

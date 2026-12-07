@@ -1,0 +1,16 @@
+# name|price  (price 0 = LIBRE)
+Ganda|0
+Ngiti|0
+Kilig|0
+Tawa na walang dahilan|0
+Pose na pang-cover|0
+Kaibigan na laging nandiyan|0
+Pagkakaibigan (1 buong taon)|0
+Selfie na hindi pang-ID|0
+Lakas ng loob|0
+Alaala (walang refund)|0
+Bida sa picture|0
+Ka-chika (isa)|0
+Awra|0
+Good vibes (pang-isang araw)|0
+Utang na loob|0

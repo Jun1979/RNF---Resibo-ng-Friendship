@@ -1,0 +1,21 @@
+# Humor pool
+
+Lines the receipt generator picks from at random. The humor is the main selling point, so this folder matters most.
+
+## Rules
+
+- Mostly English with Tagalog connector words, or full Taglish where it is funnier. Keep it short: one line must fit a 576 px (80 mm) receipt line.
+- Light and friendly. No insults about looks, religion, politics or real people, and no brand names.
+- Bikol lines can be added by the owner. Put them in their own file (`bikol.txt`) so they can be reviewed separately.
+- One line per entry. Lines starting with `#` are comments.
+
+## Files
+
+| File | Use |
+|---|---|
+| `items.txt` | Fake receipt items, format `name|price` (price `0` = LIBRE) |
+| `closing.txt` | Last line under the total |
+| `store_names.txt` | Random store names for the header |
+| `themes/<theme>.txt` | Extra lines per occasion: birthday, kasal, debut, barkada, graduation |
+
+All lines in these files are starter drafts. Review the tone and replace anything that does not sound right.
