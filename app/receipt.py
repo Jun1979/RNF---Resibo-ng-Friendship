@@ -234,6 +234,14 @@ def wrap_text(text: str, cols: int, balance: bool = False) -> list[str]:
     return lines
 
 
+@dataclass
+class Brand:
+    """Per-buyer branding printed on every receipt (all parts optional)."""
+    logo: Image.Image | None = None   # any mode; gets dithered to 1-bit
+    promo_text: str = ""
+    promo_url: str = ""               # printed as a QR code
+
+
 class _Page:
     """Top-to-bottom 1-bit canvas with a y cursor. Cropped in finish()."""
 
@@ -319,18 +327,44 @@ class _Page:
         self.y += bar_h + 4
         self.center(caption, self.f)
 
+    def logo(self, logo: Image.Image) -> None:
+        maxw = min(self.avail, 360 if self.w >= 576 else 280)
+        g = logo.convert("L")
+        scale = min(maxw / g.width, 140 / g.height, 1.0)
+        g = g.resize((max(1, int(g.width * scale)), max(1, int(g.height * scale))),
+                     Image.LANCZOS)
+        g = ImageOps.autocontrast(g)
+        tile = g.convert("1", dither=Image.FLOYDSTEINBERG)
+        self.img.paste(tile, ((self.w - tile.width) // 2, self.y))
+        self.y += tile.height + 8
+
+    def promo(self, text: str, url: str) -> None:
+        if url:
+            from qr import qr_image
+            max_px = min(self.avail, 232 if self.w >= 576 else 200)
+            try:
+                code = qr_image(url, scale=4, border=2, ecc="M", max_px=max_px)
+            except ValueError:
+                code = qr_image(url, scale=3, border=2, ecc="L", max_px=max_px)
+            self.img.paste(code, ((self.w - code.width) // 2, self.y))
+            self.y += code.height + 4
+        if text:
+            self.center(text, self.fb)
+
     def finish(self) -> Image.Image:
         return self.img.crop((0, 0, self.w, self.y + self.pad))
 
 
 def render(r: Receipt, photo: Image.Image, layout: str = "short",
-           width: int = 576) -> Image.Image:
+           width: int = 576, brand: Brand | None = None) -> Image.Image:
     """Render a receipt to a 1-bit PIL image `width` dots wide."""
     if layout not in ("short", "full"):
         raise ValueError("layout must be 'short' or 'full'")
     p = _Page(width)
     full = layout == "full"
 
+    if brand and brand.logo is not None:
+        p.logo(brand.logo)
     name = r.store.upper()
     starred = f"* {name} *"
     p.center(starred if len(starred) <= p.cols(p.fh) else name, p.fh)
@@ -380,6 +414,10 @@ def render(r: Receipt, photo: Image.Image, layout: str = "short",
         if full:
             p.rule()
     p.center(r.closing, p.fb)
+    if brand and (brand.promo_url or brand.promo_text):
+        p.gap(8)
+        p.rule()
+        p.promo(brand.promo_text, brand.promo_url)
     if full:
         p.gap(8)
         stamp = f"{r.number:04d}{r.when:%d%m%Y}"

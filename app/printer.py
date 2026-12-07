@@ -1,0 +1,186 @@
+"""ESC/POS thermal printing (raster mode) with simulator and transports.
+
+Only plain ESC/POS raster (GS v 0) is used, which Xprinter and most 58/80 mm
+ESC/POS printers understand. UNVERIFIED on the real printer: dot density,
+contrast, and whether a Star printer is in ESC/POS emulation mode.
+"""
+from __future__ import annotations
+
+import glob
+import os
+import socket
+import threading
+from pathlib import Path
+
+from PIL import Image
+
+INIT = b"\x1b@"
+BAND_ROWS = 255          # GS v 0 height field is 16-bit, but small bands are safer on cheap printers
+FEED_BEFORE_CUT = 4      # blank lines so the cut does not slice the last text line
+
+
+class PrinterError(RuntimeError):
+    pass
+
+
+def image_to_raster(img: Image.Image, width: int) -> tuple[bytes, int]:
+    """1-bit image -> (packed bytes, height). ESC/POS: bit 1 = black dot."""
+    img = img.convert("L")
+    if img.width != width:
+        raise PrinterError(f"receipt is {img.width} dots wide, printer set to {width}")
+    if width % 8:
+        raise PrinterError("paper width must be a multiple of 8 dots")
+    bw = img.point(lambda p: 255 if p < 128 else 0).convert("1")   # black -> white(1)
+    return bw.tobytes(), bw.height
+
+
+def encode(img: Image.Image, width: int, cut: bool = True) -> bytes:
+    data, h = image_to_raster(img, width)
+    row = width // 8
+    out = bytearray(INIT)
+    for y in range(0, h, BAND_ROWS):
+        n = min(BAND_ROWS, h - y)
+        out += b"\x1dv0\x00" + row.to_bytes(2, "little") + n.to_bytes(2, "little")
+        out += data[y * row:(y + n) * row]
+    out += b"\n" * FEED_BEFORE_CUT
+    if cut:
+        out += b"\x1dV\x42\x00"          # GS V 66 0: feed to cut position and partial cut
+    return bytes(out)
+
+
+def decode(stream: bytes) -> tuple[Image.Image, bool]:
+    """Inverse of encode (used by tests and the printer simulator preview)."""
+    assert stream.startswith(INIT)
+    i, rows, width, cut = len(INIT), [], None, False
+    while i < len(stream):
+        if stream[i:i + 4] == b"\x1dv0\x00":
+            xl = int.from_bytes(stream[i + 4:i + 6], "little")
+            yl = int.from_bytes(stream[i + 6:i + 8], "little")
+            i += 8
+            width = xl * 8
+            for r in range(yl):
+                rows.append(stream[i + r * xl:i + (r + 1) * xl])
+            i += xl * yl
+        elif stream[i:i + 4] == b"\x1dV\x42\x00":
+            cut = True
+            i += 4
+        elif stream[i:i + 1] == b"\n":
+            i += 1
+        else:
+            raise PrinterError(f"unexpected byte {stream[i]:#x} at {i}")
+    img = Image.frombytes("1", (width, len(rows)), b"".join(rows))
+    return img.point(lambda p: 255 - p).convert("1"), cut
+
+
+class SimPrinter:
+    kind = "sim"
+
+    def __init__(self):
+        self.jobs: list[bytes] = []
+        self.lock = threading.Lock()
+
+    def send(self, data: bytes):
+        with self.lock:
+            self.jobs.append(data)
+            del self.jobs[:-5]
+
+    def last_image(self):
+        with self.lock:
+            return decode(self.jobs[-1])[0] if self.jobs else None
+
+
+class DevicePrinter:
+    kind = "device"
+
+    def __init__(self, path: str):
+        self.path = path
+
+    def send(self, data: bytes):
+        try:
+            fd = os.open(self.path, os.O_WRONLY)
+        except OSError as e:
+            raise PrinterError(f"cannot open printer {self.path}: {e.strerror}") from None
+        try:
+            view = memoryview(data)
+            while view:
+                n = os.write(fd, view)
+                view = view[n:]
+        except OSError as e:
+            raise PrinterError(f"printer write failed: {e.strerror}") from None
+        finally:
+            os.close(fd)
+
+
+class TcpPrinter:
+    kind = "tcp"
+
+    def __init__(self, host: str, port: int = 9100, timeout: float = 8.0):
+        self.host, self.port, self.timeout = host, port, timeout
+
+    def send(self, data: bytes):
+        try:
+            with socket.create_connection((self.host, self.port), timeout=self.timeout) as s:
+                s.settimeout(self.timeout)
+                s.sendall(data)
+        except OSError as e:
+            raise PrinterError(f"cannot reach printer {self.host}:{self.port}: {e}") from None
+
+
+def make_printer(cfg: dict):
+    k = cfg.get("kind", "sim")
+    if k == "sim":
+        return SimPrinter()
+    if k == "device":
+        return DevicePrinter(cfg["device"])
+    if k == "tcp":
+        return TcpPrinter(cfg["host"], int(cfg.get("port", 9100)))
+    raise PrinterError(f"unknown printer kind {k!r}")
+
+
+def print_image(printer, img: Image.Image, width: int, cut: bool = True):
+    printer.send(encode(img, width, cut))
+
+
+def list_devices() -> list[dict]:
+    """Printer-like device files the admin can pick from."""
+    out = []
+    for p in sorted(glob.glob("/dev/usb/lp*")):
+        out.append({"device": p, "label": f"USB printer ({p})"})
+    return out
+
+
+def list_serial_devices() -> list[dict]:
+    out = []
+    for pat in ("/dev/ttyUSB*", "/dev/ttyACM*"):
+        for p in sorted(glob.glob(pat)):
+            out.append({"device": p, "label": f"Serial adapter ({p})"})
+    return out
+
+
+def test_page(width: int) -> Image.Image:
+    """Alignment/density test: edge markers, black bar, grey ramp, ruler."""
+    from PIL import ImageDraw, ImageFont
+    h = 330
+    img = Image.new("L", (width, h), 255)
+    d = ImageDraw.Draw(img)
+    try:
+        f = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf", 24)
+    except OSError:
+        f = ImageFont.load_default()
+    d.rectangle([0, 0, width - 1, h - 1], outline=0, width=2)
+    d.text((10, 8), "RNF PRINTER TEST", fill=0, font=f)
+    d.text((10, 38), f"{width} dots = {width // 8} mm", fill=0, font=f)
+    d.rectangle([10, 76, width - 11, 110], fill=0)
+    steps = 16
+    sw = (width - 20) // steps
+    for i in range(steps):
+        v = int(255 * i / (steps - 1))
+        d.rectangle([10 + i * sw, 120, 10 + (i + 1) * sw - 1, 170], fill=v)
+    for x in range(10, width - 10, 8):
+        t = 24 if (x - 10) % 80 == 0 else 10
+        d.line([x, 190, x, 190 + t], fill=0)
+    d.text((10, 225), "Left edge = |   Right edge = |", fill=0, font=f)
+    d.text((10, 262), "Check: no clipped edges,", fill=0, font=f)
+    d.text((10, 292), "grey ramp shows 6+ steps.", fill=0, font=f)
+    from PIL import Image as _I
+    return img.convert("1", dither=_I.FLOYDSTEINBERG)

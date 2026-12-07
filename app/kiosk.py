@@ -1,0 +1,526 @@
+"""RNF kiosk server (runs on the booth itself).
+
+Serves the touch UI and the JSON API on 127.0.0.1 only. The optional colour-copy
+page is a SEPARATE server (copy_share.py) bound to the booth Wi-Fi address.
+
+Safety:
+  * kiosk server listens on 127.0.0.1; Host header must be localhost
+  * every POST needs  X-RNF: 1  (blocks forms posted from other web pages)
+  * everything under /api/admin needs a session token (header X-RNF-Token)
+    obtained with the admin PIN; 5 wrong PINs lock logins for 60 s
+  * text from the admin is validated; browser output is built with textContent
+  * admin settings never pass user text to a shell; the only subprocess is one
+    fixed command to apply Wi-Fi hotspot settings
+
+Run:  python3 app/kiosk.py --data /var/lib/rnf
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import io
+import json
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import booth as booth_mod  # noqa: E402
+import camera as camera_mod  # noqa: E402
+import copy_share  # noqa: E402
+import humor as H  # noqa: E402
+import humor_api  # noqa: E402
+import printer as printer_mod  # noqa: E402
+import qr as qr_mod  # noqa: E402
+from settings import Auth, Settings  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+UI_DIR = ROOT / "ui"
+DEFAULT_PORT = 8765
+MAX_BODY = 1_000_000
+MAX_LOGO_BODY = 3_300_000
+HOTSPOT_CMD = ["sudo", "-n", "/usr/local/sbin/rnf-hotspot-apply"]
+
+CSP = ("default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; "
+       "script-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+
+
+def themes_list() -> tuple:
+    d = H.HUMOR_DIR / "themes"
+    return tuple(sorted(p.stem for p in d.glob("*.txt"))) if d.is_dir() else ()
+
+
+def run_hotspot_apply() -> str:
+    """Ask the root helper to apply data/settings.json hotspot values. Fixed command."""
+    try:
+        r = subprocess.run(HOTSPOT_CMD, capture_output=True, text=True, timeout=40)
+    except FileNotFoundError:
+        raise ValueError("hotspot helper is not installed on this machine") from None
+    except subprocess.TimeoutExpired:
+        raise ValueError("hotspot helper took too long") from None
+    if r.returncode != 0:
+        raise ValueError("hotspot helper failed: " + (r.stderr.strip()[:120] or "see system log"))
+    return "Hotspot updated"
+
+
+class CopyRunner(threading.Thread):
+    """Keeps the share server bound to (hotspot_ip, copy_port) while copy is enabled."""
+
+    def __init__(self, settings: Settings, store: copy_share.CopyStore, bind_host=None):
+        super().__init__(daemon=True)
+        self.settings, self.store = settings, store
+        self.bind_host = bind_host          # tests force 127.0.0.1
+        self.stop_flag = threading.Event()
+        self.srv = None
+        self.key = None
+        self.bound_port = None
+        self.error = ""
+
+    def run(self):
+        while not self.stop_flag.is_set():
+            self.step()
+            self.stop_flag.wait(2.0)
+        self._close()
+
+    def step(self):
+        s = self.settings.get()
+        want = (self.bind_host or s["hotspot_ip"], s["copy_port"]) if s["copy_enabled"] else None
+        if want == self.key and (self.srv is not None or want is None):
+            return
+        self._close()
+        self.key = want
+        if want is None:
+            return
+        try:
+            self.srv = copy_share.create_copy_server(self.store, *want)
+            self.bound_port = self.srv.server_address[1]
+            threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+            self.error = ""
+        except OSError as e:
+            self.srv, self.error = None, f"cannot start share server on {want[0]}:{want[1]}: {e.strerror}"
+            self.key = None                 # retry on next loop (hotspot may not be up yet)
+
+    def _close(self):
+        if self.srv is not None:
+            self.srv.shutdown()
+            self.srv.server_close()
+            self.srv = None
+
+
+class App:
+    def __init__(self, data_dir, *, sync_print=False, camera_opener=camera_mod.open_camera,
+                 pin_iterations=200_000, start_copy=True, copy_bind_host=None,
+                 hotspot_apply=run_hotspot_apply):
+        self.data_dir = Path(data_dir)
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.settings = Settings(self.data_dir, themes_list())
+        self.auth = Auth(self.data_dir, iterations=pin_iterations)
+        self.humor_store = H.CustomStore(self.data_dir / "humor_custom.json")
+        self.copy_store = copy_share.CopyStore()
+        self.booth = booth_mod.Booth(self.data_dir, self.settings, self.humor_store,
+                                     copy_store=self.copy_store, camera_opener=camera_opener,
+                                     sync_print=sync_print)
+        self.humor = humor_api.Api(self.humor_store, self.booth.brand)
+        self.hotspot_apply = hotspot_apply
+        self.stop = threading.Event()
+        self.copy_runner = CopyRunner(self.settings, self.copy_store, copy_bind_host)
+        if start_copy:
+            self.copy_runner.start()
+        threading.Thread(target=self._ticker, daemon=True).start()
+
+    def _ticker(self):
+        while not self.stop.wait(1.0):
+            try:
+                self.booth.tick()
+            except Exception:      # noqa: BLE001
+                pass
+
+    def close(self):
+        self.stop.set()
+        self.copy_runner.stop_flag.set()
+        self.copy_runner._close()
+        self.booth.close()
+
+    # -- customer -------------------------------------------------------
+    def kiosk_state(self) -> dict:
+        st = self.booth.public_state()
+        url = self.booth.copy_url()
+        st["copy_url"] = url is not None
+        return st
+
+    def qr_png(self, which: str) -> bytes:
+        if which == "url":
+            text = self.booth.copy_url()
+        elif which == "wifi":
+            text = self.booth.wifi_text() if self.booth.copy_url() else None
+        else:
+            text = None
+        if not text:
+            raise LookupError("no qr")
+        img = qr_mod.qr_image(text, scale=8, border=3, ecc="M")
+        buf = io.BytesIO()
+        img.save(buf, "PNG")
+        return buf.getvalue()
+
+    def kiosk_post(self, name: str, body: dict) -> dict:
+        b = self.booth
+        if name == "start":
+            b.start()
+        elif name == "people":
+            b.set_people(body.get("n"))
+        elif name == "capture":
+            b.capture()
+        elif name == "retake":
+            b.retake()
+        elif name == "print":
+            b.print()
+        elif name == "copy":
+            b.make_copy()
+        elif name == "end":
+            b.end()
+        elif name == "ping":
+            b.idle_ping()
+        else:
+            raise LookupError(name)
+        return self.kiosk_state()
+
+    # -- admin ----------------------------------------------------------
+    def admin_status(self, token) -> dict:
+        return {"has_pin": self.auth.has_pin(), "logged_in": self.auth.check(token)}
+
+    def admin_state(self) -> dict:
+        s = self.settings.get()
+        return {
+            "settings": s,
+            "themes": list(themes_list()),
+            "has_logo": self.settings.get_logo() is not None,
+            "counters": self.booth.counters.snapshot(),
+            "coin": {"credit": self.booth.coin.state()["credit"],
+                     "total_pesos": self.booth.coin.total_pesos,
+                     "error": self.booth.hw_errors["coin"] or self.booth.coin.state()["error"]},
+            "devices": {"printers": printer_mod.list_devices(),
+                        "serial": printer_mod.list_serial_devices(),
+                        "cameras": camera_mod.list_cameras()},
+            "copy_server": {"error": self.copy_runner.error},
+            "camera_error": self.booth.preview.error,
+        }
+
+    def admin_settings(self, body: dict) -> dict:
+        self.settings.update(body)
+        self.booth.apply_settings()
+        return self.admin_state()
+
+    def admin_logo(self, body: dict) -> dict:
+        try:
+            raw = base64.b64decode(str(body.get("data_b64", "")), validate=True)
+        except Exception:      # noqa: BLE001
+            raise ValueError("could not read the file") from None
+        self.settings.set_logo(raw)
+        return self.admin_state()
+
+    def admin_logo_clear(self, body: dict) -> dict:
+        self.settings.clear_logo()
+        return self.admin_state()
+
+    def admin_logo_png(self) -> bytes:
+        lg = self.settings.get_logo()
+        if lg is None:
+            raise LookupError("no logo")
+        buf = io.BytesIO()
+        lg.save(buf, "PNG")
+        return buf.getvalue()
+
+    def admin_printer_test(self, body: dict) -> dict:
+        s = self.settings.get()
+        try:
+            printer_mod.print_image(self.booth.printer, printer_mod.test_page(s["paper_width"]),
+                                    s["paper_width"], s["printer"]["cut"])
+        except printer_mod.PrinterError as e:
+            raise ValueError(str(e)) from None
+        return {"ok": True}
+
+    def admin_receipt_test(self, body: dict) -> dict:
+        """Print a sample receipt with the demo picture (no customer photo)."""
+        s = self.settings.get()
+        import random
+        import datetime as dt
+        import receipt as R
+        pool = H.load_pool(custom=self.humor_store, theme=s["theme"] or None)
+        r = R.make_receipt(pool, random.Random(), number=0, when=dt.datetime.now(), people=2)
+        img = R.render(r, R.demo_photo(), s["layout"], s["paper_width"], self.booth.brand())
+        try:
+            printer_mod.print_image(self.booth.printer, img, s["paper_width"], s["printer"]["cut"])
+        except printer_mod.PrinterError as e:
+            raise ValueError(str(e)) from None
+        return {"ok": True}
+
+    def admin_camera_snapshot(self) -> bytes:
+        try:
+            return camera_mod.to_jpeg(self.booth.preview.frame(), 80, 800)
+        except camera_mod.CameraError as e:
+            raise ValueError(str(e)) from None
+
+    def admin_coin_simulate(self, body: dict) -> dict:
+        v = body.get("pesos")
+        if isinstance(v, bool) or v not in (1, 5, 10, 20):
+            raise ValueError("pesos must be 1, 5, 10 or 20")
+        self.booth.coin.add(v)
+        return self.admin_state()
+
+    def admin_coin_refund(self, body: dict) -> dict:
+        self.booth.coin.refund_all()
+        return self.admin_state()
+
+    def admin_hotspot(self, body: dict) -> dict:
+        return {"message": self.hotspot_apply()}
+
+    def admin_setpin(self, body: dict, token) -> dict:
+        new = body.get("new")
+        if self.auth.has_pin():
+            old = body.get("old")
+            if not self.auth.check(token):
+                raise PermissionError("login first")
+            try:
+                self.auth.login(str(old))            # must know the current PIN to change it
+            except ValueError:
+                raise ValueError("current PIN is wrong") from None
+        self.auth.set_pin(new)
+        return {"token": self.auth.login(new)}
+
+    def admin_counters_reset(self, body: dict) -> dict:
+        n = body.get("next_number")
+        if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= 9999:
+            raise ValueError("number must be 1-9999")
+        c = self.booth.counters
+        with c.lock:
+            c.d["next_number"] = n
+            c._save()
+        return self.admin_state()
+
+
+ADMIN_POST = {
+    "settings": "admin_settings", "logo": "admin_logo", "logo/clear": "admin_logo_clear",
+    "printer/test": "admin_printer_test", "printer/receipt": "admin_receipt_test",
+    "coin/simulate": "admin_coin_simulate", "coin/refund": "admin_coin_refund",
+    "hotspot/apply": "admin_hotspot", "counters": "admin_counters_reset",
+}
+HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
+              "settings": "settings", "import": "import_"}
+KIOSK_POST = ("start", "people", "capture", "retake", "print", "copy", "end", "ping")
+
+
+def make_handler(app: App, allowed_hosts: set):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "RNFKiosk"
+        sys_version = ""
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *a):
+            pass
+
+        def _send(self, code, body, ctype, extra=()):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", CSP)
+            for k, v in extra:
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, code, obj):
+            self._send(code, json.dumps(obj, ensure_ascii=False).encode(),
+                       "application/json; charset=utf-8")
+
+        def _host_ok(self):
+            if self.headers.get("Host", "") in allowed_hosts:
+                return True
+            self._json(403, {"error": "forbidden host"})
+            return False
+
+        def _token(self):
+            return self.headers.get("X-RNF-Token")
+
+        def _admin_ok(self):
+            if app.auth.check(self._token()):
+                return True
+            self._json(401, {"error": "login required"})
+            return False
+
+        def _fail(self, e):
+            if isinstance(e, PermissionError):
+                return self._json(401, {"error": str(e)})
+            if isinstance(e, LookupError):
+                return self._json(404, {"error": "not found"})
+            if isinstance(e, ValueError):
+                code = 409 if "turn on built-in" in str(e) else 400
+                return self._json(code, {"error": humor_api.clean_error(e)})
+            self._json(500, {"error": "server error"})
+
+        # -- GET --------------------------------------------------------
+        def do_GET(self):
+            if not self._host_ok():
+                return
+            url = urlparse(self.path)
+            p = url.path
+            try:
+                if p in ("/", "/kiosk"):
+                    return self._send(200, (UI_DIR / "kiosk.html").read_bytes(),
+                                      "text/html; charset=utf-8")
+                if p == "/admin":
+                    return self._send(200, (UI_DIR / "admin.html").read_bytes(),
+                                      "text/html; charset=utf-8")
+                if p == "/favicon.ico":
+                    self.send_response(204)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if p == "/camera.mjpg":
+                    return self._mjpeg()
+                if p == "/api/kiosk/state":
+                    return self._json(200, app.kiosk_state())
+                if p == "/api/kiosk/qr.png":
+                    which = parse_qs(url.query).get("which", [""])[0]
+                    return self._send(200, app.qr_png(which), "image/png")
+                if p == "/api/kiosk/photo.jpg":
+                    ph = app.booth.photo
+                    if ph is None:
+                        raise LookupError("no photo")
+                    return self._send(200, camera_mod.to_jpeg(ph, 80, 800), "image/jpeg")
+                if p == "/api/admin/status":
+                    return self._json(200, app.admin_status(self._token()))
+                if p.startswith("/api/admin/"):
+                    if not self._admin_ok():
+                        return
+                    if p == "/api/admin/state":
+                        return self._json(200, app.admin_state())
+                    if p == "/api/admin/logo.png":
+                        return self._send(200, app.admin_logo_png(), "image/png")
+                    if p == "/api/admin/camera.jpg":
+                        return self._send(200, app.admin_camera_snapshot(), "image/jpeg")
+                    if p == "/api/admin/humor/state":
+                        return self._json(200, app.humor.state())
+                    if p == "/api/admin/humor/export":
+                        body = json.dumps(app.humor.export(), ensure_ascii=False, indent=2).encode()
+                        return self._send(200, body, "application/json; charset=utf-8", [
+                            ("Content-Disposition", 'attachment; filename="rnf-humor-backup.json"')])
+                    if p == "/api/admin/humor/preview.png":
+                        return self._send(200, app.humor.preview(parse_qs(url.query)), "image/png")
+                self._json(404, {"error": "not found"})
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception as e:      # noqa: BLE001
+                self._fail(e)
+
+        def _mjpeg(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=rnfframe")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            try:
+                for chunk in app.booth.preview.mjpeg(stop=app.stop.is_set):
+                    self.wfile.write(chunk)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+
+        # -- POST -------------------------------------------------------
+        def do_POST(self):
+            if not self._host_ok():
+                return
+            if self.headers.get("X-RNF") != "1":
+                return self._json(403, {"error": "missing X-RNF header"})
+            p = urlparse(self.path).path
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                return self._json(400, {"error": "bad length"})
+            limit = MAX_LOGO_BODY if p == "/api/admin/logo" else MAX_BODY
+            if n < 0 or n > limit:
+                self.close_connection = True
+                return self._json(413, {"error": "file too big"})
+            try:
+                body = json.loads(self.rfile.read(n) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError
+            except ValueError:
+                return self._json(400, {"error": "bad JSON"})
+            try:
+                if p.startswith("/api/kiosk/"):
+                    name = p[len("/api/kiosk/"):]
+                    if name not in KIOSK_POST:
+                        raise LookupError(name)
+                    return self._json(200, app.kiosk_post(name, body))
+                if p == "/api/admin/login":
+                    try:
+                        return self._json(200, {"token": app.auth.login(str(body.get("pin", "")))})
+                    except ValueError as e:
+                        return self._json(401, {"error": str(e)})
+                if p == "/api/admin/setpin":
+                    if app.auth.has_pin() and not self._admin_ok():
+                        return
+                    return self._json(200, app.admin_setpin(body, self._token()))
+                if p == "/api/admin/logout":
+                    app.auth.logout(self._token())
+                    return self._json(200, {"ok": True})
+                if p.startswith("/api/admin/humor/"):
+                    if not self._admin_ok():
+                        return
+                    name = HUMOR_POST.get(p[len("/api/admin/humor/"):])
+                    if not name:
+                        raise LookupError(p)
+                    return self._json(200, getattr(app.humor, name)(body))
+                if p.startswith("/api/admin/"):
+                    if not self._admin_ok():
+                        return
+                    name = ADMIN_POST.get(p[len("/api/admin/"):])
+                    if not name:
+                        raise LookupError(p)
+                    return self._json(200, getattr(app, name)(body))
+                self._json(404, {"error": "not found"})
+            except booth_mod.BoothError as e:
+                self._json(400, {"error": str(e)})
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception as e:      # noqa: BLE001
+                self._fail(e)
+
+    return Handler
+
+
+def create_server(app: App, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
+    srv = ThreadingHTTPServer(("127.0.0.1", port), lambda *a, **k: None)
+    p = srv.server_address[1]
+    srv.RequestHandlerClass = make_handler(app, {f"127.0.0.1:{p}", f"localhost:{p}"})
+    srv.daemon_threads = True
+    srv.handle_error = lambda *a: None      # client hang-ups are not errors
+    return srv
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="RNF kiosk server")
+    ap.add_argument("--data", type=Path, default=ROOT / "data")
+    ap.add_argument("--port", type=int, default=DEFAULT_PORT)
+    a = ap.parse_args(argv)
+    app = App(a.data)
+    srv = create_server(app, a.port)
+    print(f"RNF kiosk: http://127.0.0.1:{srv.server_address[1]}/  (data: {a.data})", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        app.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

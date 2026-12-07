@@ -1,0 +1,356 @@
+"""Booth session logic: one customer at a time, photo kept in RAM only.
+
+States: idle -> people -> shoot -> review -> printing -> done -> idle
+`shoot` means the live preview + countdown is running on the screen; the
+server only takes the picture when the UI calls capture().
+
+Privacy: the customer photo lives in `self.photo` (RAM). It is dropped when
+the session ends, after idle_seconds without touch, or DONE_WIPE seconds after
+printing. Never written to disk. The optional colour copy is a separate
+opt-in (copy_share.CopyStore, also RAM only).
+"""
+from __future__ import annotations
+
+import dataclasses
+import datetime as dt
+import json
+import os
+import random
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from PIL import Image, ImageOps
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import camera as camera_mod  # noqa: E402
+import coin as coin_mod  # noqa: E402
+import copy_share  # noqa: E402
+import humor as H  # noqa: E402
+import printer as printer_mod  # noqa: E402
+import qr as qr_mod  # noqa: E402
+import receipt as R  # noqa: E402
+
+DONE_WIPE = 120
+
+
+class BoothError(ValueError):
+    """Message is safe to show on the touch screen."""
+
+
+class Counters:
+    """Receipt number + lifetime totals, persisted atomically."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.lock = threading.Lock()
+        self.d = {"next_number": 1, "prints": 0, "copies": 0}
+        try:
+            raw = json.loads(self.path.read_text())
+            for k in self.d:
+                if isinstance(raw.get(k), int) and raw[k] >= 0:
+                    self.d[k] = raw[k]
+        except (OSError, ValueError, AttributeError):
+            pass
+        self.d["next_number"] = max(1, self.d["next_number"])
+
+    def _save(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=self.path.parent, suffix=".tmp")
+        with os.fdopen(fd, "w") as f:
+            json.dump(self.d, f)
+        os.replace(tmp, self.path)
+
+    def take_number(self) -> int:
+        with self.lock:
+            n = self.d["next_number"]
+            self.d["next_number"] = n % 9999 + 1
+            self._save()
+            return n
+
+    def bump(self, key: str):
+        with self.lock:
+            self.d[key] += 1
+            self._save()
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            return dict(self.d)
+
+
+class Booth:
+    def __init__(self, data_dir, settings, humor_store, *, copy_store=None,
+                 clock=time.monotonic, rng=None, camera_opener=camera_mod.open_camera,
+                 sync_print=False):
+        self.dir = Path(data_dir)
+        self.settings = settings
+        self.humor = humor_store
+        self.clock = clock
+        self.rng = rng or random.Random()
+        self.sync_print = sync_print          # tests: run the print job inline
+        self.lock = threading.RLock()
+        self.counters = Counters(self.dir / "counters.json")
+        self.picker = H.Picker(self.dir / "history.json")
+        self.copy = copy_store or copy_share.CopyStore()
+        self.preview = camera_mod.Preview(settings.get()["camera"]["source"], camera_opener)
+        self.coin = coin_mod.FakeCoin()
+        self.printer = printer_mod.SimPrinter()
+        self.error = ""
+        self.paid = 0
+        self.last_error_detail = ""
+        self.hw_errors = {"coin": "", "printer": ""}
+        self._reset()
+        self.apply_settings()
+
+    # ------------------------------------------------------------------
+    def _reset(self):
+        self.state = "idle"
+        self.people = None
+        self.photo = None               # PIL RGB, RAM only
+        self.retakes_used = 0
+        self.token = None               # colour-copy token
+        self.last_touch = self.clock()
+        self.done_at = None
+        self.last_print_ok = False
+
+    def _touch(self):
+        self.last_touch = self.clock()
+
+    # -- settings -------------------------------------------------------
+    def apply_settings(self):
+        s = self.settings.get()
+        self.preview.set_source(s["camera"]["source"])
+        self.copy.set_limits(s["copy_ttl_minutes"], s["copy_max_downloads"])
+        self.printer = printer_mod.make_printer(s["printer"])
+        old = self.coin
+        c = s["coin"]
+        if c["enabled"]:
+            same = (isinstance(old, coin_mod.CoinAcceptor) and old.device == c["device"]
+                    and old.baud == c["baud"])
+            if not same:
+                try:
+                    new = coin_mod.CoinAcceptor(c["device"], c["baud"]).start()
+                    self.hw_errors["coin"] = ""
+                    keep = old.refund_all()
+                    old.stop()
+                    new.give_back(keep)
+                    self.coin = new
+                except coin_mod.CoinError as e:
+                    self.hw_errors["coin"] = str(e)
+        else:
+            if isinstance(old, coin_mod.CoinAcceptor):
+                keep = old.refund_all()
+                old.stop()
+                self.coin = coin_mod.FakeCoin()
+                self.coin.give_back(keep)
+
+    def brand(self) -> R.Brand:
+        s = self.settings.get()
+        return R.Brand(self.settings.get_logo(), s["promo_text"], s["promo_url"])
+
+    # -- public state ---------------------------------------------------
+    def public_state(self) -> dict:
+        s = self.settings.get()
+        with self.lock:
+            cs = self.coin.state()
+            coin_err = cs["error"] or self.hw_errors["coin"]
+            out = {
+                "state": self.state,
+                "people": self.people,
+                "has_photo": self.photo is not None,
+                "retakes_left": max(0, s["retakes"] - self.retakes_used),
+                "countdown": s["countdown"],
+                "mirror": s["mirror"],
+                "business": s["business_name"],
+                "require_coin": s["require_coin"],
+                "price": s["price_pesos"],
+                "credit": cs["credit"],
+                "coin_error": coin_err if s["require_coin"] else "",
+                "copy_enabled": s["copy_enabled"],
+                "copy_ready": self.token is not None and self.copy.exists(self.token),
+                "ttl_minutes": s["copy_ttl_minutes"],
+                "ssid": s["hotspot_ssid"],
+                "error": self.error,
+                "idle_seconds": s["idle_seconds"],
+                "last_print_ok": self.last_print_ok,
+            }
+            out["can_start"] = (not s["require_coin"]) or cs["credit"] >= s["price_pesos"]
+            return out
+
+    # -- customer actions -----------------------------------------------
+    def start(self):
+        s = self.settings.get()
+        with self.lock:
+            if self.state != "idle":
+                raise BoothError("Busy pa po")
+            if s["require_coin"]:
+                if self.hw_errors["coin"] or self.coin.state()["error"]:
+                    raise BoothError("Coin slot is not working. Please tell the owner.")
+                if not self.coin.take(s["price_pesos"]):
+                    raise BoothError(f"Insert P{s['price_pesos']} first")
+                self.paid = s["price_pesos"]
+            else:
+                self.paid = 0
+            self._reset()
+            self.state = "people"
+            self.error = ""
+            self._touch()
+
+    def set_people(self, n):
+        with self.lock:
+            if self.state != "people":
+                raise BoothError("Not now")
+            if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= 20:
+                raise BoothError("Pick how many")
+            self.people = n
+            self.state = "shoot"
+            self._touch()
+
+    def capture(self):
+        s = self.settings.get()
+        with self.lock:
+            if self.state != "shoot":
+                raise BoothError("Not now")
+        try:
+            frame = self.preview.frame()
+        except camera_mod.CameraError:
+            with self.lock:
+                self.error = "Camera problem. Please tell the owner."
+            raise BoothError(self.error) from None
+        if s["mirror"]:
+            frame = ImageOps.mirror(frame)
+        with self.lock:
+            self.photo = frame.convert("RGB")
+            self.state = "review"
+            self.error = ""
+            self._touch()
+
+    def retake(self):
+        """Go back to the live preview (counted when the next photo is taken)."""
+        s = self.settings.get()
+        with self.lock:
+            if self.state != "review":
+                raise BoothError("Not now")
+            if self.retakes_used >= s["retakes"]:
+                raise BoothError("No more retakes")
+            self.photo = None
+            self.state = "shoot"
+            self.retakes_used += 1
+            self._touch()
+
+    def print(self):
+        with self.lock:
+            if self.state != "review" or self.photo is None:
+                raise BoothError("Not now")
+            self.state = "printing"
+            self.error = ""
+            self._touch()
+            photo, people = self.photo.copy(), self.people
+        if self.sync_print:
+            self._print_job(photo, people)
+        else:
+            threading.Thread(target=self._print_job, args=(photo, people), daemon=True).start()
+
+    def _print_job(self, photo, people):
+        s = self.settings.get()
+        ok = False
+        try:
+            pool = H.load_pool(custom=self.humor, theme=s["theme"] or None)
+            now = dt.datetime.now()
+            r = R.make_receipt(pool, self.rng, number=self.counters.take_number(),
+                               when=now, people=people, picker=self.picker)
+            if s["business_name"] and s["header_mode"] in ("auto", "business"):
+                r = dataclasses.replace(r, store=s["business_name"])
+            img = R.render(r, photo, s["layout"], s["paper_width"], self.brand())
+            printer_mod.print_image(self.printer, img, s["paper_width"], s["printer"]["cut"])
+            self.counters.bump("prints")
+            ok = True
+        except (printer_mod.PrinterError, ValueError, OSError) as e:
+            msg = "Printer problem. Please tell the owner."
+            detail = str(e)
+        except Exception as e:      # noqa: BLE001 - never leave the screen stuck on "printing"
+            msg = "Something went wrong. Please tell the owner."
+            detail = repr(e)
+        with self.lock:
+            if ok:
+                self.state = "done"
+                self.last_print_ok = True
+                self.done_at = self.clock()
+            else:
+                self.error = msg
+                self.last_error_detail = detail
+                if getattr(self, "paid", 0):
+                    self.coin.give_back(self.paid)       # customer was not served: credit back
+                    self.paid = 0
+                self.state = "review"                     # photo kept so they can try again
+            self._touch()
+
+    def make_copy(self) -> str:
+        """Customer opted in: build the soft-colour copy; returns the link token."""
+        s = self.settings.get()
+        with self.lock:
+            if not s["copy_enabled"]:
+                raise BoothError("Digital copy is off")
+            if self.state != "done" or self.photo is None:
+                raise BoothError("Not now")
+            if self.token and self.copy.exists(self.token):
+                return self.token
+            photo = self.photo.copy()
+        token = self.copy.add(copy_share.soften(photo))
+        with self.lock:
+            self.token = token
+            self.counters.bump("copies")
+            self._touch()
+        return token
+
+    def copy_url(self) -> str | None:
+        s = self.settings.get()
+        if not self.token or not self.copy.exists(self.token):
+            return None
+        return f"http://{s['hotspot_ip']}:{s['copy_port']}/c/{self.token}"
+
+    def wifi_text(self) -> str:
+        s = self.settings.get()
+        if s["hotspot_password"]:
+            return qr_mod.wifi_payload(s["hotspot_ssid"], s["hotspot_password"], "WPA")
+        return qr_mod.wifi_payload(s["hotspot_ssid"], "", "nopass")
+
+    def end(self):
+        """Customer finished (or walked away): wipe everything about them."""
+        with self.lock:
+            if self.token:
+                self.copy.revoke(self.token)
+            # coin paid but never printed: refund as credit
+            if self.state in ("people", "shoot", "review") and getattr(self, "paid", 0):
+                self.coin.give_back(self.paid)
+            self.paid = 0
+            self._reset()
+
+    def tick(self):
+        """Called about once a second by the server."""
+        s = self.settings.get()
+        with self.lock:
+            now = self.clock()
+            if self.state in ("people", "shoot", "review") and \
+                    now - self.last_touch > s["idle_seconds"]:
+                self.end()
+            elif self.state == "done" and self.done_at is not None and \
+                    now - self.done_at > DONE_WIPE:
+                self.end()
+            elif self.state == "done" and self.photo is not None and not s["copy_enabled"]:
+                self.photo = None                      # no copy wanted: drop photo right away
+        self.preview.reap()
+
+    def idle_ping(self):
+        """UI activity during a session (e.g. countdown running)."""
+        with self.lock:
+            self._touch()
+
+    def close(self):
+        self.preview.close()
+        try:
+            self.coin.stop()
+        except Exception:      # noqa: BLE001
+            pass

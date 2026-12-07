@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Humor Admin</title>
+<title>RNF Admin</title>
 <style>
   :root {
     --bg: #f4f1ea; --card: #ffffff; --ink: #1d1b16; --muted: #6b665a;
@@ -14,116 +14,96 @@
   html, body { height: 100%; }
   body { margin: 0; background: var(--bg); color: var(--ink);
          font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  header { display: flex; align-items: center; gap: 16px; padding: 10px 16px;
+  header { display: flex; align-items: center; gap: 12px; padding: 8px 16px; flex-wrap: wrap;
            background: var(--card); border-bottom: 1px solid var(--line); }
   header h1 { font-size: 18px; margin: 0; }
-  #stats { color: var(--muted); font-size: 13px; flex: 1; }
-  main { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
-         gap: 14px; padding: 14px; height: calc(100% - 55px); }
+  #sections { display: flex; gap: 6px; flex: 1; flex-wrap: wrap; }
+  #sections button { padding: 8px 13px; border-radius: 10px; border: 1px solid var(--line);
+                     background: var(--card); font: inherit; cursor: pointer; }
+  #sections button[aria-selected="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  #view { height: calc(100% - 56px); overflow: hidden; }
+  .single { max-width: 780px; margin: 0 auto; padding: 14px; height: 100%; overflow-y: auto; }
+  .humor { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+           gap: 14px; padding: 14px; height: 100%; }
   #left, #right { overflow-y: auto; min-height: 0; }
-  nav { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
-  nav button { padding: 9px 14px; border-radius: 10px; border: 1px solid var(--line);
+  #stats { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+  nav.sub { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  nav.sub button { padding: 9px 14px; border-radius: 10px; border: 1px solid var(--line);
                background: var(--card); font: inherit; cursor: pointer; }
-  nav button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink);
-                                     border-color: var(--accent); }
-  nav .n { opacity: .7; font-size: 12px; margin-left: 4px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-          padding: 14px; margin-bottom: 12px; }
+  nav.sub button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  nav.sub .n { opacity: .7; font-size: 12px; margin-left: 4px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
   .card h2 { font-size: 15px; margin: 0 0 8px; }
   .hint { color: var(--muted); font-size: 13px; margin: 4px 0 8px; }
   label.f { display: block; font-size: 13px; color: var(--muted); margin: 8px 0 3px; }
-  input[type=text], input[type=number], input[type=search] {
-    width: 100%; padding: 10px 12px; font: inherit; border: 1px solid var(--line);
-    border-radius: 10px; background: #fff; }
-  input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input[type=text], input[type=number], input[type=search], input[type=password], select {
+    width: 100%; padding: 10px 12px; font: inherit; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
   .row { display: flex; gap: 10px; align-items: flex-end; }
   .row > * { flex: 1; }
   .row > .shrink { flex: 0 0 140px; }
   button.primary { padding: 10px 18px; border-radius: 10px; border: 0; cursor: pointer;
-                   background: var(--accent); color: var(--accent-ink); font: inherit;
-                   font-weight: 600; }
+                   background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; }
   button.ghost { padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line);
                  background: var(--card); font: inherit; cursor: pointer; }
-  button.x { border: 0; background: none; color: var(--bad); font-size: 20px;
-             cursor: pointer; padding: 0 6px; line-height: 1; }
+  button.x { border: 0; background: none; color: var(--bad); font-size: 20px; cursor: pointer; padding: 0 6px; line-height: 1; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
-  .chip { padding: 5px 10px; border-radius: 999px; background: var(--chip);
-          border: 1px solid transparent; font-size: 13px; cursor: pointer; user-select: none; }
+  .chip { padding: 5px 10px; border-radius: 999px; background: var(--chip); border: 1px solid transparent;
+          font-size: 13px; cursor: pointer; user-select: none; }
   .chip.on { background: var(--chip-on); border-color: var(--accent); }
   .chip.static { cursor: default; font-size: 11px; padding: 1px 7px; }
   .grp { font-size: 12px; color: var(--muted); margin-top: 6px; }
   ul.lines { list-style: none; margin: 0; padding: 0; }
-  ul.lines li { display: flex; align-items: center; gap: 8px; padding: 8px 2px;
-                border-top: 1px solid var(--line); }
+  ul.lines li { display: flex; align-items: center; gap: 8px; padding: 8px 2px; border-top: 1px solid var(--line); }
   ul.lines li:first-child { border-top: 0; }
   ul.lines .t { flex: 1; word-break: break-word; }
   ul.lines .off .t { text-decoration: line-through; color: var(--muted); }
   .price { color: var(--muted); font-size: 12px; white-space: nowrap; }
   .empty { color: var(--muted); padding: 6px 0; }
-  .check { display: flex; gap: 10px; align-items: center; cursor: pointer; margin: 4px 0; }
+  .check { display: flex; gap: 10px; align-items: center; cursor: pointer; margin: 6px 0; }
   .sw { flex: none; width: 22px; height: 22px; accent-color: var(--accent); }
   #previewBox { background: #d8d3c6; border-radius: 10px; padding: 14px; text-align: center; }
-  #previewBox img { max-width: 100%; box-shadow: 0 3px 12px rgba(0,0,0,.25); background: #fff;
-                    }
+  #previewBox img { max-width: 100%; box-shadow: 0 3px 12px rgba(0,0,0,.25); background: #fff; }
   #previewErr { color: var(--bad); font-size: 13px; margin: 0 0 8px; }
   #previewErr:empty { display: none; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
   .seg button { border: 0; background: var(--card); padding: 7px 12px; font: inherit; cursor: pointer; }
   .seg button[aria-pressed="true"] { background: var(--ink); color: #fff; }
   .ctrl { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
-  #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
-           padding: 10px 16px; border-radius: 10px; color: #fff; background: var(--ink);
-           opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+  #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); padding: 10px 16px; border-radius: 10px;
+           color: #fff; background: var(--ink); opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; z-index: 20; }
   #toast.show { opacity: 1; } #toast.bad { background: var(--bad); } #toast.ok { background: var(--ok); }
   .warn { background: #fef3c7; border: 1px solid #f59e0b; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
-  @media (max-width: 800px) { main { grid-template-columns: 1fr; height: auto; } }
+  .bad { color: var(--bad); }
+  .note { background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 10px; padding: 10px 12px; margin: 8px 0; font-size: 13px; }
+  .stat { display: inline-block; margin-right: 18px; }
+  .stat b { font-size: 20px; display: block; }
+  .logoBox { display: flex; gap: 12px; align-items: center; margin: 6px 0; }
+  .logoBox img { max-width: 220px; max-height: 90px; border: 1px dashed var(--line); background: #fff; padding: 4px; }
+  #camBox img { max-width: 100%; border-radius: 10px; margin-top: 8px; }
+  #login { max-width: 360px; margin: 10vh auto; }
+  #login input { font-size: 22px; letter-spacing: .3em; text-align: center; }
+  @media (max-width: 800px) { .humor { grid-template-columns: 1fr; height: auto; overflow: auto; } #view { overflow: auto; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>Humor Admin</h1>
-  <div id="stats">Loading…</div>
+  <h1>RNF Admin</h1>
+  <div id="sections"></div>
+  <button class="ghost" id="btnExit">Back to booth</button>
+  <button class="ghost" id="btnOut" hidden>Log out</button>
 </header>
-<main>
-  <section id="left">
-    <div id="warn"></div>
-    <nav id="tabs" role="tablist"></nav>
-    <div id="panel"></div>
-  </section>
-  <aside id="right">
-    <div class="card">
-      <h2>Receipt preview</h2>
-      <div class="ctrl">
-        <div class="seg" id="segLayout" role="group" aria-label="Layout"></div>
-        <div class="seg" id="segPeople" role="group" aria-label="Ilan sila?"></div>
-        <button class="ghost" id="btnNew">New preview</button>
-      </div>
-      <div id="previewErr"></div>
-      <div id="previewBox"><img id="previewImg" alt="Sample receipt"></div>
-      <p class="hint">Sample photo only. Each press of “New preview” picks new random lines, using your lines and the built-in ones.</p>
-    </div>
-  </aside>
-</main>
+<div id="view"></div>
 <div id="toast" role="status"></div>
 
 <script>
 "use strict";
-const KINDS = ["stores", "items", "closings", "hulas"];
-const SHORT = {stores: "Store names", items: "Items", closings: "Closing", hulas: "Hula"};
-const EXAMPLE = {
-  stores: "e.g. Tindahan ng Tropa",
-  items: "e.g. Tawa na hindi kayang i-delete",
-  closings: "e.g. Walang refund sa tawa.",
-  hulas: "e.g. Someone here will say “isa pa nga!” in 3… 2… 1…"
-};
-const TAG_LABEL = {solo: "1 tao", duo: "2 tao", trio: "3 tao", group: "4 o higit pa",
-  umaga: "umaga", tanghali: "tanghali", hapon: "hapon", gabi: "gabi",
-  weekend: "weekend", weekday: "weekday"};
-const FIELD_HELP = {people: "number of people (tatlo)", araw: "day of the week (Sabado)",
-  oras: "umaga / tanghali / hapon / gabi", percent: "90-100", years: "5, 10 … 40"};
-
-let S = null, tab = "stores", tagSel = new Set(), layout = "short", people = "";
-let previewTimer = null, previewToken = 0, search = "";
+/* ---------- helpers ---------- */
+let TOKEN = "";
+try { TOKEN = sessionStorage.getItem("rnf_t") || ""; } catch (e) { /* storage blocked */ }
+let A = null;                 // admin state
+let HS = null;                // humor state
+let section = "business";
 
 function h(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -136,197 +116,414 @@ function h(tag, attrs, ...kids) {
   for (const c of kids.flat()) e.append(c instanceof Node ? c : document.createTextNode(c));
   return e;
 }
-
+const $ = id => document.getElementById(id);
 let toastTimer = null;
 function toast(msg, kind) {
-  const t = document.getElementById("toast");
-  t.textContent = msg; t.className = "show " + (kind || "");
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = "", 2600);
+  const t = $("toast"); t.textContent = msg; t.className = "show " + (kind || "");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = "", 2800);
 }
-
-async function api(path, body) {
-  const opt = body === undefined ? {} : {
-    method: "POST", headers: {"Content-Type": "application/json", "X-RNF": "1"},
-    body: JSON.stringify(body)};
+function setToken(t) {
+  TOKEN = t || "";
+  try { t ? sessionStorage.setItem("rnf_t", t) : sessionStorage.removeItem("rnf_t"); } catch (e) { /* ignore */ }
+}
+class AuthError extends Error {}
+async function raw(path, body) {
+  const headers = {"X-RNF-Token": TOKEN};
+  const opt = {headers};
+  if (body !== undefined) { opt.method = "POST"; headers["X-RNF"] = "1"; headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
   const r = await fetch(path, opt);
+  if (r.status === 401 && path !== "/api/admin/login") throw new AuthError("login required");
+  return r;
+}
+async function api(path, body) {
+  const r = await raw(path, body);
   const j = await r.json().catch(() => ({error: "Bad response"}));
   if (!r.ok) throw new Error(j.error || "Error");
   return j;
 }
-
-async function act(path, body, okMsg) {
-  try { S = await api(path, body); render(); schedulePreview(); if (okMsg) toast(okMsg, "ok"); return true; }
-  catch (e) { toast(e.message, "bad"); return false; }
+async function run(fn, okMsg) {
+  try { const v = await fn(); if (okMsg) toast(okMsg, "ok"); return v === undefined ? true : v; }
+  catch (e) { if (e instanceof AuthError) { setToken(""); boot(); } else toast(e.message, "bad"); return false; }
+}
+async function saveSettings(patch, okMsg) {
+  return run(async () => { A = await api("/api/admin/settings", patch); show(); }, okMsg || "Saved");
+}
+function download(blob, name) {
+  const a = h("a", {href: URL.createObjectURL(blob), download: name}); document.body.append(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
 
-function tagGroup(t) {
-  for (const g of ["people", "time", "day"]) if (S.tags[g].includes(t)) return g;
+/* form field builders (each returns {el, get}) */
+function fText(label, value, o = {}) {
+  const i = h("input", {type: o.type || "text", value: value ?? "", maxlength: o.max, placeholder: o.ph || "", autocomplete: "off"});
+  return {el: h("div", {}, h("label", {class: "f"}, label), i), get: () => i.value};
+}
+function fNum(label, value, min, max) {
+  const i = h("input", {type: "number", value: String(value), min, max, inputmode: "numeric"});
+  return {el: h("div", {}, h("label", {class: "f"}, label), i), get: () => (i.value === "" ? NaN : Number(i.value))};
+}
+function fSel(label, value, opts) {
+  const s = h("select", {}, opts.map(([v, t]) => h("option", {value: String(v), selected: String(v) === String(value)}, t)));
+  return {el: h("div", {}, h("label", {class: "f"}, label), s), get: () => s.value, sel: s};
+}
+function fChk(label, value) {
+  const i = h("input", {type: "checkbox", class: "sw", checked: !!value});
+  return {el: h("label", {class: "check"}, i, h("span", {}, label)), get: () => i.checked};
+}
+function card(title, ...kids) { return h("div", {class: "card"}, h("h2", {}, title), ...kids); }
+
+/* ---------- login ---------- */
+function loginView(hasPin) {
+  const pin = h("input", {type: "password", inputmode: "numeric", maxlength: 12, autocomplete: "off", "aria-label": "PIN"});
+  const pin2 = h("input", {type: "password", inputmode: "numeric", maxlength: 12, autocomplete: "off", "aria-label": "Repeat PIN"});
+  const go = async () => {
+    await run(async () => {
+      if (!hasPin) {
+        if (pin.value !== pin2.value) throw new Error("PINs do not match");
+        setToken((await api("/api/admin/setpin", {new: pin.value})).token);
+      } else setToken((await api("/api/admin/login", {pin: pin.value})).token);
+      await boot();
+    });
+    pin.value = pin2.value = "";
+  };
+  pin.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+  pin2.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+  $("view").replaceChildren(h("div", {class: "card", id: "login"},
+    h("h2", {}, hasPin ? "Enter admin PIN" : "Create your admin PIN"),
+    hasPin ? "" : h("p", {class: "hint"}, "6 to 12 digits. Keep it secret: it protects the settings of this booth."),
+    pin, hasPin ? "" : h("div", {style: "margin-top:8px"}, pin2),
+    h("div", {style: "margin-top:12px"}, h("button", {class: "primary", onclick: go}, hasPin ? "Open admin" : "Save PIN"))));
+  $("sections").replaceChildren(); $("btnOut").hidden = true;
+  pin.focus();
 }
 
-function tagChips(tags) {
-  return tags.map(t => h("span", {class: "chip static"}, TAG_LABEL[t] || t));
+/* ---------- section switcher ---------- */
+const SECTIONS = [["business", "Business"], ["humor", "Humor"], ["printer", "Printer"], ["camera", "Camera"],
+                  ["coin", "Coin"], ["copy", "Digital copy"], ["security", "Security"]];
+function nav() {
+  $("sections").replaceChildren(...SECTIONS.map(([k, t]) => h("button", {"aria-selected": String(section === k),
+    onclick: () => { section = k; bizDraft = null; if (k === "humor") loadHumor(); else show(); }}, t)));
+  $("btnOut").hidden = false;
+}
+function show() {
+  nav();
+  const v = $("view");
+  if (section === "humor") { renderHumor(); return; }
+  const body = {business: bizView, printer: printerView, camera: cameraView, coin: coinView,
+                copy: copyView, security: securityView}[section]();
+  v.replaceChildren(h("div", {class: "single"}, body));
+}
+async function refresh() { A = await api("/api/admin/state"); }
+
+/* ---------- Business ---------- */
+let bizDraft = null;       // unsaved text kept while the logo changes
+function bizView() {
+  const s = {...A.settings, ...(bizDraft || {})};
+  const name = fText("Business name (printed on the receipt)", s.business_name, {max: 32, ph: "e.g. Tindahan ni Mang"});
+  const mode = fSel("Receipt header", s.header_mode, [["auto", "Business name if set, otherwise a random store name"],
+    ["business", "Always the business name"], ["random", "Always a random store name (fun mode)"]]);
+  const promoT = fText("Promo text under the QR", s.promo_text, {max: 48, ph: "e.g. Follow us sa FB"});
+  const promoU = fText("Promo link (becomes a QR code on the receipt)", s.promo_url, {max: 120, ph: "https://..."});
+  const layout = fSel("Receipt layout", s.layout, [["short", "Short (saves paper)"], ["full", "Full (more lines)"]]);
+  const theme = fSel("Occasion theme", s.theme, [["", "None"], ...A.themes.map(t => [t, t])]);
+  const count = fNum("Countdown seconds", s.countdown, 1, 10);
+  const retakes = fNum("Retakes allowed", s.retakes, 0, 3);
+  const idle = fNum("Seconds of no touch before the booth resets", s.idle_seconds, 15, 300);
+
+  const file = h("input", {type: "file", accept: "image/png,image/jpeg,image/gif,image/webp", hidden: true});
+  file.addEventListener("change", async () => {
+    const f = file.files[0]; file.value = ""; if (!f) return;
+    if (f.size > 2_000_000) return toast("Logo file is too big (max 2 MB)", "bad");
+    const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(f); });
+    run(async () => { A = await api("/api/admin/logo", {data_b64: b64}); bizDraft = collect(); show(); }, "Logo saved");
+  });
+  const logoImg = h("img", {alt: "Logo", hidden: !A.has_logo});
+  if (A.has_logo) loadBlob("/api/admin/logo.png").then(u => logoImg.src = u).catch(() => {});
+
+  const collect = () => ({business_name: name.get(), header_mode: mode.get(), promo_text: promoT.get(),
+    promo_url: promoU.get(), layout: layout.get(), theme: theme.get(), countdown: count.get(), retakes: retakes.get(),
+    idle_seconds: idle.get()});
+  const save = async () => { if (await saveSettings(collect())) bizDraft = null; };
+  return h("div", {},
+    card("Shop details", name.el, mode.el,
+      h("label", {class: "f"}, "Logo (printed at the top of every receipt)"),
+      h("div", {class: "logoBox"}, logoImg, h("button", {class: "ghost", onclick: () => file.click()}, "Browse for logo…"),
+        h("button", {class: "ghost", hidden: !A.has_logo, onclick: () => run(async () => { A = await api("/api/admin/logo/clear", {}); bizDraft = collect(); show(); }, "Logo removed")}, "Remove"), file),
+      h("p", {class: "hint"}, "Any picture works. It is turned into black and white dots for the thermal printer, so simple bold logos look best."),
+      promoT.el, promoU.el),
+    card("Receipt look", layout.el, theme.el),
+    card("Booth behavior", count.el, retakes.el, idle.el),
+    h("button", {class: "primary", onclick: save}, "Save"));
+}
+async function loadBlob(path) { const r = await raw(path); if (!r.ok) throw new Error("x"); return URL.createObjectURL(await r.blob()); }
+
+/* ---------- Printer ---------- */
+function printerView() {
+  const p = A.settings.printer;
+  const kind = fSel("Printer connection", p.kind, [["sim", "No printer (simulator, for testing)"],
+    ["device", "USB printer"], ["tcp", "Network printer (IP address)"]]);
+  const devs = A.devices.printers;
+  const dev = fSel("USB printer", p.device, devs.length ? devs.map(d => [d.device, d.label]) : [["", "No USB printer detected"]]);
+  const host = fText("Printer IP address", p.host, {max: 62, ph: "192.168.1.50"});
+  const port = fNum("Port", p.port, 1, 65535);
+  const cut = fChk("Cut the paper after each receipt", p.cut);
+  const width = fSel("Paper roll", A.settings.paper_width, [[384, "58 mm roll"], [576, "80 mm roll"]]);
+  const box = h("div", {});
+  const sync = () => box.replaceChildren(...(kind.get() === "device" ? [dev.el] : kind.get() === "tcp" ? [host.el, port.el] : []));
+  kind.sel.addEventListener("change", sync); sync();
+  const save = () => saveSettings({paper_width: Number(width.get()), printer: {kind: kind.get(),
+    device: kind.get() === "device" ? dev.get() : "", host: host.get(), port: port.get(), cut: cut.get()}});
+  const test = path => run(async () => { await api(path, {}); }, "Sent to printer");
+  return h("div", {},
+    card("Printer", kind.el, box, width.el, cut.el,
+      h("div", {class: "note"}, "Receipts are sent as plain ESC/POS pictures. Xprinter and most ESC/POS printers work. A Star printer must be set to ESC/POS emulation mode."),
+      h("div", {class: "ctrl"}, h("button", {class: "primary", onclick: save}, "Save"),
+        h("button", {class: "ghost", onclick: async () => { if (await run(refresh)) show(); }}, "Look for printers again"))),
+    card("Test", h("p", {class: "hint"}, "Save first, then print. The test page shows edges, black density and a grey ramp."),
+      h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => test("/api/admin/printer/test")}, "Print test page"),
+        h("button", {class: "ghost", onclick: () => test("/api/admin/printer/receipt")}, "Print sample receipt"))));
 }
 
-/* ---------- rendering ---------- */
-function render() {
-  const pe = S.pool_error;
-  document.getElementById("warn").replaceChildren(pe ? h("div", {class: "warn"}, pe) : "");
-  const c = S.counts;
-  document.getElementById("stats").textContent = c
-    ? `${c.stores} stores · ${c.items} items · ${c.closings} closing · ${c.hulas} hula · about ${fmtBig(S.variety)} possible receipts`
-    : "Pool is empty: turn on built-in lines or add your own";
-  const tabs = document.getElementById("tabs");
-  tabs.replaceChildren(...KINDS.map(k => h("button", {role: "tab", "aria-selected": String(tab === k),
-      onclick: () => { tab = k; tagSel.clear(); search = ""; render(); }},
-      SHORT[k], h("span", {class: "n"}, String(S.kinds[k].custom.length ? "+" + S.kinds[k].custom.length : "")))),
-    h("button", {role: "tab", "aria-selected": String(tab === "settings"),
-      onclick: () => { tab = "settings"; render(); }}, "Settings & backup"));
-  const panel = document.getElementById("panel");
-  panel.replaceChildren(tab === "settings" ? renderSettings() : renderKind(tab));
-  renderPreviewControls();
+/* ---------- Camera ---------- */
+function cameraView() {
+  const cams = A.devices.cameras;
+  const cur = A.settings.camera.source;
+  const list = cams.some(c => c.source === cur) ? cams : [...cams, {source: cur, label: cur + " (not detected)"}];
+  const sel = fSel("Camera", cur, list.map(c => [c.source, c.label]));
+  const mirror = fChk("Mirror the live view and the photo (like a selfie)", A.settings.mirror);
+  const box = h("div", {id: "camBox"});
+  const snap = async () => {
+    const box = $("camBox"); if (!box) return;
+    try { const u = await loadBlob("/api/admin/camera.jpg?t=" + Date.now()); box.replaceChildren(h("img", {src: u, alt: "Camera snapshot"})); }
+    catch (e) { box.replaceChildren(h("p", {class: "bad"}, "Camera problem. Check the cable and pick the camera again.")); }
+  };
+  return h("div", {}, card("Camera", sel.el, mirror.el,
+    A.camera_error ? h("p", {class: "bad"}, "Last error: " + A.camera_error) : "",
+    h("div", {class: "ctrl"},
+      h("button", {class: "primary", onclick: async () => { if (await saveSettings({camera: {source: sel.get()}, mirror: mirror.get()})) snap(); }}, "Save and test"),
+      h("button", {class: "ghost", onclick: async () => { if (await run(refresh)) show(); }}, "Look for cameras again")),
+    box));
 }
 
+/* ---------- Coin ---------- */
+function coinView() {
+  const c = A.settings.coin, s = A.settings;
+  const req = fChk("Customers must pay (coin) before they can start", s.require_coin);
+  const price = fNum("Price per photo (pesos)", s.price_pesos, 1, 1000);
+  const en = fChk("A coin module is connected (USB serial)", c.enabled);
+  const ports = A.devices.serial;
+  const dev = fSel("Coin module port", c.device, ports.length ? ports.map(d => [d.device, d.label]) : [["", "No serial device detected"]]);
+  const baud = fSel("Speed (baud)", c.baud, [9600, 19200, 38400, 57600, 115200].map(b => [b, String(b)]));
+  const save = () => saveSettings({require_coin: req.get(), price_pesos: price.get(),
+    coin: {enabled: en.get(), device: en.get() ? dev.get() : "", baud: Number(baud.get())}});
+  return h("div", {},
+    card("Coin acceptor (optional)",
+      h("div", {class: "stat"}, h("b", {}, "P" + A.coin.credit), "credit now"),
+      h("div", {class: "stat"}, h("b", {}, "P" + A.coin.total_pesos), "coins since power-on"),
+      A.coin.error ? h("p", {class: "bad"}, A.coin.error) : "",
+      req.el, price.el, en.el, dev.el, baud.el,
+      h("div", {class: "note"}, "The coin module must send one line per coin, like “COIN 5”. This has not been tested with real hardware yet: use the buttons below to test the booth flow first."),
+      h("div", {class: "ctrl"}, h("button", {class: "primary", onclick: save}, "Save"),
+        ...[1, 5, 10, 20].map(v => h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/coin/simulate", {pesos: v}); show(); })}, "Pretend P" + v + " coin")),
+        h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/coin/refund", {}); show(); }, "Credit cleared")}, "Clear credit"))));
+}
+
+/* ---------- Digital copy ---------- */
+function copyView() {
+  const s = A.settings;
+  const en = fChk("Offer a soft colored copy after printing (customer scans a QR)", s.copy_enabled);
+  const ttl = fNum("Link lasts (minutes)", s.copy_ttl_minutes, 3, 30);
+  const dl = fNum("Downloads allowed per link", s.copy_max_downloads, 1, 20);
+  const ssid = fText("Booth Wi-Fi name", s.hotspot_ssid, {max: 32});
+  const pw = fText("Booth Wi-Fi password (8+ characters, empty = open)", s.hotspot_password, {max: 63});
+  const ip = fText("Booth address on that Wi-Fi", s.hotspot_ip, {max: 15});
+  const port = fNum("Share port", s.copy_port, 1024, 65535);
+  const save = () => saveSettings({copy_enabled: en.get(), copy_ttl_minutes: ttl.get(), copy_max_downloads: dl.get(),
+    hotspot_ssid: ssid.get(), hotspot_password: pw.get(), hotspot_ip: ip.get(), copy_port: port.get()});
+  return h("div", {}, card("Digital copy over the booth Wi-Fi", en.el,
+    h("div", {class: "note"}, "Photo only, no humor. Never saved on the booth: it stays in memory, the link expires, and ending the session erases it. Customers join the booth's own Wi-Fi first, then open the link. This needs a USB Wi-Fi adapter that can act as an access point (not tested on real hardware yet)."),
+    ttl.el, dl.el, ssid.el, pw.el, ip.el, port.el,
+    A.copy_server.error ? h("p", {class: "bad"}, A.copy_server.error) : "",
+    h("div", {class: "ctrl"}, h("button", {class: "primary", onclick: save}, "Save"),
+      h("button", {class: "ghost", onclick: () => run(async () => (await api("/api/admin/hotspot/apply", {})).message, "Wi-Fi settings applied")}, "Apply Wi-Fi settings now"))));
+}
+
+/* ---------- Security & counters ---------- */
+function securityView() {
+  const old = fText("Current PIN", "", {type: "password", max: 12});
+  const n1 = fText("New PIN (6-12 digits)", "", {type: "password", max: 12});
+  const n2 = fText("Repeat new PIN", "", {type: "password", max: 12});
+  const next = fNum("Next receipt number", A.counters.next_number, 1, 9999);
+  return h("div", {},
+    card("Counters",
+      h("div", {class: "stat"}, h("b", {}, String(A.counters.prints)), "receipts printed"),
+      h("div", {class: "stat"}, h("b", {}, String(A.counters.copies)), "colored copies"),
+      next.el, h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/counters", {next_number: next.get()}); show(); }, "Saved")}, "Set number"))),
+    card("Change PIN", old.el, n1.el, n2.el, h("div", {style: "margin-top:10px"},
+      h("button", {class: "primary", onclick: () => run(async () => {
+        if (n1.get() !== n2.get()) throw new Error("New PINs do not match");
+        setToken((await api("/api/admin/setpin", {old: old.get(), new: n1.get()})).token); show();
+      }, "PIN changed")}, "Change PIN"))));
+}
+
+/* ---------- Humor (lines, preview, backup) ---------- */
+const KINDS = ["stores", "items", "closings", "hulas"];
+const SHORT = {stores: "Store names", items: "Items", closings: "Closing", hulas: "Hula"};
+const EXAMPLE = {stores: "e.g. Tindahan ng Tropa", items: "e.g. Tawa na hindi kayang i-delete",
+  closings: "e.g. Walang refund sa tawa.", hulas: "e.g. Someone here will say “isa pa nga!” in 3… 2… 1…"};
+const TAG_LABEL = {solo: "1 tao", duo: "2 tao", trio: "3 tao", group: "4 o higit pa", umaga: "umaga", tanghali: "tanghali",
+  hapon: "hapon", gabi: "gabi", weekend: "weekend", weekday: "weekday"};
+const FIELD_HELP = {people: "number of people (tatlo)", araw: "day of the week (Sabado)",
+  oras: "umaga / tanghali / hapon / gabi", percent: "90-100", years: "5, 10 … 40"};
+let tab = "stores", tagSel = new Set(), layout = "short", people = "", previewTimer = null, previewToken = 0, search = "";
+
+async function loadHumor() {
+  if (await run(async () => { HS = await api("/api/admin/humor/state"); })) show();
+}
+async function hact(path, body, okMsg) {
+  return run(async () => { HS = await api("/api/admin/humor/" + path, body); renderHumor(); schedulePreview(); }, okMsg);
+}
+function tagGroup(t) { for (const g of ["people", "time", "day"]) if (HS.tags[g].includes(t)) return g; }
+function tagChips(tags) { return tags.map(t => h("span", {class: "chip static"}, TAG_LABEL[t] || t)); }
 function fmtBig(n) {
-  if (n >= 1e15) return (n / 1e15).toFixed(0) + " quadrillion";
-  if (n >= 1e12) return (n / 1e12).toFixed(0) + " trillion";
-  if (n >= 1e9) return (n / 1e9).toFixed(0) + " billion";
-  if (n >= 1e6) return (n / 1e6).toFixed(0) + " million";
-  return String(n);
+  if (n >= 1e15) return (n / 1e15).toFixed(0) + " quadrillion"; if (n >= 1e12) return (n / 1e12).toFixed(0) + " trillion";
+  if (n >= 1e9) return (n / 1e9).toFixed(0) + " billion"; if (n >= 1e6) return (n / 1e6).toFixed(0) + " million"; return String(n);
 }
 
-function renderKind(kind) {
-  const K = S.kinds[kind];
-  const text = h("input", {type: "text", id: "newText", maxlength: K.max_len,
-    placeholder: EXAMPLE[kind], autocomplete: "off"});
-  const price = kind === "items" ? h("input", {type: "number", id: "newPrice", min: "0",
-    step: "0.01", value: "0", inputmode: "decimal"}) : null;
+function renderHumor() {
+  nav();
+  if (!HS) { $("view").replaceChildren(h("div", {class: "single"}, "Loading…")); loadHumor(); return; }
+  const pe = HS.pool_error, c = HS.counts;
+  const left = h("section", {id: "left"},
+    pe ? h("div", {class: "warn"}, pe) : "",
+    h("div", {id: "stats"}, c ? `${c.stores} stores · ${c.items} items · ${c.closings} closing · ${c.hulas} hula · about ${fmtBig(HS.variety)} possible receipts`
+      : "Pool is empty: turn on built-in lines or add your own"),
+    h("nav", {class: "sub", role: "tablist"}, ...KINDS.map(k => h("button", {role: "tab", "aria-selected": String(tab === k),
+        onclick: () => { tab = k; tagSel.clear(); search = ""; renderHumor(); }},
+        SHORT[k], h("span", {class: "n"}, HS.kinds[k].custom.length ? "+" + HS.kinds[k].custom.length : ""))),
+      h("button", {role: "tab", "aria-selected": String(tab === "settings"), onclick: () => { tab = "settings"; renderHumor(); }}, "Settings & backup")),
+    tab === "settings" ? humorSettings() : humorKind(tab));
+  const right = h("aside", {id: "right"}, h("div", {class: "card"}, h("h2", {}, "Receipt preview"),
+    h("div", {class: "ctrl"}, h("div", {class: "seg", id: "segLayout"}), h("div", {class: "seg", id: "segPeople"}),
+      h("button", {class: "ghost", onclick: loadPreview}, "New preview")),
+    h("div", {id: "previewErr"}), h("div", {id: "previewBox"}, h("img", {id: "previewImg", alt: "Sample receipt"})),
+    h("p", {class: "hint"}, "Sample photo only. It uses your logo and promo settings. Each press picks new random lines.")));
+  $("view").replaceChildren(h("div", {class: "humor"}, left, right));
+  previewControls();
+  if (!$("previewImg").src) schedulePreview();
+}
+
+function humorKind(kind) {
+  const K = HS.kinds[kind];
+  const text = h("input", {type: "text", id: "newText", maxlength: K.max_len, placeholder: EXAMPLE[kind], autocomplete: "off"});
+  const price = kind === "items" ? h("input", {type: "number", id: "newPrice", min: "0", step: "0.01", value: "0", inputmode: "decimal"}) : null;
   const submit = async () => {
-    const ok = await act("/api/add", {kind, text: text.value, price: price ? price.value : "0",
-      tags: [...tagSel]}, "Added");
-    if (ok) { const t = document.getElementById("newText"); t.value = ""; t.focus(); }
+    const ok = await hact("add", {kind, text: text.value, price: price ? price.value : "0", tags: [...tagSel]}, "Added");
+    if (ok) { const t = $("newText"); t.value = ""; t.focus(); }
   };
   text.addEventListener("keydown", e => { if (e.key === "Enter") submit(); });
-
-  const chipGroup = (label, tags) => [h("div", {class: "grp"}, label),
-    h("div", {class: "chips"}, tags.map(t => h("span", {class: "chip" + (tagSel.has(t) ? " on" : ""),
-      role: "button", tabindex: "0", "aria-pressed": String(tagSel.has(t)),
-      onclick: () => { const g = tagGroup(t);
-        for (const o of S.tags[g]) if (o !== t) tagSel.delete(o);
+  const chipGroup = (label, tags) => [h("div", {class: "grp"}, label), h("div", {class: "chips"}, tags.map(t =>
+    h("span", {class: "chip" + (tagSel.has(t) ? " on" : ""), role: "button", tabindex: "0", "aria-pressed": String(tagSel.has(t)),
+      onclick: () => { const g = tagGroup(t); for (const o of HS.tags[g]) if (o !== t) tagSel.delete(o);
         tagSel.has(t) ? tagSel.delete(t) : tagSel.add(t);
-        const keep = text.value, kp = price ? price.value : null; render();
-        document.getElementById("newText").value = keep;
-        if (kp !== null) document.getElementById("newPrice").value = kp; }},
-      TAG_LABEL[t])))];
-
-  const fields = (kind === "closings" || kind === "hulas") ? h("div", {},
-    h("div", {class: "grp"}, "Auto-fill (inserted when the receipt prints)"),
-    h("div", {class: "chips"}, S.fields.map(f => h("span", {class: "chip", role: "button", tabindex: "0",
-      title: FIELD_HELP[f], onclick: () => { const t = document.getElementById("newText");
-        const s = t.selectionStart ?? t.value.length;
-        t.value = t.value.slice(0, s) + "{" + f + "}" + t.value.slice(t.selectionEnd ?? s);
-        t.focus(); }}, "{" + f + "}")))) : "";
-
-  const add = h("div", {class: "card"},
-    h("h2", {}, "Add your own"),
-    h("p", {class: "hint"}, kind === "hulas"
-      ? "The hula is the friendship fortune. Write only the prediction; “HULA:” is added when printing."
-      : kind === "items" ? "Price 0 prints LIBRE."
-      : "Short lines look best on the receipt."),
+        const keep = text.value, kp = price ? price.value : null; renderHumor();
+        $("newText").value = keep; if (kp !== null) $("newPrice").value = kp; }}, TAG_LABEL[t])))];
+  const fields = (kind === "closings" || kind === "hulas") ? h("div", {}, h("div", {class: "grp"}, "Auto-fill (inserted when the receipt prints)"),
+    h("div", {class: "chips"}, HS.fields.map(f => h("span", {class: "chip", role: "button", tabindex: "0", title: FIELD_HELP[f],
+      onclick: () => { const t = $("newText"); const s = t.selectionStart ?? t.value.length;
+        t.value = t.value.slice(0, s) + "{" + f + "}" + t.value.slice(t.selectionEnd ?? s); t.focus(); }}, "{" + f + "}")))) : "";
+  const add = h("div", {class: "card"}, h("h2", {}, "Add your own"),
+    h("p", {class: "hint"}, kind === "hulas" ? "The hula is the friendship fortune. Write only the prediction; “HULA:” is added when printing."
+      : kind === "items" ? "Price 0 prints LIBRE." : "Short lines look best on the receipt."),
     h("div", {class: "row"}, h("div", {}, h("label", {class: "f", for: "newText"}, "Text"), text),
       price ? h("div", {class: "shrink"}, h("label", {class: "f", for: "newPrice"}, "Price (₱)"), price) : ""),
     h("div", {class: "hint"}, "Optional: choose tags so the line only shows in that situation."),
-    chipGroup("Ilan sila?", S.tags.people), chipGroup("Oras", S.tags.time), chipGroup("Araw", S.tags.day),
-    fields, h("div", {style: "margin-top:10px"}, h("button", {class: "primary", onclick: submit}, "Add")));
-
+    chipGroup("Ilan sila?", HS.tags.people), chipGroup("Oras", HS.tags.time), chipGroup("Araw", HS.tags.day), fields,
+    h("div", {style: "margin-top:10px"}, h("button", {class: "primary", onclick: submit}, "Add")));
   const mine = h("div", {class: "card"}, h("h2", {}, `Your lines (${K.custom.length})`),
-    K.custom.length ? h("ul", {class: "lines"}, K.custom.map(e => h("li", {},
-      h("span", {class: "t"}, e.text), kind === "items" && e.price && e.price !== "0" ? h("span", {class: "price"}, "₱" + e.price) : "",
-      tagChips(e.tags), h("button", {class: "x", title: "Delete", "aria-label": "Delete " + e.text,
-        onclick: () => { if (confirm("Delete this line?")) act("/api/delete", {kind, index: e.index}, "Deleted"); }}, "×"))))
+    K.custom.length ? h("ul", {class: "lines"}, K.custom.map(e => h("li", {}, h("span", {class: "t"}, e.text),
+      kind === "items" && e.price && e.price !== "0" ? h("span", {class: "price"}, "₱" + e.price) : "", tagChips(e.tags),
+      h("button", {class: "x", title: "Delete", "aria-label": "Delete " + e.text,
+        onclick: () => { if (confirm("Delete this line?")) hact("delete", {kind, index: e.index}, "Deleted"); }}, "×"))))
       : h("div", {class: "empty"}, "Nothing yet. Add your first line above; your lines show up more often than the built-in ones."));
-
-  const q = search.trim().toLowerCase();
-  const rows = K.builtin.filter(b => !q || b.text.toLowerCase().includes(q));
   const on = K.builtin.filter(b => !b.disabled).length;
-  const search_in = h("input", {type: "search", placeholder: "Search built-in lines", value: search, id: "search"});
-  search_in.addEventListener("input", () => { search = search_in.value; renderBuiltinList(); });
-  const listBox = h("div", {id: "builtinList"});
-  const builtin = h("div", {class: "card"}, h("h2", {}, `Built-in lines (${on} of ${K.builtin.length} on)`),
-    h("p", {class: "hint"}, "Switch a line off if it does not suit your shop."), search_in, listBox);
-  function renderBuiltinList() {
-    const qq = search.trim().toLowerCase();
-    const r = K.builtin.filter(b => !qq || b.text.toLowerCase().includes(qq));
+  const si = h("input", {type: "search", placeholder: "Search built-in lines", value: search});
+  const listBox = h("div", {});
+  si.addEventListener("input", () => { search = si.value; fill(); });
+  function fill() {
+    const q = search.trim().toLowerCase(), r = K.builtin.filter(b => !q || b.text.toLowerCase().includes(q));
     listBox.replaceChildren(r.length ? h("ul", {class: "lines"}, r.map(b => h("li", {class: b.disabled ? "off" : ""},
       h("input", {type: "checkbox", class: "sw", checked: !b.disabled, "aria-label": b.text,
-        onchange: ev => act("/api/disable", {kind, text: b.text, disabled: !ev.target.checked})}),
+        onchange: ev => hact("disable", {kind, text: b.text, disabled: !ev.target.checked})}),
       h("span", {class: "t"}, b.text), kind === "items" && b.price && b.price !== "0.00" ? h("span", {class: "price"}, "₱" + b.price) : "",
       tagChips(b.tags)))) : h("div", {class: "empty"}, "No match."));
   }
-  renderBuiltinList();
-  return h("div", {}, add, mine, builtin);
+  fill();
+  return h("div", {}, add, mine, h("div", {class: "card"}, h("h2", {}, `Built-in lines (${on} of ${K.builtin.length} on)`),
+    h("p", {class: "hint"}, "Switch a line off if it does not suit your shop."), si, listBox));
 }
 
-function renderSettings() {
-  const inc = h("input", {type: "checkbox", class: "sw", checked: S.settings.include_builtin,
-    onchange: e => act("/api/settings", {include_builtin: e.target.checked})});
-  const boost = h("input", {type: "number", min: "1", max: "10", value: String(S.settings.custom_boost),
-    style: "width:90px", onchange: e => act("/api/settings", {custom_boost: e.target.value})});
-  const file = h("input", {type: "file", accept: "application/json,.json", id: "importFile", style: "display:none"});
-  const replace = h("input", {type: "checkbox", class: "sw", id: "replace"});
+function humorSettings() {
+  const inc = h("input", {type: "checkbox", class: "sw", checked: HS.settings.include_builtin,
+    onchange: e => hact("settings", {include_builtin: e.target.checked})});
+  const boost = h("input", {type: "number", min: "1", max: "10", value: String(HS.settings.custom_boost), style: "width:90px",
+    onchange: e => hact("settings", {custom_boost: e.target.value})});
+  const file = h("input", {type: "file", accept: "application/json,.json", style: "display:none"});
+  const replace = h("input", {type: "checkbox", class: "sw"});
   file.addEventListener("change", async () => {
     const f = file.files[0]; if (!f) return;
     try {
       const data = JSON.parse(await f.text());
       if (replace.checked && !confirm("Replace ALL your lines with this backup?")) return;
-      const ok = await act("/api/import", {data, replace: replace.checked});
-      if (ok) toast(`Imported ${S.import.added} line(s), skipped ${S.import.skipped}`, "ok");
+      if (await hact("import", {data, replace: replace.checked})) toast(`Imported ${HS.import.added} line(s), skipped ${HS.import.skipped}`, "ok");
     } catch (e) { toast("That file is not a valid backup", "bad"); }
     file.value = "";
   });
-  return h("div", {},
-    h("div", {class: "card"}, h("h2", {}, "Mix"),
-      h("label", {class: "check"}, inc, h("span", {}, "Use the built-in lines too")),
+  const exp = () => run(async () => { const r = await raw("/api/admin/humor/export"); if (!r.ok) throw new Error("Export failed"); download(await r.blob(), "rnf-humor-backup.json"); });
+  return h("div", {}, card("Mix", h("label", {class: "check"}, inc, h("span", {}, "Use the built-in lines too")),
       h("p", {class: "hint"}, "Turn this off to print only your own lines (you need at least one store name, one item and one closing line)."),
       h("label", {class: "f"}, "How much more often your own lines show up (1 = same, 10 = much more)"), boost),
-    h("div", {class: "card"}, h("h2", {}, "Backup"),
-      h("p", {class: "hint"}, "Save your lines to a file, or load them into another machine."),
-      h("div", {class: "ctrl"}, h("a", {href: "/api/export", download: "rnf-humor-backup.json"}, h("button", {class: "ghost"}, "Export backup")),
+    card("Backup", h("p", {class: "hint"}, "Save your lines to a file, or load them into another machine."),
+      h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: exp}, "Export backup"),
         h("button", {class: "ghost", onclick: () => file.click()}, "Import backup…"), file),
       h("label", {class: "check"}, replace, h("span", {}, "Replace my lines instead of merging"))));
 }
 
-/* ---------- preview ---------- */
-function renderPreviewControls() {
-  const seg = (id, opts, cur, set) => document.getElementById(id).replaceChildren(...opts.map(([v, label]) =>
-    h("button", {"aria-pressed": String(cur === v), onclick: () => { set(v); renderPreviewControls(); schedulePreview(); }}, label)));
+function previewControls() {
+  const seg = (id, opts, cur, set) => $(id).replaceChildren(...opts.map(([v, label]) =>
+    h("button", {"aria-pressed": String(cur === v), onclick: () => { set(v); previewControls(); schedulePreview(); }}, label)));
   seg("segLayout", [["short", "Short"], ["full", "Full"]], layout, v => layout = v);
   seg("segPeople", [["", "Ilan?"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4+"]], people, v => people = v);
 }
 function schedulePreview() { clearTimeout(previewTimer); previewTimer = setTimeout(loadPreview, 150); }
 async function loadPreview() {
-  const token = ++previewToken, err = document.getElementById("previewErr");
-  const q = new URLSearchParams({layout, people, t: Date.now()});
+  const token = ++previewToken, err = $("previewErr"); if (!err) return;
+  const q = new URLSearchParams({layout, people, width: A ? String(A.settings.paper_width) : "576", t: Date.now()});
   try {
-    const r = await fetch("/api/preview.png?" + q);
+    const r = await raw("/api/admin/humor/preview.png?" + q);
     if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || "Preview failed"); }
     const url = URL.createObjectURL(await r.blob());
-    if (token !== previewToken) return URL.revokeObjectURL(url);
-    const img = document.getElementById("previewImg");
-    const old = img.src; img.src = url; img.hidden = false;
-    document.getElementById("previewBox").hidden = false;
+    if (token !== previewToken || !$("previewImg")) return URL.revokeObjectURL(url);
+    const img = $("previewImg"), old = img.src; img.src = url; $("previewBox").hidden = false;
     if (old.startsWith("blob:")) URL.revokeObjectURL(old);
     err.textContent = "";
   } catch (e) {
-    if (token === previewToken) { err.textContent = "Preview: " + e.message;
-      document.getElementById("previewBox").hidden = true; }
+    if (e instanceof AuthError) return boot();
+    if (token === previewToken && $("previewErr")) { $("previewErr").textContent = "Preview: " + e.message; $("previewBox").hidden = true; }
   }
 }
-document.getElementById("btnNew").addEventListener("click", loadPreview);
 
-(async function init() {
-  try { S = await api("/api/state"); render(); loadPreview(); }
-  catch (e) { document.getElementById("stats").textContent = "Cannot reach the admin server: " + e.message; }
-})();
+/* ---------- start ---------- */
+$("btnExit").onclick = () => { location.href = "/"; };
+$("btnOut").onclick = async () => { try { await api("/api/admin/logout", {}); } catch (e) { /* ignore */ } setToken(""); HS = null; boot(); };
+async function boot() {
+  try {
+    const st = await (await fetch("/api/admin/status", {headers: {"X-RNF-Token": TOKEN}})).json();
+    if (!st.logged_in) { A = null; return loginView(st.has_pin); }
+    await refresh(); show();
+  } catch (e) { $("view").replaceChildren(h("div", {class: "single"}, "Cannot reach the booth software: " + e.message)); }
+}
+boot();
 </script>
 </body>
 </html>

@@ -1,0 +1,143 @@
+"""Humor admin operations (used by the PIN-protected kiosk admin).
+
+No HTTP here: kiosk.py routes requests to these methods. Every line goes
+through the same validation as the built-in files. The preview uses a
+synthetic demo photo; no customer photo is touched.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import io
+import random
+import re
+import sys
+import threading
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import humor as H  # noqa: E402
+import receipt as R  # noqa: E402
+
+_DEMO = None
+
+
+def _demo_photo():
+    global _DEMO
+    if _DEMO is None:
+        _DEMO = R.demo_photo()
+    return _DEMO
+
+
+def clean_error(e: Exception) -> str:
+    """Drop internal 'line: ' style prefixes from messages shown to the buyer."""
+    return re.sub(r"^(line|custom|price): ", "", str(e))
+
+
+def _kind(b: dict) -> str:
+    k = b.get("kind")
+    if k not in H.KINDS:
+        raise ValueError("unknown kind")
+    return k
+
+
+def _int(v) -> int:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        raise ValueError("expected a whole number") from None
+
+
+class Api:
+    """All humor operations; the HTTP layer only routes to these."""
+
+    def __init__(self, store: H.CustomStore, brand_provider=None, themes_provider=None):
+        self.store = store
+        self.lock = threading.Lock()
+        self.brand_provider = brand_provider      # () -> receipt.Brand | None
+        self.themes_provider = themes_provider
+
+    def state(self) -> dict:
+        built = H.load_builtin()
+        out = {"settings": dict(self.store.settings), "tags": {
+            "people": sorted(H.PEOPLE_TAGS, key=["solo", "duo", "trio", "group"].index),
+            "time": ["umaga", "tanghali", "hapon", "gabi"],
+            "day": ["weekend", "weekday"]},
+            "fields": sorted(H.FIELDS), "kinds": {}}
+        for kind in H.KINDS:
+            off = set(self.store.data["disabled"][kind])
+            builtin = [{"text": l.text, "tags": sorted(l.tags),
+                        "price": f"{l.cents / 100:.2f}" if kind == "items" else None,
+                        "disabled": l.text in off} for l in built[kind]]
+            mine = [dict(e, index=i)
+                    for i, e in enumerate(self.store.entries(kind))]
+            out["kinds"][kind] = {
+                "label": H.KIND_LABEL[kind], "max_len": H.MAX_LEN[kind],
+                "builtin": builtin, "custom": mine}
+        try:
+            pool = H.load_pool(custom=self.store)
+            out["counts"] = pool.counts()
+            out["variety"] = pool.variety()
+            out["pool_error"] = None
+        except ValueError as e:
+            out["counts"], out["variety"], out["pool_error"] = None, 0, str(e)
+        return out
+
+    def add(self, b: dict) -> dict:
+        with self.lock:
+            self.store.add(_kind(b), str(b.get("text", "")), b.get("price", "0"),
+                           b.get("tags", []))
+        return self.state()
+
+    def delete(self, b: dict) -> dict:
+        with self.lock:
+            self.store.delete(_kind(b), _int(b.get("index")))
+        return self.state()
+
+    def disable(self, b: dict) -> dict:
+        with self.lock:
+            self.store.set_disabled(_kind(b), str(b.get("text", "")),
+                                    bool(b.get("disabled")))
+        return self.state()
+
+    def settings(self, b: dict) -> dict:
+        with self.lock:
+            self.store.set_settings(b.get("include_builtin"),
+                                    b.get("custom_boost"))
+        return self.state()
+
+    def import_(self, b: dict) -> dict:
+        if not isinstance(b.get("data"), dict):
+            raise ValueError("file is not a RNF humor backup")
+        with self.lock:
+            res = self.store.import_data(b["data"], bool(b.get("replace")))
+        st = self.state()
+        st["import"] = res
+        return st
+
+    def export(self) -> dict:
+        return self.store.export_data()
+
+    def preview(self, q: dict) -> bytes:
+        """q is a parse_qs-style dict (values are lists)."""
+        layout = q.get("layout", ["short"])[0]
+        if layout not in ("short", "full"):
+            raise ValueError("layout must be short or full")
+        width = _int(q.get("width", ["576"])[0])
+        if width not in (384, 576):
+            raise ValueError("width must be 384 or 576")
+        people_raw = q.get("people", [""])[0]
+        people = None if people_raw in ("", "0", "none") else _int(people_raw)
+        if people is not None and not 1 <= people <= 99:
+            raise ValueError("people must be 1-99")
+        seed = q.get("seed", [""])[0]
+        rng = random.Random(_int(seed) if seed else None)
+        theme = q.get("theme", [""])[0] or None
+        with self.lock:
+            pool = H.load_pool(custom=self.store, theme=theme)
+        r = R.make_receipt(pool, rng, number=rng.randint(1, 9999),
+                           when=dt.datetime.now(), people=people)
+        brand = self.brand_provider() if self.brand_provider else None
+        img = R.render(r, _demo_photo(), layout, width, brand)
+        buf = io.BytesIO()
+        img.save(buf, "PNG")
+        return buf.getvalue()

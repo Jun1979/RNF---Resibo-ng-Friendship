@@ -1,0 +1,381 @@
+"""Booth settings, logo and admin PIN (all stored under the data folder).
+
+Nothing here is committed to git: data/ is ignored. The PIN is stored only as
+a salted PBKDF2 hash. Settings are validated on every change, so a typo in the
+admin screen can never produce a setting the booth cannot start with.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import io
+import json
+import os
+import re
+import secrets
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from PIL import Image, ImageOps
+
+PRINTER_KINDS = ("sim", "device", "tcp")
+HEADER_MODES = ("auto", "business", "random")
+BAUDS = (9600, 19200, 38400, 57600, 115200)
+LOGO_MAX = (360, 140)
+LOGO_MAX_BYTES = 2_000_000
+
+_DEVICE_RE = re.compile(r"^/dev/(usb/lp\d{1,2}|ttyUSB\d{1,2}|ttyACM\d{1,2}|rfcomm\d{1,2})$")
+_CAMERA_RE = re.compile(r"^(fake|index:[0-9]|dev:/dev/video\d{1,2})$")
+_HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,60}[A-Za-z0-9])?$")
+
+DEFAULTS: dict = {
+    "business_name": "",
+    "header_mode": "auto",        # auto = business name if set, else random pool name
+    "promo_text": "",
+    "promo_url": "",
+    "layout": "short",
+    "paper_width": 576,           # 576 = 80 mm paper, 384 = 58 mm paper
+    "theme": "",
+    "mirror": True,
+    "countdown": 3,
+    "retakes": 1,
+    "idle_seconds": 45,
+    "require_coin": False,
+    "price_pesos": 10,
+    "copy_enabled": False,
+    "copy_ttl_minutes": 10,
+    "copy_max_downloads": 5,
+    "hotspot_ssid": "RNF-Booth",
+    "hotspot_password": "",
+    "hotspot_ip": "10.42.0.1",
+    "copy_port": 8080,
+    "printer": {"kind": "sim", "device": "", "host": "", "port": 9100, "cut": True},
+    "camera": {"source": "fake"},
+    "coin": {"enabled": False, "device": "", "baud": 9600},
+}
+
+
+def _text(v, name: str, maxlen: int, allow_empty=True) -> str:
+    if not isinstance(v, str):
+        raise ValueError(f"{name}: must be text")
+    v = " ".join(v.split())
+    if any(ord(c) < 32 for c in v):
+        raise ValueError(f"{name}: control characters not allowed")
+    if len(v) > maxlen:
+        raise ValueError(f"{name}: too long (max {maxlen})")
+    if not v and not allow_empty:
+        raise ValueError(f"{name}: required")
+    return v
+
+
+def _int(v, name: str, lo: int, hi: int) -> int:
+    if isinstance(v, bool):
+        raise ValueError(f"{name}: must be a number")
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name}: must be a whole number") from None
+    if not lo <= n <= hi:
+        raise ValueError(f"{name}: must be between {lo} and {hi}")
+    return n
+
+
+def _bool(v, name: str) -> bool:
+    if not isinstance(v, bool):
+        raise ValueError(f"{name}: must be on or off")
+    return v
+
+
+def _ipv4(v, name: str) -> str:
+    parts = str(v).split(".")
+    if len(parts) != 4 or not all(p.isdigit() and 0 <= int(p) <= 255
+                                  and str(int(p)) == p for p in parts):
+        raise ValueError(f"{name}: not a valid IPv4 address")
+    return str(v)
+
+
+def validate_patch(patch: dict, themes: tuple = ()) -> dict:
+    """Validate a (partial) settings change; returns the cleaned partial dict."""
+    if not isinstance(patch, dict):
+        raise ValueError("settings must be an object")
+    out: dict = {}
+    for key, v in patch.items():
+        if key not in DEFAULTS:
+            raise ValueError(f"unknown setting {key!r}")
+        if key == "business_name":
+            out[key] = _text(v, key, 32)
+        elif key == "header_mode":
+            if v not in HEADER_MODES:
+                raise ValueError(f"header_mode: one of {HEADER_MODES}")
+            out[key] = v
+        elif key == "promo_text":
+            out[key] = _text(v, key, 48)
+        elif key == "promo_url":
+            v = _text(v, key, 120)
+            if v and not re.match(r"^https?://[^\s]+$", v):
+                raise ValueError("promo_url: must start with http:// or https://")
+            out[key] = v
+        elif key == "layout":
+            if v not in ("short", "full"):
+                raise ValueError("layout: short or full")
+            out[key] = v
+        elif key == "paper_width":
+            if v not in (384, 576):
+                raise ValueError("paper_width: 384 (58 mm) or 576 (80 mm)")
+            out[key] = v
+        elif key == "theme":
+            if v and v not in themes:
+                raise ValueError(f"theme: one of {list(themes)} or empty")
+            out[key] = v
+        elif key in ("mirror", "require_coin", "copy_enabled"):
+            out[key] = _bool(v, key)
+        elif key == "countdown":
+            out[key] = _int(v, key, 1, 10)
+        elif key == "retakes":
+            out[key] = _int(v, key, 0, 3)
+        elif key == "idle_seconds":
+            out[key] = _int(v, key, 15, 300)
+        elif key == "price_pesos":
+            out[key] = _int(v, key, 1, 1000)
+        elif key == "copy_ttl_minutes":
+            out[key] = _int(v, key, 3, 30)
+        elif key == "copy_max_downloads":
+            out[key] = _int(v, key, 1, 20)
+        elif key == "hotspot_ssid":
+            out[key] = _text(v, key, 32, allow_empty=False)
+        elif key == "hotspot_password":
+            v = _text(v, key, 63)
+            if v and len(v) < 8:
+                raise ValueError("hotspot_password: at least 8 characters (or empty)")
+            out[key] = v
+        elif key == "hotspot_ip":
+            out[key] = _ipv4(v, key)
+        elif key == "copy_port":
+            out[key] = _int(v, key, 1024, 65535)
+        elif key == "printer":
+            out[key] = _printer(v)
+        elif key == "camera":
+            if not isinstance(v, dict) or not _CAMERA_RE.match(str(v.get("source", ""))):
+                raise ValueError("camera: choose test pattern or a detected webcam")
+            out[key] = {"source": v["source"]}
+        elif key == "coin":
+            out[key] = _coin(v)
+    return out
+
+
+def _printer(v) -> dict:
+    if not isinstance(v, dict):
+        raise ValueError("printer: must be an object")
+    kind = v.get("kind", "sim")
+    if kind not in PRINTER_KINDS:
+        raise ValueError(f"printer.kind: one of {PRINTER_KINDS}")
+    dev = _text(v.get("device", ""), "printer.device", 40)
+    host = _text(v.get("host", ""), "printer.host", 62)
+    if kind == "device" and not _DEVICE_RE.match(dev):
+        raise ValueError("printer.device: pick a detected printer from the list")
+    if kind == "tcp" and not _HOST_RE.match(host):
+        raise ValueError("printer.host: enter the printer's IP address")
+    return {"kind": kind, "device": dev if kind == "device" else "",
+            "host": host if kind == "tcp" else "",
+            "port": _int(v.get("port", 9100), "printer.port", 1, 65535),
+            "cut": _bool(v.get("cut", True), "printer.cut")}
+
+
+def _coin(v) -> dict:
+    if not isinstance(v, dict):
+        raise ValueError("coin: must be an object")
+    enabled = _bool(v.get("enabled", False), "coin.enabled")
+    dev = _text(v.get("device", ""), "coin.device", 40)
+    if enabled and not _DEVICE_RE.match(dev):
+        raise ValueError("coin.device: pick the coin module from the list")
+    baud = _int(v.get("baud", 9600), "coin.baud", 1, 10**6)
+    if baud not in BAUDS:
+        raise ValueError(f"coin.baud: one of {BAUDS}")
+    return {"enabled": enabled, "device": dev if enabled else "", "baud": baud}
+
+
+def _merge(base: dict, patch: dict) -> dict:
+    out = json.loads(json.dumps(base))
+    for k, v in patch.items():
+        out[k] = v
+    return out
+
+
+def _atomic_write(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+class Settings:
+    """Settings file + logo, thread-safe."""
+
+    def __init__(self, data_dir: str | os.PathLike, themes: tuple = ()):
+        self.dir = Path(data_dir)
+        self.path = self.dir / "settings.json"
+        self.logo_path = self.dir / "logo.png"
+        self.themes = tuple(themes)
+        self.lock = threading.RLock()
+        self.data = self._load()
+
+    def _load(self) -> dict:
+        data = json.loads(json.dumps(DEFAULTS))
+        if self.path.is_file():
+            try:
+                raw = json.loads(self.path.read_text(encoding="utf-8"))
+                # keep every valid value, drop only the bad ones
+                for k, v in (raw.items() if isinstance(raw, dict) else []):
+                    try:
+                        data.update(validate_patch({k: v}, self.themes))
+                    except ValueError:
+                        pass
+            except (ValueError, OSError):
+                try:
+                    self.path.replace(self.path.with_suffix(".corrupt"))
+                except OSError:
+                    pass
+        return data
+
+    def get(self) -> dict:
+        with self.lock:
+            return json.loads(json.dumps(self.data))
+
+    def update(self, patch: dict) -> dict:
+        with self.lock:
+            clean = validate_patch(patch, self.themes)
+            new = _merge(self.data, clean)
+            _atomic_write(self.path, json.dumps(new, indent=2).encode())
+            self.data = new
+            return self.get()
+
+    # -- logo ---------------------------------------------------------------
+    def set_logo(self, raw: bytes) -> None:
+        if len(raw) > LOGO_MAX_BYTES:
+            raise ValueError("logo file is too big (max 2 MB)")
+        try:
+            img = Image.open(io.BytesIO(raw))
+            img.load()
+        except Exception:
+            raise ValueError("that file is not a picture") from None
+        if img.width * img.height > 25_000_000:
+            raise ValueError("logo picture is too large")
+        img = ImageOps.exif_transpose(img)
+        if img.mode in ("RGBA", "LA", "P"):
+            img = img.convert("RGBA")
+            bg = Image.new("RGBA", img.size, "white")
+            bg.alpha_composite(img)
+            img = bg
+        img = img.convert("L")
+        img.thumbnail(LOGO_MAX, Image.LANCZOS)
+        buf = io.BytesIO()
+        img.save(buf, "PNG")
+        with self.lock:
+            _atomic_write(self.logo_path, buf.getvalue())
+
+    def get_logo(self) -> Image.Image | None:
+        with self.lock:
+            if not self.logo_path.is_file():
+                return None
+            try:
+                img = Image.open(self.logo_path)
+                img.load()
+                return img.convert("L")
+            except Exception:
+                return None
+
+    def clear_logo(self) -> None:
+        with self.lock:
+            try:
+                self.logo_path.unlink()
+            except FileNotFoundError:
+                pass
+
+
+class Auth:
+    """Admin PIN (salted PBKDF2) with attempt lockout and short-lived tokens."""
+
+    MIN_LEN, MAX_LEN = 6, 12
+    LOCK_AFTER, LOCK_SECONDS, TOKEN_IDLE = 5, 60, 30 * 60
+
+    def __init__(self, data_dir: str | os.PathLike, iterations: int = 200_000,
+                 clock=time.monotonic):
+        self.path = Path(data_dir) / "auth.json"
+        self.iterations = iterations
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.fails = 0
+        self.locked_until = 0.0
+        self.tokens: dict[str, float] = {}
+
+    def has_pin(self) -> bool:
+        return self.path.is_file()
+
+    def _hash(self, pin: str, salt: bytes, iterations: int) -> bytes:
+        return hashlib.pbkdf2_hmac("sha256", pin.encode(), salt, iterations)
+
+    def set_pin(self, pin: str) -> None:
+        if not (isinstance(pin, str) and pin.isdigit()
+                and self.MIN_LEN <= len(pin) <= self.MAX_LEN):
+            raise ValueError(f"PIN must be {self.MIN_LEN}-{self.MAX_LEN} digits")
+        if len(set(pin)) == 1:
+            raise ValueError("PIN is too easy to guess (all the same digit)")
+        salt = secrets.token_bytes(16)
+        rec = {"salt": salt.hex(), "iterations": self.iterations,
+               "hash": self._hash(pin, salt, self.iterations).hex()}
+        with self.lock:
+            _atomic_write(self.path, json.dumps(rec).encode())
+            self.tokens.clear()     # changing the PIN signs everyone out
+
+    def login(self, pin: str) -> str:
+        """Return a session token or raise ValueError (with wait time if locked)."""
+        with self.lock:
+            now = self.clock()
+            if now < self.locked_until:
+                raise ValueError(
+                    f"too many wrong PINs; wait {int(self.locked_until - now) + 1} s")
+            try:
+                rec = json.loads(self.path.read_text())
+                good = hmac.compare_digest(
+                    self._hash(str(pin), bytes.fromhex(rec["salt"]),
+                               int(rec["iterations"])).hex(), rec["hash"])
+            except (OSError, ValueError, KeyError):
+                raise ValueError("no PIN set yet") from None
+            if not good:
+                self.fails += 1
+                if self.fails >= self.LOCK_AFTER:
+                    self.fails, self.locked_until = 0, now + self.LOCK_SECONDS
+                raise ValueError("wrong PIN")
+            self.fails = 0
+            token = secrets.token_urlsafe(24)
+            self.tokens[token] = now + self.TOKEN_IDLE
+            return token
+
+    def check(self, token: str | None) -> bool:
+        if not token:
+            return False
+        with self.lock:
+            now = self.clock()
+            for t in [t for t, exp in self.tokens.items() if exp < now]:
+                del self.tokens[t]
+            if token in self.tokens:
+                self.tokens[token] = now + self.TOKEN_IDLE
+                return True
+            return False
+
+    def logout(self, token: str | None) -> None:
+        with self.lock:
+            self.tokens.pop(token or "", None)
