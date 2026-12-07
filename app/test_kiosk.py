@@ -120,7 +120,10 @@ def test_binds_loopback_host_and_header_rules(ctx):
     h = {"X-RNF": "1"}
     assert ctx.call("POST", "/api/kiosk/start", raw=b"{bad", headers=h)[0] == 400
     assert ctx.call("POST", "/api/kiosk/start", raw=b"[]", headers=h)[0] == 400
-    assert ctx.call("POST", "/api/kiosk/start", raw=b"x" * 1_000_001, headers=h)[0] == 413
+    try:    # server refuses early; the client may see 413 or a closed connection
+        assert ctx.call("POST", "/api/kiosk/start", raw=b"x" * 1_000_001, headers=h)[0] == 413
+    except (BrokenPipeError, ConnectionResetError):
+        pass
     for p in ("/../../etc/passwd", "/ui/kiosk.html", "/app/kiosk.py", "/data/settings.json",
               "/api/kiosk/qr.png?which=../../x"):
         assert ctx.call("GET", p)[0] == 404, p
