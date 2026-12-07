@@ -1,0 +1,5 @@
+# USB thermal printer (usblp driver) and coin-module serial ports for the booth user.
+# The rnf user is also added to the lp, dialout and video groups by install.sh.
+SUBSYSTEM=="usbmisc", KERNEL=="lp[0-9]*", GROUP="lp", MODE="0660"
+SUBSYSTEM=="tty", KERNEL=="ttyUSB[0-9]*|ttyACM[0-9]*", GROUP="dialout", MODE="0660"
+SUBSYSTEM=="video4linux", GROUP="video", MODE="0660"

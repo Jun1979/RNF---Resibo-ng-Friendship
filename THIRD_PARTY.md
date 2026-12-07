@@ -1,10 +1,10 @@
 # Third-party code
 
-## murphynd/Receipt-Photobooth (planned base)
+## murphynd/Receipt-Photobooth (concept only, no code copied)
 
 - Source: https://github.com/murphynd/Receipt-Photobooth
 - License: MIT. Copyright (c) 2026 Natalie Murphy.
-- Status: not yet copied into this repo. If any of its code is copied or adapted, keep this notice and include the full license text below with it.
+- Status: no code from it is in this repo. The booth software was written fresh (the upstream was only the starting concept: a Raspberry Pi receipt photobooth). If any of its code is ever copied or adapted, keep this notice and include the full license text below with it.
 
 ```
 MIT License

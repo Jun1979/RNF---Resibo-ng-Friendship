@@ -34,14 +34,14 @@ Online purchases: search Shopee first, then Lazada.
 
 ## Software plan
 
-- Base: murphynd/Receipt-Photobooth (MIT). See `THIRD_PARTY.md`.
-- It is Raspberry Pi only (gpiozero, picamera2). Replace `hardware.py` with an OpenCV webcam version and remove PIR/GPIO.
-- Strip the art-specific parts: fortune text, mascot, voice clips, artist QR and handle.
-- Architecture: minimal Linux, auto-login, a systemd kiosk service, a Python backend (webcam, printer, humor generator) and an offline HTML touch UI in Chromium kiosk mode.
-- Read-only or overlay root so a power cut does not corrupt the system.
-- Hidden admin screen opened with Ctrl+Shift+Alt+S: business name, logo (Browse picker, no typed paths), promo line, QR, humor pool.
-- Privacy: customer photos are NOT stored by default. Print, then delete.
-- Coin module may reuse the ESP32 coin bridge idea from haliknihudas666/open-piso-wifi (MIT). Untested.
+Status: BUILT and tested in simulation (see Tests). Not run on real hardware yet.
+
+- Base idea: murphynd/Receipt-Photobooth (MIT, see `THIRD_PARTY.md`). In the end NO upstream code was copied: the webcam, printer, receipt, humor, QR and kiosk code are written fresh. The upstream was only the starting concept (Raspberry Pi only: gpiozero, picamera2).
+- Architecture: Python backend `app/kiosk.py` on 127.0.0.1:8765 (stdlib http.server, no web framework) serving `ui/kiosk.html` (customer) and `ui/admin.html` (hidden admin). Chromium in kiosk mode inside `cage` shows it; systemd units in `deploy/`.
+- Modules: `booth.py` (session, photo in RAM only, receipt counter), `camera.py` (OpenCV webcam, test-pattern camera, MJPEG preview), `printer.py` (ESC/POS raster GS v 0; device file, TCP, simulator), `coin.py` (ESP32 serial `COIN <pesos>` lines), `receipt.py` + `humor.py` + `humor_api.py` (receipt and humor), `qr.py` (own QR encoder, verified against reportlab and OpenCV), `copy_share.py` (optional colored copy), `settings.py` (validated settings, logo, admin PIN).
+- Privacy: customer photos are never written to disk. The photo exists in RAM during a session and is dropped at the end, after idle, or about 2 minutes after printing.
+- Admin (hidden): Ctrl+Shift+Alt+S, or 7 quick taps on the shop name. PIN of 6-12 digits (created on first use, PBKDF2-salted, 5 wrong tries lock for 60 s). Sections: Business (name, logo Browse picker, promo text and QR link, layout, theme, countdown, retakes, idle), Humor, Printer (detected-device dropdown, paper width, test page), Camera, Coin, Digital copy and Wi-Fi, Security (counters, change PIN). No typed file paths anywhere.
+- Still open: read-only or overlay root so a power cut cannot corrupt the system (not set up).
 
 ## Receipt design (approved sample)
 
@@ -54,7 +54,7 @@ The first sample was about 1,470 px tall, which is too long.
 - Picks a store name, 4-6 distinct items (qty 1-3), a total, a **hula** (friendship fortune) and a closing line. Optional `--theme` (birthday, kasal, debut, barkada, graduation) guarantees 2 themed items and a themed closing line.
 - Layouts: `short` (default: store, number and date, small photo, items, total, hula, closing; about 105-130 mm of paper at 203 dpi) and `full` (the approved sample plus hula, Code128 barcode, about 190 mm). Width in dots: 576 = 80 mm paper, 384 = 58 mm paper (printer width still unmeasured, so both are tested).
 - Item price `0` prints `LIBRE`, so every total is `P0.00` until priced items exist. Non-zero prices work and are tested.
-- Output is a 1-bit PIL image with a dithered photo. It does not talk to the printer yet (separate ESC/POS step).
+- Output is a 1-bit PIL image with a dithered photo. `app/printer.py` sends it to the printer as ESC/POS raster (simulated only so far).
 - Customer row defaults to `SUKI` (no personal names). The approved sample image has dummy names; do not copy them.
 - Needs Pillow (`app/requirements.txt`) and DejaVu Sans Mono on the kiosk (`fonts-dejavu-core`).
 
@@ -66,49 +66,58 @@ The first sample was about 1,470 px tall, which is too long.
 - No-repeat memory: recent store/item/closing/hula picks are skipped (history file, optional).
 - Buyer's own lines (`data/humor_custom.json`, gitignored, per machine): add store names, items, closing and hula lines with tags and prices; switch built-in lines off; "custom-only" mode; own lines show up N times more often (setting, default 3, max 10); export/import backup. Invalid lines are rejected with a clear message; a corrupt file is moved aside so the kiosk still starts.
 
-### Admin page (built: `ui/admin.html` + `app/admin_server.py`)
+### Humor admin (built, now inside the PIN admin)
 
-- Run `python3 app/admin_server.py` (data in `./data`, or `--data DIR`), open `http://127.0.0.1:8765/`. It has Store names / Items / Closing / Hula tabs, tag chips, auto-fill buttons, a built-in list with on/off switches and search, Settings and backup (file picker for import, no typed paths), and a live receipt preview (short/full, "Ilan?").
-- Safety: listens on 127.0.0.1 only; rejects other Host headers; POST needs `X-RNF: 1`; text is always shown as text (no HTML injection); same validation as the built-in files.
-- NOT done yet: the admin PIN and the Ctrl+Shift+Alt+S hotkey that opens this page (they belong to the kiosk UI), and serving the page from the kiosk's own backend.
+Humor tab of `ui/admin.html` through `/api/admin/humor/*`: Store names / Items / Closing / Hula tabs, tag chips, auto-fill buttons, built-in list with on/off switches and search, Settings and backup (file picker, no typed paths), and a live receipt preview that also shows the buyer's logo and promo QR. The old standalone `admin_server.py` was removed (it had no PIN).
 
-### Planned: optional soft color copy (not built)
+Safety of the whole server: 127.0.0.1 only; Host header must be localhost; every POST needs `X-RNF: 1`; everything under `/api/admin` needs the PIN session token; text is shown as text (no HTML injection); same validation as the built-in lines.
 
-Idea from the owner, inspired by a competitor ad (a booth with a color preview and a QR digital copy; what it actually prints was not verified). After the receipt prints, the screen offers "Want a soft colored copy? Scan this". The customer's phone gets the color photo only, with no humor text.
+### Optional soft color copy (built, UNVERIFIED on hardware)
 
-- Decided: receipt prints first; the offer comes after. Image only (no humor text). Optional per buyer, off by default, switch in the hidden admin screen.
-- Privacy (matches "photos are not stored by default"): the photo is kept only if the customer taps yes; one-time random link; deleted after download or after about 10 minutes; no gallery or listing.
-- Delivery is OPEN: a Wi-Fi hotspot on the booth (offline, preferred) vs uploading to the internet (hosting cost, more privacy risk, not preferred). Whether the mini PC and its Wi-Fi adapter can run a hotspot is unverified.
-- Maybe later: small buyer logo in the corner of the color copy (owner decides).
-- A color PRINT would need a different printer type (dye-sub or ZINK) and dearer paper; prices not checked. The thermal printer stays black and white.
+Idea from the owner, inspired by a competitor ad (what that booth actually prints was not verified). After the receipt prints, the screen offers "Want a soft colored copy? Scan this". The customer's phone gets the color photo only, with no humor text.
+
+- Off by default, switch in Admin > Digital copy. The customer must tap the button (opt-in). Receipt prints first.
+- Privacy: the JPEG (max 1280 px, no metadata) is kept in RAM only, behind a long random link. It expires after the set time (3-30 min, default 10) or after the allowed downloads (default 5), is erased when the customer taps Done, and is lost on restart. Max 20 live copies.
+- Delivery: the booth's OWN Wi-Fi (USB adapter as access point with hostapd + dnsmasq, address 10.42.0.1). The screen shows two QR codes: 1) join the Wi-Fi, 2) open the photo link. The share server is separate from the kiosk, bound to the hotspot address only, and serves nothing but `/c/<token>`. When the feature is off, no Wi-Fi is broadcast.
+- Unverified: whether the chosen USB adapter supports AP mode; Android "no internet" prompts; iPhone captive window that may not allow saving images (open the link in Safari). No internet upload is built (hosting cost, privacy risk).
+- Maybe later: small buyer logo on the corner of the color copy. A color PRINT would need a different printer type (dye-sub or ZINK); prices not checked.
 
 ### Tests
 
-`python3 -m pytest app -q` (121 tests): parsing and validation, tags and context, no-repeat picker, boost, custom store (tampered or corrupt file, import/export), HTTP API and safety rules, preview, a no-clipping stress test of every humor line at both paper widths, and a Code128 cross-check against reportlab. The admin page was also driven in a real Chrome (add/delete/disable/import controls, XSS attempt, error states) with screenshots checked by eye at 1024x600 and 390 px wide.
+`python3 -m pytest app -q` (274 tests, about 1 minute): humor parsing, tags, no-repeat picker, custom store; receipt rendering with a no-clipping stress test of every humor line at both widths; branding (logo, promo QR decoded back from the rendered receipt); QR encoder (matrix equal to reportlab for all versions 1-10 and decoded by OpenCV); ESC/POS encode/decode round trip, device-file and TCP printers; webcam through OpenCV using a generated video file; coin module through a pseudo-terminal (noise, partial lines, floods); booth session rules (idle wipe, retakes, coin refund, print failure keeps the photo); copy share (expiry, download limit, only `/c/<token>`); the kiosk HTTP server (host and header rules, PIN lockout, hostile settings, logo upload, camera stream); deploy files (`bash -n`, `visudo`, `systemd-analyze verify`, hostile Wi-Fi values rejected by the root helper).
 
-Try it: `python3 app/receipt.py --seed 7 --people 2 --when "2026-12-12 21:10" --text --out /tmp/r.png`
+The customer screen and the admin were also driven in real Chrome (1024x600 landscape and 600x1024 portrait) with screenshots checked by eye. That found and fixed: unreadable idle tag, camera preview cropping, unsaved text lost after a logo upload, and a camera test writing into a stale element.
+
+Try it: `python3 app/kiosk.py --data ./data` then open http://127.0.0.1:8765/ . Receipt only: `python3 app/receipt.py --seed 7 --people 2 --when "2026-12-12 21:10" --text --out /tmp/r.png`
 
 ## Not yet verified
 
-- Parts prices on Shopee, and the Resibo Prints selling price.
-- Xprinter paper width (58 or 80 mm) and the Star model and emulation mode.
-- Printer behavior on Linux with these exact models.
-- Webcam quality needed for events.
+Hardware and field (nothing below has run on the real parts):
+- Printing on the real Xprinter and the Star: dot density, contrast, dithered face quality, QR scan from paper (the promo QR is about 3-4 dots per module), paper width (58 or 80 mm), Star ESC/POS emulation mode. Only simulated and decoded back in tests.
+- Real USB webcam: quality, low light, speed of the live preview, picture size.
+- Touch screen rotation and tap position with cage and Chromium; the `deploy/` installer, systemd units, udev rules and sudo helper were syntax-checked but never run on a mini PC.
+- Wi-Fi hotspot: adapter AP-mode support, dnsmasq/systemd-resolved port conflicts, phone behavior (see Digital copy).
+- Coin module: the ESP32 firmware is not written; the booth only expects `COIN <pesos>` lines.
+- Power-cut recovery; read-only root not set up.
+- The barcode is a valid Code128-B (matches reportlab) but never scanned by a real scanner. It is decorative.
+
+Business and content:
+- Parts prices on Shopee, and the selling price.
 - Whether shops and sari-sari owners will buy (demand in Albay and Bicol).
-- Code review of the upstream base before relying on it.
-- Receipt output on a real thermal printer (only checked as PNG on screen so far; dot density, contrast and the dithered photo need a paper test).
-- The barcode is a valid Code128-B (matches reportlab's encoder) but has not been scanned by a real scanner. It is decorative anyway.
-- Humor pool review: all new lines are drafts written by Claude and need the owner's tone check. `Aling Nena's Photo Corner` reads like a personal name and `TINDAHAN NI AteNG` has odd casing; both can now be switched off in the admin page.
-- Bikol lines: none written. The owner adds them through the admin page or in `content/humor/bikol.txt`-style tagged lines (a loader for that file is not built yet).
-- Whether buyers actually find the hula funny and personal (needs real customers; test at Infinity PC).
-- The `short` receipt grew to about 105-130 mm with the hula. If paper cost matters, reduce items (`n_items`) or photo size.
+- Humor pool: all new lines are drafts written by Claude and need the owner's tone check. `Aling Nena's Photo Corner` reads like a personal name and `TINDAHAN NI AteNG` has odd casing; both can be switched off in the admin.
+- Bikol lines: none written. The owner adds them in Admin > Humor.
+- Whether buyers find the hula funny and personal (test at Infinity PC).
+- The `short` receipt grew to about 105-130 mm with the hula; with logo and promo QR it is longer. Watch paper cost.
+- A rare 404 on one resource was seen once in a portrait Chrome run and not reproduced.
 
 ## Next steps
 
-1. Measure both printers (paper width, model number).
-2. Owner reviews the new humor lines and adds Bikol ones. The receipt generator, hula, admin page and tests are done (see above).
-3. Write the OpenCV webcam `hardware.py`, the ESC/POS print step, and the kiosk UI (Ilan kayo? buttons, hidden admin hotkey with PIN).
-4. Bench test: webcam, printer and receipt output on the mini PC. Then the Linux kiosk. Then a demo unit at Infinity PC.
+1. Measure both printers (paper width, model number). Pick a USB Wi-Fi adapter and check `iw list` for AP mode.
+2. Bench test on the mini PC with `docs/BENCH_TEST.md`; record results in `docs/BENCH_RESULTS.md`; fix what fails.
+3. Owner reviews the humor lines and adds Bikol ones in the admin.
+4. Write the ESP32 coin firmware (only for the coin version).
+5. Demo unit at Infinity PC; collect which lines flop.
+6. Decide the selling price after a real cost per unit.
 
 ## Working rules
 

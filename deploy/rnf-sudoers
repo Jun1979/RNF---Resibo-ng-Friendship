@@ -1,0 +1,2 @@
+# Lets the booth software run ONE fixed helper as root (no arguments accepted).
+rnf ALL=(root) NOPASSWD: /usr/local/sbin/rnf-hotspot-apply ""

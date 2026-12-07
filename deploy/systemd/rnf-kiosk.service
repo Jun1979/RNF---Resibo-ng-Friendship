@@ -1,0 +1,27 @@
+[Unit]
+Description=RNF Resibo ng Friendship booth software
+After=local-fs.target
+Wants=rnf-hotspot.service
+
+[Service]
+Type=simple
+User=rnf
+Group=rnf
+SupplementaryGroups=lp dialout video
+WorkingDirectory=/opt/rnf
+ExecStart=/usr/bin/python3 /opt/rnf/app/kiosk.py --data /var/lib/rnf --port 8765
+Restart=always
+RestartSec=2
+# Customer photos live in RAM only; the data folder holds settings, logo, counters, humor lines.
+StateDirectory=rnf
+ProtectSystem=strict
+ReadWritePaths=/var/lib/rnf
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=false
+# NoNewPrivileges is NOT set: the admin "Apply Wi-Fi settings" button calls one fixed sudo helper.
+
+[Install]
+WantedBy=multi-user.target

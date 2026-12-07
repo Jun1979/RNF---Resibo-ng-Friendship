@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Apply the booth Wi-Fi hotspot settings (runs as root; installed in /usr/local/sbin).
+
+Reads ONLY /var/lib/rnf/settings.json and /etc/rnf/hotspot.env. Takes no command-line
+text, so the kiosk can call it through sudo without passing anything user-typed.
+Values are validated again here, because this file runs as root:
+
+  * SSID is written as hex (ssid2=...), so no character can break the config
+  * passphrase must be 8-63 printable ASCII characters, or empty (open network)
+  * IP must be a plain IPv4 address
+  * if the colour-copy feature is off, the hotspot is switched OFF (no Wi-Fi broadcast)
+
+UNVERIFIED on real hardware: needs a USB Wi-Fi adapter that supports AP mode.
+Test with:  RNF_DRY=1 RNF_OUT=/tmp/x /usr/local/sbin/rnf-hotspot-apply
+"""
+import ipaddress
+import json
+import os
+import re
+import subprocess
+import sys
+
+SETTINGS = os.environ.get("RNF_SETTINGS", "/var/lib/rnf/settings.json")
+ENVFILE = os.environ.get("RNF_ENV", "/etc/rnf/hotspot.env")
+OUT = os.environ.get("RNF_OUT", "")           # tests: write configs here and run nothing
+DRY = bool(OUT)
+HOSTAPD_CONF = os.path.join(OUT or "/etc/hostapd", "rnf-hostapd.conf")
+DNSMASQ_CONF = os.path.join(OUT or "/etc/dnsmasq.d", "rnf-hotspot.conf")
+IFACE_RE = re.compile(r"^[a-z][a-z0-9]{1,14}$")
+
+
+class Bad(Exception):
+    pass
+
+
+def read_iface() -> str:
+    iface = ""
+    try:
+        for line in open(ENVFILE, encoding="utf-8"):
+            line = line.strip()
+            if line.startswith("WIFI_IFACE="):
+                iface = line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    if not IFACE_RE.match(iface):
+        raise Bad("WIFI_IFACE is not set in " + ENVFILE + " (install.sh sets it)")
+    return iface
+
+
+def load_settings() -> dict:
+    try:
+        s = json.load(open(SETTINGS, encoding="utf-8"))
+    except (OSError, ValueError):
+        raise Bad("cannot read settings") from None
+    if not isinstance(s, dict):
+        raise Bad("bad settings file")
+    return s
+
+
+def validate(s: dict) -> dict:
+    ssid = s.get("hotspot_ssid", "RNF-Booth")
+    pw = s.get("hotspot_password", "")
+    ip = s.get("hotspot_ip", "10.42.0.1")
+    if not isinstance(ssid, str) or not 1 <= len(ssid.encode("utf-8")) <= 32 or \
+            any(ord(c) < 32 or ord(c) == 127 for c in ssid):
+        raise Bad("bad Wi-Fi name")
+    if not isinstance(pw, str) or (pw and not (8 <= len(pw) <= 63 and
+                                               all(32 <= ord(c) < 127 for c in pw))):
+        raise Bad("Wi-Fi password must be 8-63 plain characters (no accents/emoji), or empty")
+    if pw != pw.strip():
+        raise Bad("Wi-Fi password cannot start or end with a space")
+    try:
+        addr = ipaddress.IPv4Address(ip)
+    except ValueError:
+        raise Bad("bad booth address") from None
+    if not (addr.is_private and not addr.is_loopback and not addr.is_link_local):
+        raise Bad("booth address must be a private address like 10.42.0.1")
+    return {"ssid": ssid, "pw": pw, "ip": str(addr), "enabled": s.get("copy_enabled") is True}
+
+
+def hostapd_conf(iface: str, v: dict) -> str:
+    lines = [
+        f"interface={iface}", "driver=nl80211", f"ssid2={v['ssid'].encode().hex()}",
+        "hw_mode=g", "channel=6", "ieee80211n=1", "wmm_enabled=1", "country_code=PH",
+        "ieee80211d=1", "max_num_sta=8", "macaddr_acl=0", "ignore_broadcast_ssid=0",
+        "ap_isolate=1",                              # phones cannot see each other
+    ]
+    if v["pw"]:
+        lines += ["auth_algs=1", "wpa=2", "wpa_key_mgmt=WPA-PSK", "rsn_pairwise=CCMP",
+                  f"wpa_passphrase={v['pw']}"]
+    return "\n".join(lines) + "\n"
+
+
+def dnsmasq_conf(iface: str, v: dict) -> str:
+    a = ipaddress.IPv4Address(v["ip"])
+    net = ipaddress.IPv4Network(f"{a}/24", strict=False)
+    first, last = net.network_address + 20, net.network_address + 60
+    return "\n".join([
+        f"interface={iface}", "bind-interfaces", "no-resolv", "no-hosts",
+        f"dhcp-range={first},{last},255.255.255.0,15m",
+        f"dhcp-option=3,{a}", "dhcp-option=6," + str(a), "",
+    ])
+
+
+def write_private(path: str, text: str) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def sh(*cmd) -> None:
+    subprocess.run(cmd, check=True, timeout=30, capture_output=True)
+
+
+def main() -> int:
+    try:
+        v = validate(load_settings())
+        iface = read_iface()
+    except Bad as e:
+        print(f"rnf-hotspot-apply: {e}", file=sys.stderr)
+        return 2
+    if not v["enabled"]:
+        if not DRY:
+            for unit in ("hostapd", "dnsmasq"):
+                subprocess.run(["systemctl", "stop", unit], timeout=30, capture_output=True)
+            subprocess.run(["ip", "addr", "flush", "dev", iface], timeout=10, capture_output=True)
+        print("hotspot off (colour copy is disabled)")
+        return 0
+    write_private(HOSTAPD_CONF, hostapd_conf(iface, v))
+    write_private(DNSMASQ_CONF, dnsmasq_conf(iface, v))
+    if DRY:
+        print("dry run: configs written")
+        return 0
+    try:
+        sh("rfkill", "unblock", "wlan")
+        sh("ip", "link", "set", iface, "up")
+        sh("ip", "addr", "flush", "dev", iface)
+        sh("ip", "addr", "add", f"{v['ip']}/24", "dev", iface)
+        sh("systemctl", "restart", "dnsmasq")
+        sh("systemctl", "restart", "rnf-hostapd.service")
+    except (subprocess.SubprocessError, OSError) as e:
+        print(f"rnf-hotspot-apply: could not start the hotspot ({e.__class__.__name__}); "
+              "check the Wi-Fi adapter supports AP mode (iw list)", file=sys.stderr)
+        return 3
+    print("hotspot updated")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

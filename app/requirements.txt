@@ -1,1 +1,4 @@
 Pillow>=10.0
+numpy>=1.24
+# only needed for a real USB webcam (the booth runs with a test pattern without it):
+opencv-python-headless>=4.8

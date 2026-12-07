@@ -1,0 +1,12 @@
+[Unit]
+Description=RNF booth Wi-Fi hotspot (only runs when the colour copy is enabled)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/hostapd /etc/hostapd/rnf-hostapd.conf
+Restart=on-failure
+RestartSec=5
+
+[Install]
+# not enabled at boot by itself: rnf-hotspot.service starts it when settings say so

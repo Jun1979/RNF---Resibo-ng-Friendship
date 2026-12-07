@@ -147,8 +147,9 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             out[key] = _text(v, key, 32, allow_empty=False)
         elif key == "hotspot_password":
             v = _text(v, key, 63)
-            if v and len(v) < 8:
-                raise ValueError("hotspot_password: at least 8 characters (or empty)")
+            if v and (len(v) < 8 or not all(32 <= ord(c) < 127 for c in v) or v != v.strip()):
+                raise ValueError("hotspot_password: 8-63 plain characters (no accents/emoji, "
+                                 "no space at the ends), or empty")
             out[key] = v
         elif key == "hotspot_ip":
             out[key] = _ipv4(v, key)

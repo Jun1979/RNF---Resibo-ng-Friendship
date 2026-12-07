@@ -1,0 +1,11 @@
+[Unit]
+Description=Apply RNF hotspot settings at boot
+After=network.target rnf-kiosk.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/rnf-hotspot-apply
+
+[Install]
+WantedBy=multi-user.target
