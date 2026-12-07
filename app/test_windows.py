@@ -304,3 +304,38 @@ def test_first_own_companion_turns_builtin_off(tmp_path):
         assert app.settings.get()["companion_builtin"] is True      # second one does not override the owner
     finally:
         app.close()
+
+
+def _fake_sticker(bg_a, bg_b, size=(200, 300)):
+    """A coloured figure with a white outline on a baked-in checkerboard (what AI tools export)."""
+    import numpy as np
+    w, h = size
+    a = np.zeros((h, w, 3), np.uint8)
+    yy, xx = np.mgrid[0:h, 0:w]
+    chk = ((yy // 12 + xx // 12) % 2 == 0)
+    a[chk] = bg_a; a[~chk] = bg_b
+    img = Image.fromarray(a)
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(img)
+    d.ellipse([40, 40, w - 40, h - 40], fill=(255, 255, 255))             # white sticker outline
+    d.ellipse([52, 52, w - 52, h - 52], fill=(220, 60, 90))               # figure
+    return img
+
+
+def test_baked_in_checkerboard_is_removed():
+    import companions as C
+    for pair in (((60, 60, 60), (110, 110, 110)), ((255, 255, 255), (204, 204, 204)), ((20, 20, 20), (90, 90, 90))):
+        out = C.strip_background(_fake_sticker(*pair))
+        assert C.has_real_alpha(out)
+        assert out.getpixel((2, 2))[3] == 0 and out.getpixel((197, 297))[3] == 0     # corners cleared
+        assert out.getpixel((100, 150))[3] == 255                                    # figure kept
+        assert out.getpixel((100, 150))[:3] == (220, 60, 90)
+
+
+def test_real_transparency_and_plain_pictures_untouched():
+    import companions as C
+    rgba = Image.new("RGBA", (100, 100), (0, 0, 0, 0))
+    rgba.paste((200, 0, 0, 255), (30, 30, 70, 70))
+    assert C.strip_background(rgba).tobytes() == rgba.tobytes()
+    plain = Image.new("RGBA", (100, 100), (200, 30, 30, 255))
+    assert C.strip_background(plain).tobytes() == plain.tobytes()                   # whole picture is "background": leave it

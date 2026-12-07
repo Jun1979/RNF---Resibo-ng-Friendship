@@ -10,8 +10,10 @@ from __future__ import annotations
 import io
 import random
 import re
+from collections import Counter, deque
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 S = 2                      # drawing scale (drawn big, shrunk for smooth edges)
@@ -155,6 +157,65 @@ def draw_builtin(name: str) -> Image.Image:
     return BUILTIN[name]().resize((W, H), Image.LANCZOS)
 
 
+def has_real_alpha(img: Image.Image) -> bool:
+    a = np.asarray(img.convert("RGBA").getchannel("A"))
+    return float((a < 250).mean()) > 0.02
+
+
+def ring_mask(h: int, w: int, t: int = 3) -> np.ndarray:
+    m = np.zeros((h, w), bool)
+    m[:t] = m[-t:] = True
+    m[:, :t] = m[:, -t:] = True
+    return m
+
+
+def strip_background(img: Image.Image, tol: int = 60) -> Image.Image:
+    """Many AI tools "export transparent" pictures with a checkerboard (or a flat colour) baked in as
+    real pixels. Find the background colours along the picture's edge and clear everything of those
+    colours that is connected to the edge. A picture that already has real transparency is untouched."""
+    img = img.convert("RGBA")
+    if has_real_alpha(img):
+        return img
+    a = np.asarray(img.convert("RGB"), dtype=np.int16)
+    h, w, _ = a.shape
+    ring = np.concatenate([a[:3].reshape(-1, 3), a[-3:].reshape(-1, 3), a[:, :3].reshape(-1, 3), a[:, -3:].reshape(-1, 3)])
+    cnt = Counter(map(tuple, (ring // 24 * 24 + 12).tolist()))
+    total = sum(cnt.values())
+    keys = [np.array(k) for k, n in cnt.most_common(4) if n / total >= 0.06]
+    if not keys:
+        return img
+    match = np.zeros((h, w), bool)
+    for k in keys:
+        match |= np.abs(a - k).sum(axis=2) <= tol
+    # grey, not-white pixels too: dark checker squares come in many shades after compression.
+    # The sticker's white outline is not grey-dark, so the flood stops there.
+    grey = (a.max(axis=2) - a.min(axis=2) <= 28) & (a.max(axis=2) < 205)
+    edge_grey = float(grey[ring_mask(h, w)].mean())
+    if edge_grey > 0.5:
+        match |= grey
+    seen = np.zeros((h, w), bool)
+    q = deque()
+    for x in range(w):
+        for y in (0, h - 1):
+            if match[y, x] and not seen[y, x]:
+                seen[y, x] = True; q.append((y, x))
+    for y in range(h):
+        for x in (0, w - 1):
+            if match[y, x] and not seen[y, x]:
+                seen[y, x] = True; q.append((y, x))
+    while q:
+        y, x = q.popleft()
+        for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+            if 0 <= ny < h and 0 <= nx < w and match[ny, nx] and not seen[ny, nx]:
+                seen[ny, nx] = True; q.append((ny, nx))
+    if seen.mean() > 0.92 or seen.mean() < 0.02:        # not a real background: leave the picture alone
+        return img
+    alpha = np.where(seen, 0, 255).astype(np.uint8)
+    out = img.copy()
+    out.putalpha(Image.fromarray(alpha).filter(ImageFilter.MinFilter(3)))    # shave the fringe
+    return out
+
+
 class Store:
     """The owner's own companion pictures (data/companions/<name>.png)."""
 
@@ -200,10 +261,18 @@ class Store:
         except FileNotFoundError:
             pass
 
+    _cache: dict = {}
+
     def load(self, name: str) -> Image.Image:
-        img = Image.open(self.dir / (name + ".png"))
-        img.load()
-        return img.convert("RGBA")
+        path = self.dir / (name + ".png")
+        key = (str(path), path.stat().st_mtime_ns)
+        hit = Store._cache.get(key)
+        if hit is None:
+            img = Image.open(path)
+            img.load()
+            hit = strip_background(img.convert("RGBA"))
+            Store._cache = {key: hit}                   # keep only the latest few
+        return hit.copy()
 
 
 def pick(rng: random.Random, store: Store | None = None, include_builtin: bool = True):
