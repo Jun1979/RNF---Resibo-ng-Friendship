@@ -68,7 +68,7 @@ def test_total_with_real_prices():
     r = R.make_receipt(pool, random.Random(1), n_items=5)
     assert r.total_cents == sum(i.qty * i.cents for i in r.items) > 0
     assert r.hula is None                       # no hula lines: still works
-    assert R.money(123456) == "P1,234.56" and R.money(0) == "P0.00"
+    assert R.money(123456) == "\u20b11,234.56" and R.money(0) == "\u20b10.00"
 
 
 def test_small_custom_pool_never_crashes():

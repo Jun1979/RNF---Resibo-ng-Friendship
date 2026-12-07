@@ -65,7 +65,7 @@ _QTY_PREFIX = re.compile(r"^\d+\s*x\s+", re.IGNORECASE)
 @dataclass(frozen=True)
 class Line:
     text: str
-    cents: int = 0                      # items only; 0 = LIBRE
+    cents: int = 0                      # items only; 0 prints the peso sign and 0.00
     tags: frozenset = frozenset()
     needs: frozenset = frozenset()      # {placeholders} used in text
     custom: bool = False                # written by the buyer, not built in
@@ -124,7 +124,7 @@ def parse_line(kind: str, raw: str, where: str = "line",
     if kind == "items":
         name, sep, price = s.rpartition("|")
         if not sep:
-            raise ValueError(f"{where}: item needs 'name|price' (0 = LIBRE)")
+            raise ValueError(f"{where}: item needs 'name|price' (0 = free, prints the peso sign and 0.00)")
         if "|" in name:
             raise ValueError(f"{where}: '|' is not allowed in an item name")
         s = _QTY_PREFIX.sub("", name.strip())

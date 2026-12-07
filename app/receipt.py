@@ -46,7 +46,7 @@ LABEL_DATE = "PETSA"
 LABEL_CUSTOMER = "CUSTOMER"
 LABEL_SUKI = "SUKI SINCE"
 VALUE_SUKI = "NGAYON LANG"
-LABEL_FREE = "LIBRE"
+PESO = "\u20b1"      # peso sign; DejaVu Sans Mono has it (the receipt is drawn as a picture, so any font glyph prints)
 LABEL_HULA = "REMINDER:"
 NOTE_PAYMENT = "(Bayad: pagkakaibigan)"
 
@@ -64,7 +64,7 @@ FONT_DIRS = [
 class Item:
     qty: int
     name: str
-    cents: int  # unit price in centavos; 0 = LIBRE
+    cents: int  # unit price in centavos; 0 prints the peso sign and 0.00
 
     @property
     def line_cents(self) -> int:
@@ -132,11 +132,11 @@ def make_receipt(pool: Pool, rng: random.Random | None = None, number: int = 1,
 
 
 def money(cents: int) -> str:
-    return f"P{cents / 100:,.2f}"
+    return f"{PESO}{cents / 100:,.2f}"
 
 
 def _price_text(cents: int) -> str:
-    return LABEL_FREE if cents == 0 else money(cents)
+    return money(cents)
 
 
 def _date_text(when: dt.datetime) -> str:
@@ -452,6 +452,8 @@ def demo_photo(w: int = 640, h: int = 480) -> Image.Image:
 # CLI
 # --------------------------------------------------------------------------
 def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):      # the peso sign must not crash a non-UTF-8 console
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description="RNF receipt generator")
     ap.add_argument("--layout", choices=("short", "full"), default="short")
     ap.add_argument("--width", type=int, default=576,

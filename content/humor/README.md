@@ -26,7 +26,7 @@ Lines the receipt generator picks from at random. The humor is the main selling 
 
 | File | Use |
 |---|---|
-| `items.txt` | Fake receipt items, format `name\|price` (price `0` = LIBRE) |
+| `items.txt` | Fake receipt items, format `name\|price` (price `0` = free, prints ₱0.00) |
 | `closing.txt` | Last line under the total |
 | `hula.txt` | Reminder (paalala) printed above the closing line |
 | `store_names.txt` | Random store names for the header |

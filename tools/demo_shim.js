@@ -62,8 +62,8 @@ const DEMO = (() => {
 
   /* ---------------- receipt drawing (port of receipt.py short layout) ---------------- */
   const FONT = '"DejaVu Sans Mono","Liberation Mono",ui-monospace,Menlo,Consolas,monospace';
-  const money = c => "P" + (c / 100).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
-  const priceText = c => c === 0 ? "LIBRE" : money(c);
+  const money = c => "\u20b1" + (c / 100).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const priceText = c => money(c);
   function wrap(text, w) {
     const out = []; let cur = "";
     for (let word of text.split(/\s+/).filter(Boolean)) {

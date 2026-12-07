@@ -470,7 +470,7 @@ function humorKind(kind) {
         t.value = t.value.slice(0, s) + "{" + f + "}" + t.value.slice(t.selectionEnd ?? s); t.focus(); }}, "{" + f + "}")))) : "";
   const add = h("div", {class: "card"}, h("h2", {}, "Add your own"),
     h("p", {class: "hint"}, kind === "hulas" ? "A short friendly reminder. “REMINDER:” is added when printing. Tag it 1 tao or 2 o higit pa so the wording fits (no tag = any group size)."
-      : kind === "items" ? "Price 0 prints LIBRE." : kind === "closings" ? "Short lines look best. Tag it 1 tao for one person (ka/mo) or 2 o higit pa for groups (kayo/ninyo); no tag = any group size." : "Short lines look best on the receipt."),
+      : kind === "items" ? "Price 0 prints ₱0.00." : kind === "closings" ? "Short lines look best. Tag it 1 tao for one person (ka/mo) or 2 o higit pa for groups (kayo/ninyo); no tag = any group size." : "Short lines look best on the receipt."),
     h("div", {class: "row"}, h("div", {}, h("label", {class: "f", for: "newText"}, "Text"), text),
       price ? h("div", {class: "shrink"}, h("label", {class: "f", for: "newPrice"}, "Price (₱)"), price) : ""),
     h("div", {class: "hint"}, "Optional: choose tags so the line only shows in that situation."),

@@ -45,7 +45,7 @@ Status: BUILT and tested in simulation (see Tests). Not run on real hardware yet
 
 ## Receipt design (approved sample)
 
-576 px wide (80 mm), dithered photo. Header `* TINDAHAN *`, `SARI-SARI PHOTO STORE`, RESIBO NO., PETSA, CUSTOMER, items such as `1x Ganda`, `2x Ngiti`, `1x Kilig LIBRE`, `UTANG P0.00`, `TOTAL: P0.00 (Bayad: pagkakaibigan)`, `Walang palitan ng mukha.`, barcode.
+576 px wide (80 mm), dithered photo. Header `* TINDAHAN *`, `SARI-SARI PHOTO STORE`, RESIBO NO., PETSA, CUSTOMER, items such as `1x Ganda`, `2x Ngiti`, `1x Kilig ₱0.00`, `UTANG ₱0.00`, `TOTAL: ₱0.00 (Bayad: pagkakaibigan)`, `Walang palitan ng mukha.`, barcode.
 
 The first sample was about 1,470 px tall, which is too long.
 
@@ -53,7 +53,7 @@ The first sample was about 1,470 px tall, which is too long.
 
 - Picks a store name, 4-6 distinct items (qty 1-3), a total, a **reminder** (friendly paalala, printed as `REMINDER:`) and a closing line. Optional `--theme` (birthday, kasal, debut, barkada, graduation) guarantees 2 themed items and a themed closing line.
 - Layouts: `short` (default: store, number and date, small photo, items, total, reminder, closing; about 105-130 mm of paper at 203 dpi) and `full` (the approved sample plus reminder, Code128 barcode, about 190 mm). Width in dots: 576 = 80 mm paper, 384 = 58 mm paper (printer width still unmeasured, so both are tested).
-- Item price `0` prints `LIBRE`, so every total is `P0.00` until priced items exist. Non-zero prices work and are tested.
+- Item price `0` prints `₱0.00` (peso sign, not the word LIBRE), so every total is `₱0.00` until priced items exist. Non-zero prices work and are tested.
 - Output is a 1-bit PIL image with a dithered photo. `app/printer.py` sends it to the printer as ESC/POS raster (simulated only so far).
 - Customer row defaults to `SUKI` (no personal names). The approved sample image has dummy names; do not copy them.
 - Needs Pillow (`app/requirements.txt`) and DejaVu Sans Mono on the kiosk (`fonts-dejavu-core`).
