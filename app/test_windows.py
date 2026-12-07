@@ -286,3 +286,21 @@ def test_receipt_has_companion_caption():
     a = R.render(r, R.demo_photo(), "short", 576, None)
     b = R.render(r, R.demo_photo(), "short", 576, None, companion="Multo ng Barkada")
     assert b.size[1] > a.size[1]
+
+
+def test_first_own_companion_turns_builtin_off(tmp_path):
+    import base64
+    import io
+    import kiosk
+    app = kiosk.App(tmp_path)
+    try:
+        buf = io.BytesIO(); Image.new("RGBA", (40, 60), (0, 200, 0, 255)).save(buf, "PNG")
+        b64 = base64.b64encode(buf.getvalue()).decode()
+        assert app.settings.get()["companion_builtin"] is True
+        app.admin_companion_add({"name": "Manok", "data_b64": b64})
+        assert app.settings.get()["companion_builtin"] is False
+        app.settings.update({"companion_builtin": True})
+        app.admin_companion_add({"name": "Nena", "data_b64": b64})
+        assert app.settings.get()["companion_builtin"] is True      # second one does not override the owner
+    finally:
+        app.close()

@@ -298,7 +298,7 @@ function bizView() {
     idle_seconds: idle.get(), rotate: Number(rot.get()),
     ...(A.platform === "win32" ? {win_fullscreen: winFs.get(), win_autostart: winAuto.get()} : {})});
   const soloComp = fChk("When only 1 person is in the photo, stick a made-up companion next to them", A.settings.solo_companion);
-  const compBuiltin = fChk("Use the built-in companions (multo, tuta, pusa, robot...)", A.settings.companion_builtin);
+  const compBuiltin = fChk("Also use my built-in drawings (turn OFF to use only your own pictures)", A.settings.companion_builtin);
   const compName = fText("Name of your own companion (shown on the receipt)", "", {max: 24, ph: "e.g. Mascot ng Tindahan"});
   const compFile = h("input", {type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true});
   compFile.addEventListener("change", async () => {

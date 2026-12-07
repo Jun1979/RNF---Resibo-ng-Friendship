@@ -261,7 +261,11 @@ class App:
             raw = base64.b64decode(str(body.get("data_b64", "")), validate=True)
         except Exception:      # noqa: BLE001
             raise ValueError("could not read the file") from None
+        first = not self.booth.companions.names()
         self.booth.companions.add(str(body.get("name", "")), raw)
+        if first:                     # the owner brought their own art: use only that (can be switched back on)
+            self.settings.update({"companion_builtin": False})
+            self.booth.apply_settings()
         return self.admin_state()
 
     def admin_companion_remove(self, body: dict) -> dict:
