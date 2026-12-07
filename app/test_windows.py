@@ -127,3 +127,21 @@ def test_lan_ips_are_ipv4_not_loopback():
     import kiosk
     for ip in kiosk.lan_ips():
         assert ip.count(".") == 3 and not ip.startswith("127.")
+
+
+def test_photo_size_setting_and_width():
+    import receipt as R
+    assert S.validate_patch({"photo_size": "medium"})["photo_size"] == "medium"
+    try:
+        S.validate_patch({"photo_size": "huge"})
+        assert False
+    except ValueError:
+        pass
+    pool = __import__("humor").load_pool()
+    import random
+    r = R.make_receipt(pool, random.Random(1), number=1)
+    ph = R.demo_photo()
+
+    def height(scale):
+        return R.render(r, ph, "short", 576, None, photo_scale=scale).size[1]
+    assert height(1.0) > height(0.8) > height(0.62)      # bigger photo = taller receipt

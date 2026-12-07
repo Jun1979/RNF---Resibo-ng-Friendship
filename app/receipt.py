@@ -357,7 +357,8 @@ class _Page:
 
 
 def render(r: Receipt, photo: Image.Image, layout: str = "short",
-           width: int = 576, brand: Brand | None = None) -> Image.Image:
+           width: int = 576, brand: Brand | None = None,
+           photo_scale: float = 0.62) -> Image.Image:
     """Render a receipt to a 1-bit PIL image `width` dots wide."""
     if layout not in ("short", "full"):
         raise ValueError("layout must be 'short' or 'full'")
@@ -386,7 +387,7 @@ def render(r: Receipt, photo: Image.Image, layout: str = "short",
             p.center(when, p.f)
     p.rule()
 
-    photo_w = p.avail if full else (int(p.avail * 0.62) // 8) * 8
+    photo_w = p.avail if full else (int(p.avail * min(1.0, max(0.3, photo_scale))) // 8) * 8
     p.gap(6)
     p.photo(photo, photo_w)
     p.rule()

@@ -20,6 +20,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
+PHOTO_SIZES = {"small": 0.62, "medium": 0.8, "large": 1.0}
 PRINTER_KINDS = ("sim", "device", "tcp", "winspool", "winpage")
 HEADER_MODES = ("auto", "business", "random")
 BAUDS = (9600, 19200, 38400, 57600, 115200)
@@ -36,6 +37,7 @@ DEFAULTS: dict = {
     "promo_text": "",
     "promo_url": "",
     "layout": "short",
+    "photo_size": "large",        # photo width on the short layout: small / medium / large
     "paper_width": 576,           # 576 = 80 mm paper, 384 = 58 mm paper
     "theme": "",
     "mirror": True,
@@ -121,6 +123,10 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
         elif key == "layout":
             if v not in ("short", "full"):
                 raise ValueError("layout: short or full")
+            out[key] = v
+        elif key == "photo_size":
+            if v not in PHOTO_SIZES:
+                raise ValueError("photo_size: small, medium or large")
             out[key] = v
         elif key == "paper_width":
             if v not in (384, 576):

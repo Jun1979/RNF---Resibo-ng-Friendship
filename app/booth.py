@@ -33,6 +33,7 @@ import humor as H  # noqa: E402
 import printer as printer_mod  # noqa: E402
 import qr as qr_mod  # noqa: E402
 import receipt as R  # noqa: E402
+from settings import PHOTO_SIZES  # noqa: E402
 
 DONE_WIPE = 120
 
@@ -267,7 +268,8 @@ class Booth:
                                when=now, people=people, picker=self.picker)
             if s["business_name"] and s["header_mode"] in ("auto", "business"):
                 r = dataclasses.replace(r, store=s["business_name"])
-            img = R.render(r, photo, s["layout"], s["paper_width"], self.brand())
+            img = R.render(r, photo, s["layout"], s["paper_width"], self.brand(),
+                         photo_scale=PHOTO_SIZES[s["photo_size"]])
             printer_mod.print_image(self.printer, img, s["paper_width"], s["printer"]["cut"])
             if s["printer"]["kind"] == "sim":       # no paper: show the receipt on screen instead
                 buf = io.BytesIO()
