@@ -42,3 +42,15 @@ See `deploy/install.sh` and [docs/BENCH_TEST.md](docs/BENCH_TEST.md). Run the be
 
 - Customer photos or any test photo of another person.
 - Secrets: admin PIN, keys, tokens. (`data/` is git-ignored.)
+
+## Browser demo (try it on a phone or tablet)
+
+`demo/index.html` is the whole booth flow in one file, with no server and no printer: pick how many, countdown,
+review/retake, then the receipt appears on screen (and can be saved as an image), then the colored-copy screen.
+It is built from the real `ui/kiosk.html` and the real `content/humor` lines, so what you see is what the booth shows.
+Rebuild it after changing the UI or the humor lines: `python3 tools/build_demo.py`.
+
+- Host `demo/index.html` on any static host (it needs no backend), or just open the file.
+- The phone or tablet camera works only when the page is opened over HTTPS (or localhost). Over plain http it falls back to a test pattern.
+- Everything stays in the browser. The photo is not uploaded anywhere. The QR codes on the copy screen are samples only.
+- The layout follows the screen shape by itself (portrait or landscape).

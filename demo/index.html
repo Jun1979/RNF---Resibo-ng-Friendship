@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Resibo ng Pagkakaibigan - demo</title>
+<link rel="icon" href="data:,">
+<style>
+:root{
+  --bg:#fff3d1; --ink:#1d1a16; --red:#d62839; --yellow:#ffc93c; --blue:#1d4e89; --paper:#fffdf7;
+  --mono:ui-monospace,"DejaVu Sans Mono","Liberation Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);
+  font-family:var(--mono);touch-action:manipulation}
+body{background-image:radial-gradient(circle at 20% 15%,#ffe39a 0,transparent 45%),
+  radial-gradient(circle at 85% 90%,#ffd0cf 0,transparent 40%)}
+#stage{overflow:hidden;background:var(--bg)}
+#app{height:100%;display:flex;flex-direction:column}
+.screen{display:none;flex:1;min-height:0;padding:3vmin 4vmin;gap:3vmin;
+  align-items:center;justify-content:center;text-align:center}
+.screen.on{display:flex}
+.col{flex-direction:column}
+h1{margin:0;font-size:clamp(28px,7vmin,64px);line-height:1.05;letter-spacing:-.02em}
+h2{margin:0;font-size:clamp(24px,6vmin,52px);line-height:1.1}
+p{margin:0;font-size:clamp(16px,3.2vmin,28px);line-height:1.3}
+.small{font-size:clamp(13px,2.4vmin,20px);opacity:.75}
+.tag{display:inline-block;background:var(--ink);color:var(--yellow);padding:.4vmin 2vmin;
+  border-radius:99px;font-weight:700;font-size:clamp(13px,2.4vmin,20px);letter-spacing:.12em}
+.btn{appearance:none;border:0;cursor:pointer;font:inherit;font-weight:800;color:#fff;background:var(--red);
+  min-height:14vmin;min-width:22vmin;padding:2vmin 5vmin;border-radius:3vmin;
+  font-size:clamp(22px,5.4vmin,46px);box-shadow:0 1.2vmin 0 #8f1523;transition:transform .08s,box-shadow .08s}
+.btn:active{transform:translateY(1vmin);box-shadow:0 .2vmin 0 #8f1523}
+.btn.alt{background:var(--blue);box-shadow:0 1.2vmin 0 #0f2d52}
+.btn.alt:active{box-shadow:0 .2vmin 0 #0f2d52}
+.btn.ghost{background:transparent;color:var(--ink);box-shadow:none;border:.5vmin dashed var(--ink)}
+.btn[disabled]{opacity:.4;pointer-events:none}
+.row{display:flex;gap:3vmin;align-items:center;justify-content:center;flex-wrap:wrap}
+.receipt{background:var(--paper);border:.5vmin dashed var(--ink);border-radius:1vmin;padding:3vmin 4vmin;
+  box-shadow:1vmin 1vmin 0 rgba(0,0,0,.12)}
+.big{font-size:clamp(60px,22vmin,220px);font-weight:900;line-height:1;color:var(--red)}
+#banner{position:absolute;left:50%;top:2vmin;transform:translateX(-50%);max-width:calc(var(--sw,100vw)*.9);z-index:9;
+  background:var(--ink);color:#fff;padding:1.6vmin 3vmin;border-radius:2vmin;font-size:clamp(14px,2.8vmin,24px);
+  display:none}
+#banner.on{display:block}
+
+#idle{position:relative}
+#adminBtn{position:absolute;right:2vmin;bottom:2vmin;appearance:none;border:.3vmin solid rgba(0,0,0,.25);
+  background:transparent;color:rgba(0,0,0,.45);font:inherit;font-size:clamp(12px,2.2vmin,18px);
+  padding:1.2vmin 2.4vmin;border-radius:99px;cursor:pointer}
+
+/* people */
+.people{display:grid;grid-template-columns:repeat(4,1fr);gap:3vmin;width:100%;max-width:140vmin}
+.people .btn{min-height:24vmin;font-size:clamp(34px,10vmin,90px);background:var(--paper);color:var(--ink);
+  border:.6vmin solid var(--ink);box-shadow:0 1.2vmin 0 var(--ink)}
+.people .btn:active{box-shadow:0 .2vmin 0 var(--ink)}
+body.portrait .people{grid-template-columns:repeat(2,1fr)}
+
+/* camera */
+#shoot{padding:0;gap:0;position:relative;background:#000}
+#cam{width:100%;height:100%;object-fit:contain;background:#000}  /* contain: preview shows exactly what gets printed */
+#cam.mirror{transform:scaleX(-1)}
+#count{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  font-size:clamp(100px,48vmin,480px);font-weight:900;color:#fff;text-shadow:0 0 4vmin rgba(0,0,0,.6);pointer-events:none}
+#shootTip{position:absolute;left:0;right:0;bottom:3vmin;color:#fff;text-shadow:0 0 2vmin #000;
+  font-size:clamp(18px,4vmin,34px);font-weight:700}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:8;transition:opacity .35s}
+#flash.on{opacity:1;transition:none}
+
+/* review */
+#photo{max-width:100%;max-height:58vmin;border:.8vmin solid var(--paper);box-shadow:1vmin 1vmin 0 rgba(0,0,0,.25);
+  border-radius:1vmin;background:#222}
+#review{flex-direction:column}
+body:not(.portrait) #review{flex-direction:row}
+body:not(.portrait) #photo{max-height:80vmin;max-width:calc(var(--sw,100vw)*.6)}
+#review .side{display:flex;flex-direction:column;gap:3vmin;align-items:center}
+
+/* printing */
+.printer{width:30vmin;height:30vmin;position:relative}
+.printer .slot{position:absolute;left:0;right:0;top:35%;height:6vmin;background:var(--ink);border-radius:3vmin}
+.printer .paper{position:absolute;left:12%;right:12%;top:0;height:60%;background:var(--paper);border:.4vmin dashed var(--ink);
+  animation:out 1.6s ease-in-out infinite alternate}
+@keyframes out{from{transform:translateY(0)}to{transform:translateY(14vmin)}}
+
+/* qr */
+.qrs{display:flex;gap:4vmin;align-items:flex-start;justify-content:center}
+.qrs figure{margin:0;display:flex;flex-direction:column;gap:1.4vmin;align-items:center}
+.qrs img{width:34vmin;height:34vmin;image-rendering:pixelated;background:#fff;padding:1.2vmin;border-radius:1.4vmin}
+.qrs figcaption{font-size:clamp(14px,2.8vmin,24px);font-weight:700}
+body.portrait .qrs{flex-direction:column;align-items:center}
+body.portrait .qrs img{width:30vmin;height:30vmin}
+.step{display:inline-block;width:1.7em;height:1.7em;line-height:1.7em;border-radius:50%;background:var(--red);color:#fff;margin-right:.4em}
+#wait{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(255,243,209,.85);z-index:7}
+#wait.on{display:flex}
+
+#rcptView{position:absolute;inset:0;z-index:10;background:rgba(20,16,10,.82);display:none;flex-direction:column;align-items:center;padding:2vmin;gap:2vmin}
+#rcptView.on{display:flex}
+#rcptView .hd{color:#fff;font-weight:700;font-size:clamp(14px,2.8vmin,22px);text-align:center}
+#rcptScroll{flex:1;min-height:0;width:100%;overflow-y:auto;text-align:center;-webkit-overflow-scrolling:touch}
+#rcptCanvas{width:min(92%,440px);height:auto;background:#fff;box-shadow:0 1vmin 3vmin rgba(0,0,0,.5);image-rendering:auto}
+#rcptView .bar{display:flex;gap:2vmin;flex-wrap:wrap;justify-content:center}
+#rcptView .btn{min-height:9vmin;font-size:clamp(16px,3.6vmin,28px);padding:1.2vmin 3vmin}
+#demoNote{max-width:90%}
+#adminBtn{cursor:default}
+#demoPhoto{margin-top:1vmin}
+</style>
+</head>
+<body>
+<div id="stage"><div id="app">
+  <section class="screen col on" id="idle">
+    <span class="tag">OFFICIAL TROPA RECEIPT</span>
+    <h1 id="title">RESIBO NG PAGKAKAIBIGAN</h1>
+    <p>May picture ka na, may resibo ka pa. Walang bayad ang saya!</p>
+    <p class="small" id="bizLine"></p>
+    <p class="small" id="coinInfo"></p>
+    <p class="small" id="demoNote">DEMO: gumagana sa browser lang. Walang printer at walang upload ng photo.</p>
+    <button class="btn" id="startBtn">Tap to start!</button>
+    <button id="adminBtn" aria-label="Demo">DEMO</button>
+  </section>
+
+  <section class="screen col" id="people">
+    <h2>Ilan kayo?</h2>
+    <p class="small">Para swak ang hula sa resibo ninyo</p>
+    <div class="people">
+      <button class="btn" data-n="1">1</button>
+      <button class="btn" data-n="2">2</button>
+      <button class="btn" data-n="3">3</button>
+      <button class="btn" data-n="4">4+</button>
+    </div>
+  </section>
+
+  <section class="screen col" id="solo">
+    <h2>Solo ka lang?</h2>
+    <p>Mas masaya ang may kabonding. Pwede mong tawagin ang kaibigan mo, o ituloy na natin.</p>
+    <div class="row">
+      <button class="btn" id="soloYes">Ok lang, tuloy!</button>
+      <button class="btn alt" id="soloNo">Hihintayin ko ang kasama</button>
+    </div>
+  </section>
+
+  <section class="screen" id="shoot">
+    <canvas id="cam" width="640" height="480"></canvas>
+    <div id="count"></div>
+    <div id="shootTip">Smile! Tingin sa camera</div>
+  </section>
+
+  <section class="screen" id="review">
+    <img id="photo" alt="Your photo">
+    <div class="side">
+      <h2>Ayos ba?</h2>
+      <button class="btn" id="printBtn">PRINT!</button>
+      <button class="btn ghost" id="retakeBtn">RETAKE <span id="retakeLeft"></span></button>
+    </div>
+  </section>
+
+  <section class="screen col" id="printing">
+    <div class="printer"><div class="paper"></div><div class="slot"></div></div>
+    <h2>Nagpi-print ng resibo...</h2>
+    <p class="small">Sandali lang po</p>
+  </section>
+
+  <section class="screen col" id="done">
+    <h2>Kunin na ang resibo mo!</h2>
+    <p>Salamat, suki!</p>
+    <button class="btn alt" id="copyBtn">WANT A SOFT COLORED COPY? SCAN THIS</button>
+    <button class="btn ghost" id="doneBtn">DONE</button>
+  </section>
+
+  <section class="screen col" id="copy">
+    <h2>Colored copy, sa phone mo</h2>
+    <div class="qrs">
+      <figure><img id="qrWifi" alt="Wi-Fi QR"><figcaption><span class="step">1</span>Scan to join <b id="ssid"></b></figcaption></figure>
+      <figure><img id="qrUrl" alt="Photo QR"><figcaption><span class="step">2</span>Then scan to open your photo</figcaption></figure>
+    </div>
+    <p class="small" id="copyNote"></p>
+    <button class="btn alt" id="demoPhoto">Download colored photo (demo)</button>
+    <button class="btn" id="copyDone">DONE</button>
+  </section>
+</div>
+<div id="banner" role="alert"></div>
+<div id="flash"></div>
+<div id="wait"><h2>Sandali lang...</h2></div>
+<div id="rcptView"><div class="hd">Ganito ang lalabas sa printer (demo)</div>
+  <div id="rcptScroll"><canvas id="rcptCanvas" width="576" height="10"></canvas></div>
+  <div class="bar"><button class="btn alt" id="rcptSave">Save receipt</button>
+  <button class="btn" id="rcptClose">Tuloy</button></div></div>
+
+</div>
+
+<script>
+/* RNF browser demo shim.
+ * Replaces the kiosk server and the printer with code that runs inside the page:
+ *  - the booth state machine (same states and answers as app/booth.py public_state)
+ *  - the humor picker and receipt layout (port of app/humor.py and app/receipt.py, short layout)
+ *  - the camera (phone/tablet camera when the page is opened over HTTPS or localhost, else a test pattern)
+ * Nothing is uploaded anywhere. The photo only lives in this page until the booth resets.
+ */
+"use strict";
+const DEMO = (() => {
+  const POOL = {"stores":[{"t":"TINDAHAN NI AteNG","c":0,"g":[],"n":[]},{"t":"SARI-SARI PHOTO STORE","c":0,"g":[],"n":[]},{"t":"Tindahan ni Kuya","c":0,"g":[],"n":[]},{"t":"Aling Nena's Photo Corner","c":0,"g":[],"n":[]},{"t":"Tambayan Store","c":0,"g":[],"n":[]},{"t":"Suki Photo Store","c":0,"g":[],"n":[]},{"t":"Tindahan ng Barkada","c":0,"g":[],"n":[]},{"t":"Kapitbahay Store","c":0,"g":[],"n":[]},{"t":"Tindahan ng Tropa","c":0,"g":[],"n":[]},{"t":"Tropa Mart","c":0,"g":[],"n":[]},{"t":"Barkada Mini Mart","c":0,"g":[],"n":[]},{"t":"Resibo Express","c":0,"g":[],"n":[]},{"t":"Kuya's Corner Store","c":0,"g":[],"n":[]},{"t":"Ate's Corner Store","c":0,"g":[],"n":[]},{"t":"Tindahan ni Mare","c":0,"g":[],"n":[]},{"t":"Tindahan ni Pare","c":0,"g":[],"n":[]},{"t":"Good Vibes Sari-Sari","c":0,"g":[],"n":[]},{"t":"Tindahan ng Good Vibes","c":0,"g":[],"n":[]},{"t":"Tsismis at Tawa Store","c":0,"g":[],"n":[]},{"t":"Chika Corner","c":0,"g":[],"n":[]},{"t":"Kwentuhan Store","c":0,"g":[],"n":[]},{"t":"Tambayan 24/7","c":0,"g":[],"n":[]},{"t":"Tindahan ng Alaala","c":0,"g":[],"n":[]},{"t":"Alaala Mini Mart","c":0,"g":[],"n":[]},{"t":"Kilig Mart","c":0,"g":[],"n":[]},{"t":"Ngiti Mart","c":0,"g":[],"n":[]},{"t":"Pwesto ng Barkada","c":0,"g":[],"n":[]},{"t":"Suki Corner","c":0,"g":[],"n":[]},{"t":"Suki ng Bayan","c":0,"g":[],"n":[]},{"t":"Kapitbahay Photo Mart","c":0,"g":[],"n":[]},{"t":"Tindahan sa Kanto","c":0,"g":[],"n":[]},{"t":"Kanto Photo Store","c":0,"g":[],"n":[]},{"t":"Kanto Kwentuhan","c":0,"g":[],"n":[]},{"t":"Bida Corner","c":0,"g":[],"n":[]},{"t":"Selfie Sari-Sari","c":0,"g":[],"n":[]},{"t":"Sari-Sari Selfie Store","c":0,"g":[],"n":[]},{"t":"Tawa Trading","c":0,"g":[],"n":[]},{"t":"Pila Muna Store","c":0,"g":[],"n":[]},{"t":"Walang Utang Store","c":0,"g":[],"n":[]},{"t":"Libre Lang Store","c":0,"g":[],"n":[]},{"t":"Tindahan ng Tunay na Kaibigan","c":0,"g":[],"n":[]},{"t":"Sulit Photo Corner","c":0,"g":[],"n":[]},{"t":"Bukas Hanggang Gabi Store","c":0,"g":[],"n":[]},{"t":"Tindahan ng Mga Chika","c":0,"g":[],"n":[]},{"t":"Tropa Trading Post","c":0,"g":[],"n":[]},{"t":"Barkada Bazaar","c":0,"g":[],"n":[]},{"t":"Asaran Mart","c":0,"g":[],"n":[]},{"t":"Kulitan Corner","c":0,"g":[],"n":[]},{"t":"Hirit Hub Store","c":0,"g":[],"n":[]},{"t":"Throwback Tindahan","c":0,"g":[],"n":[]}],"items":[{"t":"Ganda","c":0,"g":[],"n":[]},{"t":"Ngiti","c":0,"g":[],"n":[]},{"t":"Kilig","c":0,"g":[],"n":[]},{"t":"Tawa na walang dahilan","c":0,"g":[],"n":[]},{"t":"Pose na pang-cover","c":0,"g":[],"n":[]},{"t":"Kaibigan na laging nandiyan","c":0,"g":[],"n":[]},{"t":"Pagkakaibigan (1 buong taon)","c":0,"g":[],"n":[]},{"t":"Selfie na hindi pang-ID","c":0,"g":[],"n":[]},{"t":"Lakas ng loob","c":0,"g":[],"n":[]},{"t":"Alaala (walang refund)","c":0,"g":[],"n":[]},{"t":"Bida sa picture","c":0,"g":[],"n":[]},{"t":"Ka-chika (isa)","c":0,"g":[],"n":[]},{"t":"Awra","c":0,"g":[],"n":[]},{"t":"Good vibes (pang-isang araw)","c":0,"g":[],"n":[]},{"t":"Utang na loob","c":0,"g":[],"n":[]},{"t":"Inside joke (fresh batch)","c":0,"g":[],"n":[]},{"t":"Tawa na hindi kayang i-delete","c":0,"g":[],"n":[]},{"t":"Hirit (isang round)","c":0,"g":[],"n":[]},{"t":"Sabay-sabay na \"Ay!\"","c":0,"g":[],"n":[]},{"t":"Chismis (may sources)","c":0,"g":[],"n":[]},{"t":"Kulitan (non-stop)","c":0,"g":[],"n":[]},{"t":"Asaran (until tampo, not until away)","c":0,"g":[],"n":[]},{"t":"Group chat na laging active","c":0,"g":[],"n":[]},{"t":"Seen zone (libre ngayon)","c":0,"g":[],"n":[]},{"t":"Libreng payo (hindi hiningi)","c":0,"g":[],"n":[]},{"t":"Kwento na paulit-ulit pero okay lang","c":0,"g":[],"n":[]},{"t":"Throwback na nakakahiya","c":0,"g":[],"n":[]},{"t":"Lakas ng trip","c":0,"g":[],"n":[]},{"t":"Good mood (pang-isang linggo)","c":0,"g":[],"n":[]},{"t":"Pose na pang-wallpaper","c":0,"g":[],"n":[]},{"t":"Pang-profile pic na ito","c":0,"g":[],"n":[]},{"t":"Pasensya (extra large)","c":0,"g":[],"n":[]},{"t":"Pang-unawa (walang expiry)","c":0,"g":[],"n":[]},{"t":"Tampo (resolved na)","c":0,"g":[],"n":[]},{"t":"Yakap (group size)","c":0,"g":[],"n":[]},{"t":"Sorry na (express lane)","c":0,"g":[],"n":[]},{"t":"Hiram na hindi na naibalik","c":0,"g":[],"n":[]},{"t":"Pasalubong na saya","c":0,"g":[],"n":[]},{"t":"Pag-asa (small pack)","c":0,"g":[],"n":[]},{"t":"Energy (low battery pero go pa rin)","c":0,"g":[],"n":[]},{"t":"Sabay na gutom","c":0,"g":[],"n":[]},{"t":"Libreng pang-aasar","c":0,"g":[],"n":[]},{"t":"Tropa points (+100)","c":0,"g":[],"n":[]},{"t":"Sunod-sunod na tawa","c":0,"g":[],"n":[]},{"t":"Bonus ngiti","c":0,"g":[],"n":[]},{"t":"Selfie stick (invisible)","c":0,"g":[],"n":[]},{"t":"Filter (natural lang)","c":0,"g":[],"n":[]},{"t":"Kamot-ulo moment","c":0,"g":[],"n":[]},{"t":"Pa-cute (extra serving)","c":0,"g":[],"n":[]},{"t":"Sabay-sabay na pose","c":0,"g":[],"n":[]},{"t":"Awkward smile (authentic)","c":0,"g":[],"n":[]},{"t":"Candid na hindi naman candid","c":0,"g":[],"n":[]},{"t":"Main character energy","c":0,"g":[],"n":[]},{"t":"Vibes (premium, libre)","c":0,"g":[],"n":[]},{"t":"Gimik na hindi natuloy","c":0,"g":[],"n":[]},{"t":"Plano na hindi natuloy (classic)","c":0,"g":[],"n":[]},{"t":"\"Next time na lang\" (pang-100th)","c":0,"g":[],"n":[]},{"t":"Chika sa tabi-tabi","c":0,"g":[],"n":[]},{"t":"Pitik ng kilig","c":0,"g":[],"n":[]},{"t":"Tawa with hampas sa braso","c":0,"g":[],"n":[]},{"t":"Tili (isang round)","c":0,"g":[],"n":[]},{"t":"Videoke banger (sintunado)","c":0,"g":[],"n":[]},{"t":"Pasabog na tawa","c":0,"g":[],"n":[]},{"t":"Pagkaing pang-sharing","c":0,"g":[],"n":[]},{"t":"Tambay hours","c":0,"g":[],"n":[]},{"t":"Kantyawan (friendly)","c":0,"g":[],"n":[]},{"t":"Bawal bumitaw (friendship clause)","c":0,"g":[],"n":[]},{"t":"Sagot ko na (hindi totoo)","c":0,"g":[],"n":[]},{"t":"Ligaya (bulk)","c":0,"g":[],"n":[]},{"t":"Hugot (walang pinagdaanan)","c":0,"g":[],"n":[]},{"t":"Resibo ng saya","c":0,"g":[],"n":[]},{"t":"Katuwaan (maingay)","c":0,"g":[],"n":[]},{"t":"Picture na \"isa pa\" ang request","c":0,"g":[],"n":[]},{"t":"Ngiti na pilit pero cute","c":0,"g":[],"n":[]},{"t":"Tropa insurance","c":0,"g":[],"n":[]},{"t":"Peace sign (standard)","c":0,"g":[],"n":[]},{"t":"Pa-wacky (optional pero nangyari)","c":0,"g":[],"n":[]},{"t":"Balikan (with kwento)","c":0,"g":[],"n":[]},{"t":"Kuwentong barbero (hindi totoo)","c":0,"g":[],"n":[]},{"t":"Tawanan hanggang mapagod","c":0,"g":[],"n":[]},{"t":"Hirit ng kaibigang walang preno","c":0,"g":[],"n":[]},{"t":"Biruan na may hangganan (konti)","c":0,"g":[],"n":[]},{"t":"Tropa code (secret)","c":0,"g":[],"n":[]},{"t":"Libreng alaala","c":0,"g":[],"n":[]},{"t":"Usapang walang katapusan","c":0,"g":[],"n":[]},{"t":"Ngiting aabot sa tenga","c":0,"g":[],"n":[]},{"t":"Kulang pa ang isang picture","c":0,"g":[],"n":[]},{"t":"Lakas maka-reunion","c":0,"g":[],"n":[]},{"t":"Pwesto sa gitna (negotiable)","c":0,"g":[],"n":[]},{"t":"Takbuhan kapag may problema","c":0,"g":[],"n":[]},{"t":"Kaibigan na hindi nagsasawa","c":0,"g":[],"n":[]},{"t":"Sabay-sabay na \"Ready na!\"","c":0,"g":[],"n":[]},{"t":"Countdown 3-2-1 (may dayaan)","c":0,"g":[],"n":[]},{"t":"Solo pose (pang-model)","c":0,"g":["solo"],"n":[]},{"t":"Ikaw na ang buong tropa","c":0,"g":["solo"],"n":[]},{"t":"Me time (premium)","c":0,"g":["solo"],"n":[]},{"t":"Confidence (full charge)","c":0,"g":["solo"],"n":[]},{"t":"Yakap mula sa tropa (virtual)","c":0,"g":["solo"],"n":[]},{"t":"Tapang mag-isa (premium)","c":0,"g":["solo"],"n":[]},{"t":"Self-love (walang expiry)","c":0,"g":["solo"],"n":[]},{"t":"Good vibes na pang-share","c":0,"g":["solo"],"n":[]},{"t":"Ikaw ang main character","c":0,"g":["solo"],"n":[]},{"t":"Peace of mind (libre)","c":0,"g":["solo"],"n":[]},{"t":"Bestfriend (set of 2)","c":0,"g":["duo"],"n":[]},{"t":"Two people, one brain cell","c":0,"g":["duo"],"n":[]},{"t":"Magka-sync na tawa","c":0,"g":["duo"],"n":[]},{"t":"Tandem na hindi bumibitaw","c":0,"g":["duo"],"n":[]},{"t":"Partner in crime (walang kaso)","c":0,"g":["duo"],"n":[]},{"t":"Duo na may sariling language","c":0,"g":["duo"],"n":[]},{"t":"Three people, one gulo","c":0,"g":["trio"],"n":[]},{"t":"Triple threat pose","c":0,"g":["trio"],"n":[]},{"t":"Trio na laging kumpleto","c":0,"g":["trio"],"n":[]},{"t":"Pagitan ng dalawa (sandwich)","c":0,"g":["trio"],"n":[]},{"t":"Barkada pack (complete)","c":0,"g":["group"],"n":[]},{"t":"Gulo ng grupo (managed)","c":0,"g":["group"],"n":[]},{"t":"Sabay-sabay na hirit","c":0,"g":["group"],"n":[]},{"t":"Group chat (live)","c":0,"g":["group"],"n":[]},{"t":"Tropa na hindi mapagkasya sa frame","c":0,"g":["group"],"n":[]},{"t":"Sigawan para sa picture","c":0,"g":["group"],"n":[]},{"t":"Isang picture, sampung opinyon","c":0,"g":["group"],"n":[]},{"t":"Gising na gising na ngiti","c":0,"g":["umaga"],"n":[]},{"t":"Almusal na kuwentuhan","c":0,"g":["umaga"],"n":[]},{"t":"Lunch break na tawanan","c":0,"g":["tanghali"],"n":[]},{"t":"Merienda moment","c":0,"g":["hapon"],"n":[]},{"t":"Hapon vibes (relax mode)","c":0,"g":["hapon"],"n":[]},{"t":"Puyat (pang-gabi)","c":0,"g":["gabi"],"n":[]},{"t":"Night out energy","c":0,"g":["gabi"],"n":[]},{"t":"Gabi na pero go pa rin","c":0,"g":["gabi"],"n":[]},{"t":"Weekend energy","c":0,"g":["weekend"],"n":[]},{"t":"Gala mode (activated)","c":0,"g":["weekend"],"n":[]},{"t":"Pahinga sa trabaho (5 minutes)","c":0,"g":["weekday"],"n":[]},{"t":"Sandaling takas sa deadline","c":0,"g":["weekday"],"n":[]}],"closings":[{"t":"Walang palitan ng mukha.","c":0,"g":[],"n":[]},{"t":"Bawal ang utang sa pagkakaibigan.","c":0,"g":[],"n":[]},{"t":"Keep this receipt. Proof na masaya tayo.","c":0,"g":[],"n":[]},{"t":"Walang refund sa kilig.","c":0,"g":[],"n":[]},{"t":"Salamat, balik ka ha!","c":0,"g":[],"n":[]},{"t":"Hindi ito BIR receipt, pero legit ang saya.","c":0,"g":[],"n":[]},{"t":"Ipakita sa barkada para may ebidensya.","c":0,"g":[],"n":[]},{"t":"Ang ganda mo, hindi na kailangan ng discount.","c":0,"g":[],"n":[]},{"t":"Paalala: ikaw ang pinakamagandang item dito.","c":0,"g":[],"n":[]},{"t":"Friendship has no expiry date.","c":0,"g":[],"n":[]},{"t":"Walang bawian ng tawa.","c":0,"g":[],"n":[]},{"t":"No serious faces allowed dito.","c":0,"g":[],"n":[]},{"t":"Present this receipt for one free hirit.","c":0,"g":[],"n":[]},{"t":"Hindi nakakain, pero nakakabusog sa saya.","c":0,"g":[],"n":[]},{"t":"Walang return policy sa tropa.","c":0,"g":[],"n":[]},{"t":"Paalala: ang tropa, hindi nauubos.","c":0,"g":[],"n":[]},{"t":"Thank you, babalik ka rin for sure!","c":0,"g":[],"n":[]},{"t":"Ingat sa uwi, may utang pa kayong tawa.","c":0,"g":[],"n":[]},{"t":"Next time, bagong pose naman.","c":0,"g":[],"n":[]},{"t":"This is your official proof of saya.","c":0,"g":[],"n":[]},{"t":"Laminate this. Collector's item na ito.","c":0,"g":[],"n":[]},{"t":"Ipa-frame mo na, may sentimental value na ito.","c":0,"g":[],"n":[]},{"t":"Isa pa? Balik ka lang anytime!","c":0,"g":[],"n":[]},{"t":"Tawa is non-refundable.","c":0,"g":[],"n":[]},{"t":"Walang pila sa true friends.","c":0,"g":[],"n":[]},{"t":"All smiles paid in full.","c":0,"g":[],"n":[]},{"t":"Paid in full: kwentuhan.","c":0,"g":[],"n":[]},{"t":"Tandaan: kayo ang main character.","c":0,"g":[],"n":[]},{"t":"Ibang klase talaga kayo.","c":0,"g":[],"n":[]},{"t":"Sulit ang araw na ito.","c":0,"g":[],"n":[]},{"t":"Show this at your next reunion.","c":0,"g":[],"n":[]},{"t":"Nawala ang resibo? Balik lang, picture ulit.","c":0,"g":[],"n":[]},{"t":"Thanks for the tiwala (and the tawa).","c":0,"g":[],"n":[]},{"t":"We don't sell memories, we give them.","c":0,"g":[],"n":[]},{"t":"Pang-scrapbook na ito.","c":0,"g":[],"n":[]},{"t":"Bawal magtampo, may resibo na.","c":0,"g":[],"n":[]},{"t":"Proof na masaya kayo, signed by the store.","c":0,"g":[],"n":[]},{"t":"Warning: baka mapagkamalan kayong sikat.","c":0,"g":[],"n":[]},{"t":"This receipt is valid hanggang sa susunod na tawa.","c":0,"g":[],"n":[]},{"t":"No tax, no fees, puro saya lang.","c":0,"g":[],"n":[]},{"t":"Kung may magtanong, sabihin mong legit ito.","c":0,"g":[],"n":[]},{"t":"Share mo na sa group chat, para fair.","c":0,"g":[],"n":[]},{"t":"Itago mo ito sa wallet, lucky charm na.","c":0,"g":[],"n":[]},{"t":"Ang ganda ng samahan, at ang ganda ng picture.","c":0,"g":[],"n":[]},{"t":"Pasensya na, walang change sa saya.","c":0,"g":[],"n":[]},{"t":"Para sa susunod na throwback.","c":0,"g":[],"n":[]},{"t":"Libre ang tawa, libre ang ngiti, libre ang resibo.","c":0,"g":[],"n":[]},{"t":"Tindahan lang kami, pero tropa na rin kayo.","c":0,"g":[],"n":[]},{"t":"Good job, mga bida!","c":0,"g":[],"n":[]},{"t":"Come back when kulang ang saya.","c":0,"g":[],"n":[]},{"t":"Mag-isa ka man, may tropa ka dito.","c":0,"g":["solo"],"n":[]},{"t":"Next time, isama mo ang barkada!","c":0,"g":["solo"],"n":[]},{"t":"Solo mo ito, pero ikaw pa rin ang bida.","c":0,"g":["solo"],"n":[]},{"t":"Hindi ka nag-iisa, suki. Welcome sa tropa.","c":0,"g":["solo"],"n":[]},{"t":"Be kind to yourself today. Libre yan.","c":0,"g":["solo"],"n":[]},{"t":"Isang ngiti mo, may nagbago na sa araw ko.","c":0,"g":["solo"],"n":[]},{"t":"Balik ka with a friend. Sagot ng resibo ang tawa.","c":0,"g":["solo"],"n":[]},{"t":"Proud kami sa'yo. Seryoso.","c":0,"g":["solo"],"n":[]},{"t":"Ingat ka, suki. May naghihintay na magandang balita.","c":0,"g":["solo"],"n":[]},{"t":"Good things happen to people who show up. Ikaw yan.","c":0,"g":["solo"],"n":[]},{"t":"Ikaw ang paborito naming customer ngayong {oras}.","c":0,"g":["solo"],"n":["oras"]},{"t":"Dalawa lang kayo pero parang isang barkada.","c":0,"g":["duo"],"n":[]},{"t":"Best friends, certified ng tindahan.","c":0,"g":["duo"],"n":[]},{"t":"Two of you, one very loud friendship.","c":0,"g":["duo"],"n":[]},{"t":"Kayong dalawa, panalo na.","c":0,"g":["duo"],"n":[]},{"t":"Tatlo kayo, kumpleto na ang kaguluhan.","c":0,"g":["trio"],"n":[]},{"t":"Trio goals, walang kokontra.","c":0,"g":["trio"],"n":[]},{"t":"Three is a crowd? Hindi dito.","c":0,"g":["trio"],"n":[]},{"t":"Ang daming tao, pero iisa ang tawa.","c":0,"g":["group"],"n":[]},{"t":"Kumpleto ang tropa, kumpleto ang araw.","c":0,"g":["group"],"n":[]},{"t":"Group photo done. Debate sa pinaka-photogenic: pending.","c":0,"g":["group"],"n":[]},{"t":"Kayong {people}, walang iwanan.","c":0,"g":["group"],"n":["people"]},{"t":"Gabi na, uwi na (pero isa pang pose).","c":0,"g":["gabi"],"n":[]},{"t":"Ingat sa biyahe, malalim na ang gabi.","c":0,"g":["gabi"],"n":[]},{"t":"Magandang umaga, ang aga ng saya ninyo!","c":0,"g":["umaga"],"n":[]},{"t":"Almusal ng champions: tawa.","c":0,"g":["umaga"],"n":[]},{"t":"Hapon pa lang, ang saya na agad.","c":0,"g":["hapon"],"n":[]},{"t":"Tanghali pa lang pero full charge na kayo.","c":0,"g":["tanghali"],"n":[]},{"t":"Weekend na weekend, saya agad.","c":0,"g":["weekend"],"n":[]},{"t":"Pahinga muna sa trabaho, tama lang yan.","c":0,"g":["weekday"],"n":[]},{"t":"Ang saya ng {araw} ninyo ha.","c":0,"g":["weekday"],"n":["araw"]},{"t":"Masarap talaga ang {araw} kapag may tropa.","c":0,"g":["weekend"],"n":["araw"]}],"hulas":[{"t":"You'll still be friends after {years} years. May resibo na.","c":0,"g":[],"n":["years"]},{"t":"Your compatibility today is {percent}%. Verified ng tindahan.","c":0,"g":[],"n":["percent"]},{"t":"This {araw}, a brand new inside joke is born.","c":0,"g":[],"n":["araw"]},{"t":"Someone here will say \"isa pa nga!\" in 3... 2... 1...","c":0,"g":[],"n":[]},{"t":"Someone will send this photo to the group chat tonight.","c":0,"g":[],"n":[]},{"t":"One of you will say \"Hindi ako nakangiti diyan.\" You were.","c":0,"g":[],"n":[]},{"t":"This will become somebody's profile picture. Watch.","c":0,"g":[],"n":[]},{"t":"One of you will suggest kain muna after this.","c":0,"g":[],"n":[]},{"t":"Next lakad, one of you will be late. We all know who.","c":0,"g":[],"n":[]},{"t":"The first one to say \"uwi na tayo\" will not go home.","c":0,"g":[],"n":[]},{"t":"Nobody paid, pero may utang na tawa ang lahat.","c":0,"g":[],"n":[]},{"t":"Lose this receipt and you'll be back for another one.","c":0,"g":[],"n":[]},{"t":"You'll argue later kung sino ang pinaka-photogenic.","c":0,"g":[],"n":[]},{"t":"Someone will ask \"Sino magtatago ng resibo?\" Nobody will answer.","c":0,"g":[],"n":[]},{"t":"This {araw} {oras} will be remembered. Pramis.","c":0,"g":[],"n":["araw","oras"]},{"t":"A reunion you haven't planned yet is coming. Abangan.","c":0,"g":[],"n":[]},{"t":"One of you will repeat this story in {years} years.","c":0,"g":[],"n":["years"]},{"t":"Someone will say \"Bukas ulit?\" Yes, bukas ulit.","c":0,"g":[],"n":[]},{"t":"Your next group photo will be even better. Or worse. Same tawa.","c":0,"g":[],"n":[]},{"t":"Tonight's tsismis will be about this picture.","c":0,"g":[],"n":[]},{"t":"One of you will pretend na hindi masaya. Obvious naman.","c":0,"g":[],"n":[]},{"t":"Sa susunod na pagkikita, kayo pa rin ang magkakasama. {percent}% sure.","c":0,"g":[],"n":["percent"]},{"t":"This photo will outlive three phone changes.","c":0,"g":[],"n":[]},{"t":"Someone will ask for a retake. Request denied (joke).","c":0,"g":[],"n":[]},{"t":"Someone will tag everyone here. Prepare.","c":0,"g":[],"n":[]},{"t":"Only you two know the real story behind this smile.","c":0,"g":["duo"],"n":[]},{"t":"Someone special will laugh when they see this.","c":0,"g":["solo"],"n":[]},{"t":"You came alone, but you'll leave with a story.","c":0,"g":["solo"],"n":[]},{"t":"Solo ka ngayon, but the tropa is just a text away.","c":0,"g":["solo"],"n":[]},{"t":"This {araw}, ikaw ang bida. Walang kokontra.","c":0,"g":["solo"],"n":["araw"]},{"t":"Hindi ka nag-iisa. May taong iniisip ka ngayon.","c":0,"g":["solo"],"n":[]},{"t":"The best company is you at your best. Ayan, nahuli ka.","c":0,"g":["solo"],"n":[]},{"t":"Konting tapang lang, and good things find you.","c":0,"g":["solo"],"n":[]},{"t":"Someone will message you soon. Be ready to smile.","c":0,"g":["solo"],"n":[]},{"t":"Hindi kailangan ng crowd para maging masaya.","c":0,"g":["solo"],"n":[]},{"t":"You're allowed to be proud of yourself today.","c":0,"g":["solo"],"n":[]},{"t":"Ang pagpunta mag-isa is brave. Ang pag-ngiti is legend.","c":0,"g":["solo"],"n":[]},{"t":"A friendship is waiting to start with one hello.","c":0,"g":["solo"],"n":[]},{"t":"Bukas, mas magaan ang pakiramdam mo. Promise ng resibo.","c":0,"g":["solo"],"n":[]},{"t":"Ikaw ang tropa na kailangan ng iba. Hindi mo lang alam.","c":0,"g":["solo"],"n":[]},{"t":"Next {araw}, may kasama ka na dito. Mark the date.","c":0,"g":["solo"],"n":["araw"]},{"t":"Small day, big heart. Tuloy lang.","c":0,"g":["solo"],"n":[]},{"t":"Dalawa kayo ngayon, pero mas marami ang mag-aasaran later.","c":0,"g":["duo"],"n":[]},{"t":"One of you is louder. Alam na ninyo kung sino.","c":0,"g":["duo"],"n":[]},{"t":"Magkaibigan pa rin kayo sa {years} years. Promise.","c":0,"g":["duo"],"n":["years"]},{"t":"You'll fight later, pero {percent}% bati agad.","c":0,"g":["duo"],"n":["percent"]},{"t":"One of you will say \"Ikaw kasi eh.\" The other will laugh.","c":0,"g":["duo"],"n":[]},{"t":"Best friends confirmed. Compatibility: {percent}%.","c":0,"g":["duo"],"n":["percent"]},{"t":"One of the three of you is always late. Alam na.","c":0,"g":["trio"],"n":[]},{"t":"Someone will say \"Ako na lang kukuha ng picture.\" Always the same one.","c":0,"g":["trio"],"n":[]},{"t":"Kayong {people}, laging may isang nasa gitna ng usapan.","c":0,"g":["trio"],"n":["people"]},{"t":"Three friends, one group chat, a thousand memes.","c":0,"g":["trio"],"n":[]},{"t":"Kayong {people}, may isang laging wala sa group photo.","c":0,"g":["group"],"n":["people"]},{"t":"No one will win the debate kung saan kakain.","c":0,"g":["group"],"n":[]},{"t":"One group chat, {people} people, one thousand unread messages.","c":0,"g":["group"],"n":["people"]},{"t":"At least one of you blinked. Don't check, just enjoy.","c":0,"g":["group"],"n":[]},{"t":"Kayong {people}, lagi pa ring magkakasama sa next gala.","c":0,"g":["group"],"n":["people"]},{"t":"Someone will say \"Isa pa, hindi ako kasama!\"","c":0,"g":["group"],"n":[]},{"t":"Ang aga ng saya ninyo. Baka maghapon na ito.","c":0,"g":["umaga"],"n":[]},{"t":"Morning picture, afternoon tawanan, night na ang kwentuhan.","c":0,"g":["umaga"],"n":[]},{"t":"Lunch muna after this. Wala nang ibang plano.","c":0,"g":["tanghali"],"n":[]},{"t":"Merienda ang susunod ninyong plano.","c":0,"g":["hapon"],"n":[]},{"t":"Hapon pa lang, may kwento na kayong pang-gabi.","c":0,"g":["hapon"],"n":[]},{"t":"Gabi na pero may energy pa kayo. Respect.","c":0,"g":["gabi"],"n":[]},{"t":"Tonight, this {oras} will be the funny part of the story.","c":0,"g":["gabi"],"n":["oras"]},{"t":"This weekend will be replayed in your memory. Dalawang beses.","c":0,"g":["weekend"],"n":[]},{"t":"Gala mode activated. See you next {araw}.","c":0,"g":["weekend"],"n":["araw"]},{"t":"Ang {araw} na ito ay mas maganda kasi kasama ninyo ang tropa.","c":0,"g":["weekday"],"n":["araw"]},{"t":"Small break from work, big alaala. Sulit.","c":0,"g":["weekday"],"n":[]}]};
+  const QR = {"wifi": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMYAAADGAQAAAACh4MLwAAABuElEQVR4Xu1YS2rsMBCsHgneUoYcIEdp3eAdKeRmMuQiuYG0DEh0qNYM2SSbbNyLCDMe8Kao7vrYYvj+rNsPD4C/JwCs8zdZm2Vfm0id17MD62pmxOaYEv+b9QjYyI5IxXjJpZkZEQ7JsbbqTF3zqOt4SOD6mX4hmKPO0jDqHdz12Dg9A29S+sr6ZsjFMII4xSkigKb3+q8Doy4ROSJgg+1DJ1GK1GVLUVw/0xtGFZFcCG8OcdkG0enmrZm15NeEpq4oEXgjti3Mu/d2YBvd9TNlZnHHuqaOHVip6wySWdZQKAEXAuFNT64YvG1hth2jTHmE2beujAMoGdtqLYz7ILxN+L5RFLr7UhgtKI2Xa6bGFmdscUG0wCE2VysVutsmEYbwEM7UgZE9tzuqIwA2spPL68eh67nZe13HSZCjBuhI3skZUu5yxuHuZh6At68e4iAfGREC2w1DvIc0AOvQ6T2TJ4YW+J7VSeBO0lA6Zat032BZ8n2Lo9P9spw68qjyzNhaEkGn9+UCzjzPj4yZZR7IpQX4HvJ4zyq22Mc19f+pH/MpiBbc0LyN7Fq+dRHA3+TvG9ev3PITnXlMU1db5OsAAAAASUVORK5CYII=", "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMYAAADGAQAAAACh4MLwAAABpUlEQVR4Xu2YQYrDMAxFv+pAl/YNehTlanOwAecovYG9DDho+HI63Uw3s6kWNSUEsvl8+T9JFcPf57i8+AB8vgCwxmdqQLYBJJtG6gjhjhr1qN3X1LDLmswoOIQ2iKwAjls9il4b0GUJdavy15W+bUd5RCCGbzx9HYAURa6nuPdrgzXeN94xYxbO9xYhC7851fT4hckpjfJTU8OAThvpYYyajgk099CfGoNv9A25mtWRK1XlOqDkcATfWE0XAzfNqDAFqemMZ9ORaR2gyeWF8K15WcF4MgjuYQxtF0AXYGTmVArYrbpIidJP97ItXY5bHcBeSBKOJTGyMM4gnGSbEA5x33xgS21ObjrAUMRhr/PNGNLsg9xESoSa0rHK8SNT3qA8R0oQbY05na2K7LUahb2Tb/ls93N9iFLTebxPgZTTqTZATS8krfiC0FdA94nfKPvC3LNI3XQXsOP7ePn+LNAkcTGplcT+tQlwLPr9fm1PBXKzvWxMaLYYPeuhjSMlFt63DX2N0+vNuPctXdi5yJAthm/PPcvnXj6JkRAMkc9/XP8i0g911TwOSrKaLAAAAABJRU5ErkJggg=="};
+  const WEEKDAYS = ["Lunes", "Martes", "Miyerkules", "Huwebes", "Biyernes", "Sabado", "Linggo"];
+  const NUMW = {"1": "isa", "2": "dalawa", "3": "tatlo", "4": "apat", "5": "lima", "6": "anim", "7": "pito", "8": "walo", "9": "siyam", "10": "sampu"};
+  const MONTHS = ["ENE", "FEB", "MAR", "ABR", "MAY", "HUN", "HUL", "AGO", "SET", "OKT", "NOB", "DIS"];
+  const el = id => document.getElementById(id);
+  const IDLE_SECONDS = 45, RETAKES = 1, COUNTDOWN = 3, BUSINESS = "Demo Booth";
+
+  /* ---------------- humor engine (port of humor.py Context / Picker / make_receipt) ---------------- */
+  const timeTag = h => h >= 5 && h < 11 ? "umaga" : h >= 11 && h < 14 ? "tanghali" : h >= 14 && h < 18 ? "hapon" : "gabi";
+  const ri = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+  function ctxOf(when, people) {
+    const tags = new Set();
+    if (people) tags.add(people === 1 ? "solo" : people === 2 ? "duo" : people === 3 ? "trio" : "group");
+    tags.add(timeTag(when.getHours()));
+    const wd = (when.getDay() + 6) % 7;
+    tags.add(wd >= 5 ? "weekend" : "weekday");
+    const vals = {araw: WEEKDAYS[wd], oras: timeTag(when.getHours()), percent: ri(90, 100),
+                  years: 5 * ri(1, 8)};
+    if (people) vals.people = NUMW[people] || String(people);
+    return {tags, people, vals};
+  }
+  const fits = (l, c) => l.g.every(t => c.tags.has(t)) && (!l.n.includes("people") || !!c.people);
+  const fill = (l, c) => l.n.length ? l.t.replace(/\{(\w+)\}/g, (m, k) => (k in c.vals ? c.vals[k] : m)) : l.t;
+  const recent = {stores: [], items: [], closings: [], hulas: []};
+  function pick(kind, lines, c, k = 1, exclude = new Set()) {
+    const ok = lines.filter(l => fits(l, c) && !exclude.has(l.t));
+    const mem = new Set(recent[kind].slice(-Math.max(1, Math.min(40, Math.floor(lines.length / 3)))));
+    const fresh = ok.filter(l => !mem.has(l.t));
+    let pool = fresh.length >= Math.min(k, ok.length) ? fresh : ok;
+    const out = [];
+    for (let i = 0; i < Math.min(k, pool.length); i++) {
+      const w = pool.map(l => (l.g.length ? 4 : 1));
+      let r = Math.random() * w.reduce((a, b) => a + b, 0), idx = 0;
+      while (idx < w.length - 1 && (r -= w[idx]) >= 0) idx++;
+      out.push(pool[idx]); pool = pool.filter((_, j) => j !== idx);
+    }
+    recent[kind] = recent[kind].concat(out.map(l => l.t)).slice(-60);
+    return out;
+  }
+  function makeReceipt(number, people) {
+    const when = new Date(), c = ctxOf(when, people), n = ri(4, 6);
+    const chosen = pick("items", POOL.items, c, n);
+    for (let i = chosen.length - 1; i > 0; i--) { const j = ri(0, i); [chosen[i], chosen[j]] = [chosen[j], chosen[i]]; }
+    const items = chosen.map(l => ({qty: [1, 1, 1, 1, 1, 1, 2, 2, 2, 3][ri(0, 9)], name: l.t, cents: l.c}));
+    const store = pick("stores", POOL.stores, c)[0].t;
+    let cl = pick("closings", POOL.closings, c);
+    const hl = pick("hulas", POOL.hulas, c);
+    return {store, number, when, items, closing: fill(cl[0], c), hula: hl.length ? fill(hl[0], c) : null};
+  }
+
+  /* ---------------- receipt drawing (port of receipt.py short layout) ---------------- */
+  const FONT = '"DejaVu Sans Mono","Liberation Mono",ui-monospace,Menlo,Consolas,monospace';
+  const money = c => "P" + (c / 100).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const priceText = c => c === 0 ? "LIBRE" : money(c);
+  function wrap(text, w) {
+    const out = []; let cur = "";
+    for (let word of text.split(/\s+/).filter(Boolean)) {
+      while (word.length > w) { if (cur) { out.push(cur); cur = ""; } out.push(word.slice(0, w)); word = word.slice(w); }
+      if (!cur) cur = word; else if ((cur + " " + word).length <= w) cur += " " + word; else { out.push(cur); cur = word; }
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+  function wrapBalanced(text, cols) {
+    const lines = wrap(text, cols);
+    if (lines.length > 1) for (let w = Math.max(1, Math.ceil(text.length / lines.length)); w < cols; w++)
+      if (wrap(text, w).length === lines.length) return wrap(text, w);
+    return lines;
+  }
+  function ditherPhoto(src, w, h) {
+    const t = document.createElement("canvas"); t.width = w; t.height = h;
+    const g = t.getContext("2d", {willReadFrequently: true});
+    const s = Math.max(w / src.width, h / src.height), dw = src.width * s, dh = src.height * s;
+    g.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    const im = g.getImageData(0, 0, w, h), d = im.data, L = new Float32Array(w * h), hist = new Array(256).fill(0);
+    for (let i = 0; i < w * h; i++) { const v = Math.round(.299 * d[i*4] + .587 * d[i*4+1] + .114 * d[i*4+2]); L[i] = v; hist[v]++; }
+    let acc = 0, lo = 0, hi = 255; const cut = w * h * 0.01;
+    for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc > cut) { lo = v; break; } }
+    acc = 0; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc > cut) { hi = v; break; } }
+    const span = Math.max(1, hi - lo);
+    for (let i = 0; i < w * h; i++) L[i] = Math.min(255, Math.max(0, (L[i] - lo) * 255 / span));
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {          // Floyd-Steinberg
+      const i = y * w + x, old = L[i], nv = old < 128 ? 0 : 255, e = old - nv; L[i] = nv;
+      if (x + 1 < w) L[i + 1] += e * 7 / 16;
+      if (y + 1 < h) { if (x > 0) L[i + w - 1] += e * 3 / 16; L[i + w] += e * 5 / 16; if (x + 1 < w) L[i + w + 1] += e / 16; }
+    }
+    for (let i = 0; i < w * h; i++) { const v = L[i] < 128 ? 0 : 255; d[i*4] = d[i*4+1] = d[i*4+2] = v; d[i*4+3] = 255; }
+    g.putImageData(im, 0, 0); return t;
+  }
+  function drawReceipt(r, photo) {
+    const W = 576, pad = 24, avail = W - 2 * pad, size = 26;
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = 3000;
+    const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, 3000); g.fillStyle = "#000"; g.textBaseline = "top";
+    const F = (px, style = "") => `${style} ${px}px ${FONT}`.trim();
+    const cwOf = f => { g.font = f; return g.measureText("M").width; };
+    const lh = f => Math.round(parseInt(f.match(/(\d+)px/)[1]) * 1.3);
+    let y = pad;
+    const center = (text, f, balance = true) => {
+      g.font = f; const cols = Math.max(1, Math.floor(avail / cwOf(f)));
+      for (const ln of (balance ? wrapBalanced(text, cols) : wrap(text, cols))) { g.fillText(ln, (W - g.measureText(ln).width) / 2, y); y += lh(f); }
+    };
+    const rule = () => { const cw = cwOf(F(size)), n = Math.floor(avail / cw); g.font = F(size);
+      g.fillText("-".repeat(n), (W - n * cw) / 2, y); y += lh(F(size)); };
+    const fh = F(Math.round(size * 1.5), "bold"), fb = F(size, "bold"), fi = F(size, "italic"), f0 = F(size), ft = F(Math.round(size * 1.7), "bold");
+    const name = r.store.toUpperCase(), starred = `* ${name} *`;
+    center(starred.length <= Math.floor(avail / cwOf(fh)) ? starred : name, fh);
+    const d = r.when, when = `${String(d.getDate()).padStart(2, "0")} ${MONTHS[d.getMonth()]} ${d.getFullYear()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    const meta = `No. ${String(r.number).padStart(4, "0")}   ${when}`;
+    if (meta.length <= Math.floor(avail / cwOf(f0))) center(meta, f0);
+    else { center(`No. ${String(r.number).padStart(4, "0")}`, f0); center(when, f0); }
+    rule(); y += 6;
+    const pw = Math.floor(avail * 0.62 / 8) * 8, ph = Math.floor(pw * 3 / 4), tile = ditherPhoto(photo, pw, ph), px = (W - pw) / 2;
+    g.drawImage(tile, px, y); g.lineWidth = 2; g.strokeStyle = "#000"; g.strokeRect(px - 1, y - 1, pw + 2, ph + 2); y += ph + 6;
+    rule();
+    g.font = f0; const cw = cwOf(f0), cols = Math.floor(avail / cw), nameW = Math.max(8, cols - 4 - 7 - 1);
+    for (const it of r.items) {
+      wrap(it.name, nameW).forEach((line, i) => {
+        if (i === 0) { g.fillText(`${it.qty}x`, pad, y); const p = priceText(it.cents); g.fillText(p, W - pad - g.measureText(p).width, y); }
+        g.fillText(line, pad + 4 * cw, y); y += lh(f0);
+      });
+    }
+    rule();
+    center(`TOTAL:  ${money(r.items.reduce((a, i) => a + i.qty * i.cents, 0))}`, ft); y += 6;
+    if (r.hula) { center(`HULA: ${r.hula}`, fi); y += 6; }
+    center(r.closing, fb);
+    const out = document.createElement("canvas"); out.width = W; out.height = Math.ceil(y + pad);
+    const o = out.getContext("2d"); o.fillStyle = "#fff"; o.fillRect(0, 0, W, out.height); o.drawImage(cv, 0, 0);
+    return out;
+  }
+
+  /* ---------------- camera ---------------- */
+  const cam = {stream: null, video: null, raf: 0, msg: "", t0: 0};
+  async function tryCamera() {
+    if (cam.stream || cam.msg) return;
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("no api");
+      cam.stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: "user", width: {ideal: 1280}, height: {ideal: 720}}, audio: false});
+      cam.video = document.createElement("video"); cam.video.muted = true; cam.video.playsInline = true; cam.video.srcObject = cam.stream;
+      await cam.video.play();
+    } catch (e) {
+      cam.stream = null; cam.video = null;
+      cam.msg = window.isSecureContext ? "Walang camera na nagamit. Test pattern muna." :
+        "Kailangan ng HTTPS para sa camera ng phone. Test pattern muna.";
+      if (window.banner) window.banner(cam.msg);
+    }
+  }
+  function pattern(g, w, h, t) {
+    const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, "#34c3a8"); gr.addColorStop(.5, "#4b6fb0"); gr.addColorStop(1, "#d06a7a");
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    for (const [cx, sh] of [[.36, "#e8b890"], [.64, "#f2c9a6"]]) {
+      g.fillStyle = sh; g.beginPath(); g.ellipse(w * cx, h * .48, h * .2, h * .26, 0, 0, 7); g.fill();
+      g.fillStyle = "#222"; for (const ex of [-.4, .4]) { g.beginPath(); g.arc(w * cx + ex * h * .2, h * .42, 8, 0, 7); g.fill(); }
+      g.strokeStyle = "#8a2a2a"; g.lineWidth = 5; g.beginPath(); g.arc(w * cx, h * .52, h * .1, .2, Math.PI - .2); g.stroke();
+    }
+    g.fillStyle = "#fff"; g.font = "bold 22px sans-serif"; g.textAlign = "right"; g.fillText("TEST PATTERN  " + (t / 1000).toFixed(1) + "s", w - 14, 34); g.textAlign = "left";
+  }
+  function frame() {
+    const c = el("cam"); if (!c) return; const g = c.getContext("2d"), w = c.width, h = c.height;
+    if (cam.video && cam.video.videoWidth) {
+      const vw = cam.video.videoWidth, vh = cam.video.videoHeight, s = Math.max(w / vw, h / vh);
+      g.drawImage(cam.video, (w - vw * s) / 2, (h - vh * s) / 2, vw * s, vh * s);
+    } else pattern(g, w, h, performance.now() - cam.t0);
+    cam.raf = requestAnimationFrame(frame);
+  }
+
+  /* ---------------- booth state machine (same answers as Booth.public_state) ---------------- */
+  const D = {state: "idle", people: null, photo: null, photoURL: "", used: 0, copyReady: false, last: Date.now(), receipt: null, receiptCanvas: null, timer: 0};
+  let number = 0;
+  try { number = parseInt(localStorage.getItem("rnf_demo_no") || "0", 10) || 0; } catch (e) { /* storage blocked */ }
+  const touch = () => { D.last = Date.now(); };
+  function reset() { clearTimeout(D.timer); D.state = "idle"; D.people = null; D.photo = null; D.photoURL = ""; D.used = 0; D.copyReady = false; D.receipt = null; D.receiptCanvas = null; hideReceipt(); }
+  function publicState() {
+    if ((D.state === "people" || D.state === "review") && Date.now() - D.last > IDLE_SECONDS * 1000) reset();
+    return {state: D.state, people: D.people, has_photo: !!D.photo, retakes_left: Math.max(0, RETAKES - D.used), countdown: COUNTDOWN,
+      rotate: 0, mirror: true, business: BUSINESS, require_coin: false, price: 10, credit: 0, coin_error: "", copy_enabled: true,
+      copy_ready: D.copyReady, ttl_minutes: 10, ssid: "RNF-Booth", error: "", idle_seconds: IDLE_SECONDS, last_print_ok: true, can_start: true};
+  }
+  const fail = m => { throw new Error(m); };
+  const actions = {
+    start() { if (D.state !== "idle") fail("Busy pa po"); reset(); D.state = "people"; touch(); tryCamera(); },
+    people(b) { if (D.state !== "people") fail("Not now"); const n = b && b.n; if (!Number.isInteger(n) || n < 1 || n > 20) fail("Pick how many"); D.people = n; D.state = "shoot"; touch(); },
+    capture() {
+      if (D.state !== "shoot") fail("Not now");
+      const c = el("cam"), p = document.createElement("canvas"); p.width = c.width; p.height = c.height;
+      const g = p.getContext("2d"); g.translate(p.width, 0); g.scale(-1, 1); g.drawImage(c, 0, 0);   // mirrored like the preview
+      D.photo = p; D.photoURL = p.toDataURL("image/jpeg", 0.9); D.state = "review"; touch();
+    },
+    retake() { if (D.state !== "review") fail("Not now"); if (D.used >= RETAKES) fail("Wala nang retake"); D.used++; D.photo = null; D.photoURL = ""; D.state = "shoot"; touch(); },
+    print() {
+      if (D.state !== "review" || !D.photo) fail("Not now");
+      D.state = "printing"; number = number % 9999 + 1;
+      try { localStorage.setItem("rnf_demo_no", String(number)); } catch (e) { /* storage blocked */ }
+      D.receipt = makeReceipt(number, D.people); D.receiptCanvas = drawReceipt(D.receipt, D.photo);
+      D.timer = setTimeout(() => { if (D.state === "printing") { D.state = "done"; showReceipt(); } }, 2400);
+    },
+    copy() { if (D.state !== "done") fail("Not now"); D.copyReady = true; hideReceipt(); },
+    end() { reset(); },
+    ping() { touch(); },
+  };
+
+  /* ---------------- receipt viewer (stands in for the printer) ---------------- */
+  function showReceipt() {
+    const v = el("rcptView"); if (!v || !D.receiptCanvas) return;
+    const c = el("rcptCanvas"); c.width = D.receiptCanvas.width; c.height = D.receiptCanvas.height;
+    c.getContext("2d").drawImage(D.receiptCanvas, 0, 0); v.classList.add("on"); el("rcptScroll").scrollTop = 0;
+  }
+  function hideReceipt() { const v = el("rcptView"); if (v) v.classList.remove("on"); }
+  function save(canvas, name) {
+    const a = document.createElement("a"); a.href = canvas.toDataURL("image/png"); a.download = name; document.body.append(a); a.click(); a.remove();
+  }
+
+  return {
+    async api(path, body) {
+      const m = /^\/api\/kiosk\/(\w+)/.exec(path); if (!m) throw new Error("Not found");
+      if (m[1] !== "state") { if (!actions[m[1]]) throw new Error("Not found"); actions[m[1]](body || {}); }
+      return publicState();
+    },
+    camStart() { cancelAnimationFrame(cam.raf); cam.t0 = performance.now(); frame(); },
+    camStop() { cancelAnimationFrame(cam.raf); },
+    photoURL: () => D.photoURL,
+    qr: which => QR[which],
+    hideReceipt,
+    saveReceipt: () => D.receiptCanvas && save(D.receiptCanvas, "resibo-demo.png"),
+    savePhoto: () => D.photo && save(D.photo, "photo-demo.png"),
+    about() { if (window.banner) window.banner("Demo ito: nasa browser mo lang ang lahat. Walang upload ng photo."); },
+    poolCounts: () => ({stores: POOL.stores.length, items: POOL.items.length, closings: POOL.closings.length, hulas: POOL.hulas.length}),
+  };
+})();
+
+</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let S = null;                       // last server state
+let shown = "";                     // screen currently visible
+let counting = false;               // countdown running
+let autoEnd = null;                 // timer to leave the done screen
+let busy = false;
+
+// --- layout: wide or tall follows the real screen shape; "rotate" (admin setting) turns the whole page
+let ROT = 0;
+function fit(){
+  const vw = innerWidth, vh = innerHeight, swap = ROT % 180 !== 0;
+  const w = swap ? vh : vw, hgt = swap ? vw : vh, st = $("stage");
+  st.style.cssText = "position:fixed;width:" + w + "px;height:" + hgt + "px;left:" + ((vw - w) / 2) + "px;top:" +
+    ((vh - hgt) / 2) + "px;transform:" + (ROT ? "rotate(" + ROT + "deg)" : "none") + ";transform-origin:50% 50%;" +
+    "--sw:" + w + "px;--sh:" + hgt + "px";
+  document.body.classList.toggle("portrait", w < hgt);
+}
+function setRot(r){ r = [0, 90, 180, 270].includes(r) ? r : 0; if (r !== ROT || !$("stage").style.width){ ROT = r; fit(); } }
+addEventListener("resize", fit);
+let soloPick = false;              // solo confirmation is showing (server still in "people")
+
+function show(name){
+  if (shown === name) return;
+  document.querySelectorAll(".screen").forEach(e => e.classList.toggle("on", e.id === name));
+  shown = name;
+  if (name === "shoot"){ $("cam").classList.toggle("mirror", !!(S && S.mirror)); DEMO.camStart(); }
+  else { DEMO.camStop(); }
+  if (name === "review"){ $("photo").src = DEMO.photoURL(); }
+  if (name === "copy"){
+    $("qrWifi").src = DEMO.qr("wifi");
+    $("qrUrl").src = DEMO.qr("url");
+  }
+}
+
+function banner(msg){
+  const b = $("banner");
+  if (!msg){ b.classList.remove("on"); return; }
+  b.textContent = msg; b.classList.add("on");
+  clearTimeout(banner.t); banner.t = setTimeout(() => b.classList.remove("on"), 5000);
+}
+
+async function api(path, body){ return DEMO.api(path, body); }
+
+async function act(name, body){
+  if (busy) return;
+  busy = true;
+  try { S = await api("/api/kiosk/" + name, body || {}); render(); }
+  catch (e){ banner(e.message); }
+  finally { busy = false; }
+}
+
+function render(){
+  if (!S) return;
+  const biz = S.business || "";
+  $("bizLine").textContent = biz ? "sa " + biz : "";
+  let info = "";
+  if (S.require_coin){
+    info = S.coin_error ? S.coin_error :
+      (S.credit >= S.price ? "Credit: P" + S.credit + " - tap to start!" : "Insert P" + S.price + " para makapag-start");
+  }
+  $("coinInfo").textContent = info;
+  $("startBtn").disabled = !S.can_start;
+  $("retakeBtn").style.display = S.retakes_left > 0 ? "" : "none";
+  $("retakeLeft").textContent = S.retakes_left > 1 ? "(" + S.retakes_left + ")" : "";
+  $("copyBtn").style.display = S.copy_enabled ? "" : "none";
+  $("ssid").textContent = S.ssid || "";
+  $("copyNote").textContent = "Link expires in " + S.ttl_minutes + " minutes. Photo lang, walang humor.";
+  if (S.error) banner(S.error);
+
+  switch (S.state){
+    case "idle": soloPick = false; show("idle"); counting = false; clearTimeout(autoEnd); autoEnd = null; break;
+    case "people": show(soloPick ? "solo" : "people"); break;
+    case "shoot": show("shoot"); startCountdown(); break;
+    case "review": show("review"); break;
+    case "printing": show("printing"); break;
+    case "done":
+      if (shown !== "copy") show("done");
+      if (!autoEnd) autoEnd = setTimeout(() => act("end"), S.copy_enabled ? 90000 : 12000);
+      if (S.copy_ready) show("copy");
+      break;
+  }
+}
+
+async function startCountdown(){
+  if (counting) return;
+  counting = true;
+  const n = S.countdown || 3;
+  for (let i = n; i > 0; i--){
+    if (!counting) return;
+    $("count").textContent = i;
+    $("shootTip").style.opacity = i === n ? 1 : 0;
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  if (!counting) return;
+  $("count").textContent = "";
+  const f = $("flash"); f.classList.add("on"); setTimeout(() => f.classList.remove("on"), 60);
+  counting = false;
+  await act("capture");
+}
+
+async function poll(){
+  try { S = await api("/api/kiosk/state"); setRot(S.rotate); render(); } catch (e) { /* server restarting */ }
+  setTimeout(poll, 700);
+}
+
+// --- buttons
+$("startBtn").onclick = () => act("start");
+document.querySelectorAll("#people .btn").forEach(b => b.onclick = () => {
+  const n = +b.dataset.n;
+  if (n === 1) { soloPick = true; show("solo"); } else act("people", {n});
+});
+$("soloYes").onclick = () => { soloPick = false; act("people", {n: 1}); };
+$("soloNo").onclick = () => { soloPick = false; show("people"); };
+$("printBtn").onclick = () => act("print");
+$("retakeBtn").onclick = () => { counting = false; act("retake"); };
+$("copyBtn").onclick = () => act("copy");
+$("doneBtn").onclick = () => act("end");
+$("copyDone").onclick = () => act("end");
+
+// --- admin: small touch button on the idle screen; the PIN pad is on the admin page
+$("adminBtn").onclick = () => DEMO.about();
+$("rcptClose").onclick = () => DEMO.hideReceipt();
+$("rcptSave").onclick = () => DEMO.saveReceipt();
+$("demoPhoto").onclick = () => DEMO.savePhoto();
+document.addEventListener("contextmenu", e => e.preventDefault());
+
+fit();
+poll();
+</script>
+</body>
+</html>

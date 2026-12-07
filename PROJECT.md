@@ -131,3 +131,4 @@ Business and content:
 - Do not commit customer photos or secrets (admin PIN, keys).
 
 - Screen orientation: the kiosk and admin pages follow the real screen shape (wide or tall) by themselves. If the screen is mounted turned, set Screen rotation in admin (Business). It rotates the page in the browser (CSS), so no OS or touch-matrix change is needed. Simulated at 1024x600 and 600x1024 with real clicks; NOT yet verified on the real touch panel.
+- Browser demo: `demo/index.html` (built by `tools/build_demo.py` from ui/kiosk.html + content/humor, tested in Chrome at phone and tablet size, camera path tested with Chrome's fake camera only). For showing the product to buyers; it is not the booth software.
