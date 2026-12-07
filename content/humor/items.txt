@@ -106,6 +106,12 @@ Countdown 3-2-1 (may dayaan)|0
 [solo] Ikaw na ang buong tropa|0
 [solo] Me time (premium)|0
 [solo] Confidence (full charge)|0
+[solo] Yakap mula sa tropa (virtual)|0
+[solo] Tapang mag-isa (premium)|0
+[solo] Self-love (walang expiry)|0
+[solo] Good vibes na pang-share|0
+[solo] Ikaw ang main character|0
+[solo] Peace of mind (libre)|0
 [duo] Bestfriend (set of 2)|0
 [duo] Two people, one brain cell|0
 [duo] Magka-sync na tawa|0

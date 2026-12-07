@@ -42,6 +42,18 @@ Someone will tag everyone here. Prepare.
 [solo] You came alone, but you'll leave with a story.
 [solo] Solo ka ngayon, but the tropa is just a text away.
 [solo] This {araw}, ikaw ang bida. Walang kokontra.
+[solo] Hindi ka nag-iisa. May taong iniisip ka ngayon.
+[solo] The best company is you at your best. Ayan, nahuli ka.
+[solo] Konting tapang lang, and good things find you.
+[solo] Someone will message you soon. Be ready to smile.
+[solo] Hindi kailangan ng crowd para maging masaya.
+[solo] You're allowed to be proud of yourself today.
+[solo] Ang pagpunta mag-isa is brave. Ang pag-ngiti is legend.
+[solo] A friendship is waiting to start with one hello.
+[solo] Bukas, mas magaan ang pakiramdam mo. Promise ng resibo.
+[solo] Ikaw ang tropa na kailangan ng iba. Hindi mo lang alam.
+[solo] Next {araw}, may kasama ka na dito. Mark the date.
+[solo] Small day, big heart. Tuloy lang.
 [duo] Dalawa kayo ngayon, pero mas marami ang mag-aasaran later.
 [duo] One of you is louder. Alam na ninyo kung sino.
 [duo] Magkaibigan pa rin kayo sa {years} years. Promise.

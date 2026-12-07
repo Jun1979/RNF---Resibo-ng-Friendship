@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<title>Resibo ng Friendship</title>
+<title>Resibo ng Pagkakaibigan</title>
 <style>
 :root{
   --bg:#fff3d1; --ink:#1d1a16; --red:#d62839; --yellow:#ffc93c; --blue:#1d4e89; --paper:#fffdf7;
@@ -92,11 +92,12 @@ p{margin:0;font-size:clamp(16px,3.2vmin,28px);line-height:1.3}
 <body>
 <div id="app">
   <section class="screen col on" id="idle">
-    <span class="tag" id="brand">RESIBO NG FRIENDSHIP</span>
-    <h1 id="title">Resibo ng Friendship</h1>
-    <p>Kuha ng photo, may resibo ka pa. Libre ang tawa!</p>
+    <span class="tag">OFFICIAL TROPA RECEIPT</span>
+    <h1 id="title">RESIBO NG PAGKAKAIBIGAN</h1>
+    <p>May picture ka na, may resibo ka pa. Walang bayad ang saya!</p>
+    <p class="small" id="bizLine"></p>
     <p class="small" id="coinInfo"></p>
-    <button class="btn" id="startBtn">TAP TO START</button>
+    <button class="btn" id="startBtn">Tap to start!</button>
   </section>
 
   <section class="screen col" id="people">
@@ -107,6 +108,15 @@ p{margin:0;font-size:clamp(16px,3.2vmin,28px);line-height:1.3}
       <button class="btn" data-n="2">2</button>
       <button class="btn" data-n="3">3</button>
       <button class="btn" data-n="4">4+</button>
+    </div>
+  </section>
+
+  <section class="screen col" id="solo">
+    <h2>Solo ka lang?</h2>
+    <p>Mas masaya ang may kabonding. Pwede mong tawagin ang kaibigan mo, o ituloy na natin.</p>
+    <div class="row">
+      <button class="btn" id="soloYes">Ok lang, tuloy!</button>
+      <button class="btn alt" id="soloNo">Hihintayin ko ang kasama</button>
     </div>
   </section>
 
@@ -161,6 +171,7 @@ let counting = false;               // countdown running
 let autoEnd = null;                 // timer to leave the done screen
 let taps = 0, tapTimer = null;
 let busy = false;
+let soloPick = false;              // solo confirmation is showing (server still in "people")
 
 function show(name){
   if (shown === name) return;
@@ -202,8 +213,7 @@ async function act(name, body){
 function render(){
   if (!S) return;
   const biz = S.business || "";
-  $("title").textContent = biz || "Resibo ng Friendship";
-  $("brand").textContent = biz ? "RESIBO NG FRIENDSHIP" : "PHOTO + RESIBO";
+  $("bizLine").textContent = biz ? "sa " + biz : "";
   let info = "";
   if (S.require_coin){
     info = S.coin_error ? S.coin_error :
@@ -219,8 +229,8 @@ function render(){
   if (S.error) banner(S.error);
 
   switch (S.state){
-    case "idle": show("idle"); counting = false; clearTimeout(autoEnd); autoEnd = null; break;
-    case "people": show("people"); break;
+    case "idle": soloPick = false; show("idle"); counting = false; clearTimeout(autoEnd); autoEnd = null; break;
+    case "people": show(soloPick ? "solo" : "people"); break;
     case "shoot": show("shoot"); startCountdown(); break;
     case "review": show("review"); break;
     case "printing": show("printing"); break;
@@ -256,7 +266,12 @@ async function poll(){
 
 // --- buttons
 $("startBtn").onclick = () => act("start");
-document.querySelectorAll("#people .btn").forEach(b => b.onclick = () => act("people", {n: +b.dataset.n}));
+document.querySelectorAll("#people .btn").forEach(b => b.onclick = () => {
+  const n = +b.dataset.n;
+  if (n === 1) { soloPick = true; show("solo"); } else act("people", {n});
+});
+$("soloYes").onclick = () => { soloPick = false; act("people", {n: 1}); };
+$("soloNo").onclick = () => { soloPick = false; show("people"); };
 $("printBtn").onclick = () => act("print");
 $("retakeBtn").onclick = () => { counting = false; act("retake"); };
 $("copyBtn").onclick = () => act("copy");

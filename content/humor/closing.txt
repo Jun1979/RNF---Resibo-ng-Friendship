@@ -60,6 +60,14 @@ Come back when kulang ang saya.
 [solo] Mag-isa ka man, may tropa ka dito.
 [solo] Next time, isama mo ang barkada!
 [solo] Solo mo ito, pero ikaw pa rin ang bida.
+[solo] Hindi ka nag-iisa, suki. Welcome sa tropa.
+[solo] Be kind to yourself today. Libre yan.
+[solo] Isang ngiti mo, may nagbago na sa araw ko.
+[solo] Balik ka with a friend. Sagot ng resibo ang tawa.
+[solo] Proud kami sa'yo. Seryoso.
+[solo] Ingat ka, suki. May naghihintay na magandang balita.
+[solo] Good things happen to people who show up. Ikaw yan.
+[solo] Ikaw ang paborito naming customer ngayong {oras}.
 [duo] Dalawa lang kayo pero parang isang barkada.
 [duo] Best friends, certified ng tindahan.
 [duo] Two of you, one very loud friendship.
