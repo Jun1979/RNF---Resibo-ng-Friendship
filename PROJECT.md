@@ -72,6 +72,16 @@ The first sample was about 1,470 px tall, which is too long.
 - Safety: listens on 127.0.0.1 only; rejects other Host headers; POST needs `X-RNF: 1`; text is always shown as text (no HTML injection); same validation as the built-in files.
 - NOT done yet: the admin PIN and the Ctrl+Shift+Alt+S hotkey that opens this page (they belong to the kiosk UI), and serving the page from the kiosk's own backend.
 
+### Planned: optional soft color copy (not built)
+
+Idea from the owner, inspired by a competitor ad (a booth with a color preview and a QR digital copy; what it actually prints was not verified). After the receipt prints, the screen offers "Want a soft colored copy? Scan this". The customer's phone gets the color photo only, with no humor text.
+
+- Decided: receipt prints first; the offer comes after. Image only (no humor text). Optional per buyer, off by default, switch in the hidden admin screen.
+- Privacy (matches "photos are not stored by default"): the photo is kept only if the customer taps yes; one-time random link; deleted after download or after about 10 minutes; no gallery or listing.
+- Delivery is OPEN: a Wi-Fi hotspot on the booth (offline, preferred) vs uploading to the internet (hosting cost, more privacy risk, not preferred). Whether the mini PC and its Wi-Fi adapter can run a hotspot is unverified.
+- Maybe later: small buyer logo in the corner of the color copy (owner decides).
+- A color PRINT would need a different printer type (dye-sub or ZINK) and dearer paper; prices not checked. The thermal printer stays black and white.
+
 ### Tests
 
 `python3 -m pytest app -q` (121 tests): parsing and validation, tags and context, no-repeat picker, boost, custom store (tampered or corrupt file, import/export), HTTP API and safety rules, preview, a no-clipping stress test of every humor line at both paper widths, and a Code128 cross-check against reportlab. The admin page was also driven in a real Chrome (add/delete/disable/import controls, XSS attempt, error states) with screenshots checked by eye at 1024x600 and 390 px wide.
