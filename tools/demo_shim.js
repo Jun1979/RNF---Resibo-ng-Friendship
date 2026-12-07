@@ -21,6 +21,7 @@ const DEMO = (() => {
   function ctxOf(when, people) {
     const tags = new Set();
     if (people) tags.add(people === 1 ? "solo" : people === 2 ? "duo" : people === 3 ? "trio" : "group");
+    if (people >= 2) tags.add("many");
     tags.add(timeTag(when.getHours()));
     const wd = (when.getDay() + 6) % 7;
     tags.add(wd >= 5 ? "weekend" : "weekday");
@@ -31,6 +32,7 @@ const DEMO = (() => {
   }
   const fits = (l, c) => l.g.every(t => c.tags.has(t)) && (!l.n.includes("people") || !!c.people);
   const fill = (l, c) => l.n.length ? l.t.replace(/\{(\w+)\}/g, (m, k) => (k in c.vals ? c.vals[k] : m)) : l.t;
+  const SPECIFIC = new Set(["duo", "trio", "group"]);
   const recent = {stores: [], items: [], closings: [], hulas: []};
   function pick(kind, lines, c, k = 1, exclude = new Set()) {
     const ok = lines.filter(l => fits(l, c) && !exclude.has(l.t));
@@ -39,7 +41,7 @@ const DEMO = (() => {
     let pool = fresh.length >= Math.min(k, ok.length) ? fresh : ok;
     const out = [];
     for (let i = 0; i < Math.min(k, pool.length); i++) {
-      const w = pool.map(l => (l.g.length ? 4 : 1));
+      const w = pool.map(l => (l.g.some(t => SPECIFIC.has(t)) ? 6 : l.g.length ? 3 : 1));
       let r = Math.random() * w.reduce((a, b) => a + b, 0), idx = 0;
       while (idx < w.length - 1 && (r -= w[idx]) >= 0) idx++;
       out.push(pool[idx]); pool = pool.filter((_, j) => j !== idx);
@@ -131,7 +133,7 @@ const DEMO = (() => {
     }
     rule();
     center(`TOTAL:  ${money(r.items.reduce((a, i) => a + i.qty * i.cents, 0))}`, ft); y += 6;
-    if (r.hula) { center(`HULA: ${r.hula}`, fi); y += 6; }
+    if (r.hula) { center(`REMINDER: ${r.hula}`, fi); y += 6; }
     center(r.closing, fb);
     const out = document.createElement("canvas"); out.width = W; out.height = Math.ceil(y + pad);
     const o = out.getContext("2d"); o.fillStyle = "#fff"; o.fillRect(0, 0, W, out.height); o.drawImage(cv, 0, 0);
@@ -231,7 +233,6 @@ const DEMO = (() => {
     qr: which => QR[which],
     hideReceipt,
     saveReceipt: () => D.receiptCanvas && save(D.receiptCanvas, "resibo-demo.png"),
-    savePhoto: () => D.photo && save(D.photo, "photo-demo.png"),
     about() { if (window.banner) window.banner("Demo ito: nasa browser mo lang ang lahat. Walang upload ng photo."); },
     poolCounts: () => ({stores: POOL.stores.length, items: POOL.items.length, closings: POOL.closings.length, hulas: POOL.hulas.length}),
   };

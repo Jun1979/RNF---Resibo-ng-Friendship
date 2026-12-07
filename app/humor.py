@@ -37,9 +37,10 @@ KINDS = ("stores", "items", "closings", "hulas")
 FILES = {"stores": "store_names.txt", "items": "items.txt",
          "closings": "closing.txt", "hulas": "hula.txt"}
 KIND_LABEL = {"stores": "Store names", "items": "Items",
-              "closings": "Closing lines", "hulas": "Hula (fortune)"}
+              "closings": "Closing lines", "hulas": "Reminders"}
 
-PEOPLE_TAGS = frozenset({"solo", "duo", "trio", "group"})
+PEOPLE_TAGS = frozenset({"solo", "many", "duo", "trio", "group"})
+SPECIFIC_PEOPLE = frozenset({"duo", "trio", "group"})   # narrower than "many": favored
 TIME_TAGS = frozenset({"umaga", "tanghali", "hapon", "gabi"})
 DAY_TAGS = frozenset({"weekend", "weekday"})
 TAGS = PEOPLE_TAGS | TIME_TAGS | DAY_TAGS
@@ -424,6 +425,8 @@ class Context:
         t = set()
         if self.people:
             t.add({1: "solo", 2: "duo", 3: "trio"}.get(self.people, "group"))
+            if self.people >= 2:
+                t.add("many")          # two or more: group wording
         t.add(time_tag(self.when.hour))
         t.add("weekend" if self.when.weekday() >= 5 else "weekday")
         return frozenset(t)
@@ -438,7 +441,9 @@ class Context:
         return v
 
     def fits(self, line: Line) -> bool:
-        if not line.tags <= self.tags:
+        # Group size unknown (CLI, tests): ignore the people tags so a line is still found.
+        need = line.tags if self.people else line.tags - PEOPLE_TAGS
+        if not need <= self.tags:
             return False
         return "people" not in line.needs or bool(self.people)
 
@@ -471,8 +476,8 @@ class Picker:
         pool = fresh if len(fresh) >= min(k, len(ok)) else ok
         chosen: list[Line] = []
         for _ in range(min(k, len(pool))):
-            weights = [(4 if l.tags else 1) * (boost if l.custom else 1)
-                       for l in pool]
+            weights = [(6 if l.tags & SPECIFIC_PEOPLE else 3 if l.tags else 1)
+                       * (boost if l.custom else 1) for l in pool]
             c = rng.choices(pool, weights)[0]
             chosen.append(c)
             pool = [l for l in pool if l is not c]

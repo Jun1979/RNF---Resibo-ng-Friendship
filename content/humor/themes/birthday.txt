@@ -2,5 +2,7 @@
 1x Edad (isang taon na naman)|0
 Wish na sana matupad|0
 Handa (pang-isang pamilya)|0
-Happy birthday! Libre ang ngiti.
-Isang taon pa, mas maganda pa rin.
+[many] Happy birthday! Libre ang ngiti, para sa inyong lahat.
+[many] Isang taon pa, mas maganda pa rin kayo.
+[solo] Happy birthday! Libre ang ngiti.
+[solo] Isang taon pa, mas maganda ka pa rin.

@@ -51,26 +51,26 @@ The first sample was about 1,470 px tall, which is too long.
 
 ### Receipt generator (built: `app/receipt.py`, `app/humor.py`)
 
-- Picks a store name, 4-6 distinct items (qty 1-3), a total, a **hula** (friendship fortune) and a closing line. Optional `--theme` (birthday, kasal, debut, barkada, graduation) guarantees 2 themed items and a themed closing line.
-- Layouts: `short` (default: store, number and date, small photo, items, total, hula, closing; about 105-130 mm of paper at 203 dpi) and `full` (the approved sample plus hula, Code128 barcode, about 190 mm). Width in dots: 576 = 80 mm paper, 384 = 58 mm paper (printer width still unmeasured, so both are tested).
+- Picks a store name, 4-6 distinct items (qty 1-3), a total, a **reminder** (friendly paalala, printed as `REMINDER:`) and a closing line. Optional `--theme` (birthday, kasal, debut, barkada, graduation) guarantees 2 themed items and a themed closing line.
+- Layouts: `short` (default: store, number and date, small photo, items, total, reminder, closing; about 105-130 mm of paper at 203 dpi) and `full` (the approved sample plus reminder, Code128 barcode, about 190 mm). Width in dots: 576 = 80 mm paper, 384 = 58 mm paper (printer width still unmeasured, so both are tested).
 - Item price `0` prints `LIBRE`, so every total is `P0.00` until priced items exist. Non-zero prices work and are tested.
 - Output is a 1-bit PIL image with a dithered photo. `app/printer.py` sends it to the printer as ESC/POS raster (simulated only so far).
 - Customer row defaults to `SUKI` (no personal names). The approved sample image has dummy names; do not copy them.
 - Needs Pillow (`app/requirements.txt`) and DejaVu Sans Mono on the kiosk (`fonts-dejavu-core`).
 
-### Humor pool and "hula" (so buyers never get bored)
+### Humor pool and reminders (so buyers never get bored)
 
-- Built-in pool in `content/humor`: 50 store names, 126 items, 74 closing lines, 57 hula lines (+ 25 theme lines). About 50 trillion distinct receipts. The pool is English-backbone Taglish; Bikol lines are NOT written yet (owner adds them, see below).
-- Lines can carry tags: people `solo duo trio group`, time `umaga tanghali hapon gabi`, day `weekend weekday`. A tagged line shows only when ALL its tags match and is picked 4x more often. Closing and hula lines can use `{people} {araw} {oras} {percent} {years}` so the receipt looks like it guessed their friendship.
+- Built-in pool in `content/humor`: 50 store names, 132 items, 102 closing lines, 76 reminder lines (+ theme lines). The reminder replaced the old HULA fortune: it is written as a nudge, not a prediction. About 50 trillion distinct receipts. The pool is English-backbone Taglish; Bikol lines are NOT written yet (owner adds them, see below).
+- Lines can carry tags: people `solo`, `many` (2 or more) and the narrower `duo trio group`, time `umaga tanghali hapon gabi`, day `weekend weekday`. A tagged line shows only when ALL its tags match; `duo/trio/group` lines are favored over `many`. **Audience rule:** every built-in closing and reminder carries a people tag, so one person (1) only gets one-person wording (ka/mo) and two or more only get group wording (kayo/ninyo); a test enforces this. Built-in items that sound group-only are tagged `many`. Your own untagged lines still fit any group size. Closing and reminder lines can use `{people} {araw} {oras} {percent} {years}` so the receipt looks like it guessed their friendship.
 - Idle screen copy (owner chose "Option 3"): label OFFICIAL TROPA RECEIPT, headline RESIBO NG PAGKAKAIBIGAN, subtitle "May picture ka na, may resibo ka pa. Walang bayad ang saya!", button "Tap to start!". The buyer's business name shows as "sa <name>".
-- Solo: tapping "1" asks "Solo ka lang? Mas masaya ang may kabonding" with "Ok lang, tuloy!" or "Hihintayin ko ang kasama" (back to the count). Solo receipts use heartwarming, still-cool lines (12 hula, 8 closing, 6 item lines tagged solo; drafts for the owner to review). Automatic solo detection from the camera is NOT built (unreliable, unverified); the touch question does the job.
+- Solo: tapping "1" asks "Solo ka lang? Mas masaya ang may kabonding" with "Ok lang, tuloy!" or "Hihintayin ko ang kasama" (back to the count). Solo receipts use heartwarming, still-cool lines (solo-only closing and reminder lines; drafts for the owner to review). Automatic solo detection from the camera is NOT built (unreliable, unverified); the touch question does the job.
 - "How many are in the photo" comes from the touch UI asking "Ilan kayo?" (1, 2, 3, 4+). Not detected from the photo; face counting was left out because it is unreliable and unverified. If unknown, the receipt just uses generic lines.
-- No-repeat memory: recent store/item/closing/hula picks are skipped (history file, optional).
-- Buyer's own lines (`data/humor_custom.json`, gitignored, per machine): add store names, items, closing and hula lines with tags and prices; switch built-in lines off; "custom-only" mode; own lines show up N times more often (setting, default 3, max 10); export/import backup. Invalid lines are rejected with a clear message; a corrupt file is moved aside so the kiosk still starts.
+- No-repeat memory: recent store/item/closing/reminder picks are skipped (history file, optional).
+- Buyer's own lines (`data/humor_custom.json`, gitignored, per machine): add store names, items, closing and reminder lines with tags and prices; switch built-in lines off; "custom-only" mode; own lines show up N times more often (setting, default 3, max 10); export/import backup. Invalid lines are rejected with a clear message; a corrupt file is moved aside so the kiosk still starts.
 
 ### Humor admin (built, now inside the PIN admin)
 
-Humor tab of `ui/admin.html` through `/api/admin/humor/*`: Store names / Items / Closing / Hula tabs, tag chips, auto-fill buttons, built-in list with on/off switches and search, Settings and backup (file picker, no typed paths), and a live receipt preview that also shows the buyer's logo and promo QR. The old standalone `admin_server.py` was removed (it had no PIN).
+Humor tab of `ui/admin.html` through `/api/admin/humor/*`: Store names / Items / Closing / Reminder tabs, tag chips, auto-fill buttons, built-in list with on/off switches and search, Settings and backup (file picker, no typed paths), and a live receipt preview that also shows the buyer's logo and promo QR. The old standalone `admin_server.py` was removed (it had no PIN).
 
 Safety of the whole server: 127.0.0.1 only; Host header must be localhost; every POST needs `X-RNF: 1`; everything under `/api/admin` needs the PIN session token; text is shown as text (no HTML injection); same validation as the built-in lines.
 
@@ -108,8 +108,8 @@ Business and content:
 - Whether shops and sari-sari owners will buy (demand in Albay and Bicol).
 - Humor pool: all new lines are drafts written by Claude and need the owner's tone check. `Aling Nena's Photo Corner` reads like a personal name and `TINDAHAN NI AteNG` has odd casing; both can be switched off in the admin.
 - Bikol lines: none written. The owner adds them in Admin > Humor.
-- Whether buyers find the hula funny and personal (test at Infinity PC).
-- The `short` receipt grew to about 105-130 mm with the hula; with logo and promo QR it is longer. Watch paper cost.
+- Whether buyers find the reminders and closings funny and personal (test at Infinity PC).
+- The `short` receipt grew to about 105-130 mm with the reminder; with logo and promo QR it is longer. Watch paper cost.
 - A rare 404 on one resource was seen once in a portrait Chrome run and not reproduced.
 
 ## Next steps

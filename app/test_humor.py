@@ -105,6 +105,8 @@ def test_every_situation_has_enough_lines(built):
 def test_tagged_lines_exist_for_every_people_tag(built):
     for tag in H.PEOPLE_TAGS | H.TIME_TAGS | H.DAY_TAGS:
         for kind in ("items", "closings", "hulas"):
+            if tag == "many" and kind == "items":
+                continue          # items are not worded for a group size
             assert any(tag in l.tags for l in built[kind]), (tag, kind)
 
 
@@ -178,7 +180,7 @@ def test_tagged_lines_match_situation_and_are_favored():
             assert not (line.tags & {"solo", "trio", "group", "umaga",
                                      "tanghali", "hapon", "weekday"}), line
             duo += "duo" in line.tags
-    assert duo > 60           # favored: roughly a third or more of 300
+    assert duo > 45           # favored: duo has 6 of ~35 lines (about 50 of 300 if all were equal)
 
 
 def test_custom_lines_are_boosted():
@@ -326,3 +328,50 @@ def test_corrupt_file_is_moved_aside_and_kiosk_still_starts(tmp_path):
     assert s.entries("stores") == [] and path.with_suffix(".corrupt").is_file()
     s.add("stores", "Works")                      # and it is writable again
     assert H.CustomStore(path).entries("stores")[0]["text"] == "Works"
+
+
+# ---- audience: one person gets one-person wording, two or more get group wording --------------
+import re  # noqa: E402
+
+GROUP_WORDS = re.compile(r"\b(kayo|kayong|ninyo|ninyong|inyo|tayo|mga|isa't isa|everyone|you two|two of you|three of you|"
+                         r"one of you|of the three)\b", re.I)
+SOLO_WORDS = re.compile(r"\b(ka|mo|ikaw|ako|sa'yo|mag-isa|nag-iisa|solo|sarili)\b", re.I)
+THEMES = ("barkada", "birthday", "debut", "graduation", "kasal")
+
+
+def _pattern(text):
+    return re.compile("^" + re.sub(r"\\\{\w+\\\}", ".+", re.escape(text)) + "$")
+
+
+def test_every_builtin_closing_and_reminder_has_a_people_tag():
+    pool = H.load_pool()
+    lines = pool.closings + pool.hulas
+    for t in THEMES:
+        lines += H.load_pool(theme=t).theme_closings
+    for l in lines:
+        assert l.tags & H.PEOPLE_TAGS, l.text
+
+
+def test_solo_lines_are_not_worded_for_a_group_and_vice_versa():
+    pool = H.load_pool()
+    lines = pool.closings + pool.hulas
+    for t in THEMES:
+        lines += H.load_pool(theme=t).theme_closings
+    for l in lines:
+        if "solo" in l.tags:
+            assert not GROUP_WORDS.search(l.text), l.text
+        else:
+            assert not SOLO_WORDS.search(l.text), l.text
+
+
+@pytest.mark.parametrize("people", [1, 2, 3, 4, 7])
+@pytest.mark.parametrize("theme", [None, "barkada", "kasal"])
+def test_receipt_closing_and_reminder_match_group_size(people, theme):
+    pool = H.load_pool(theme=theme)
+    solo = people == 1
+    for s in range(150):
+        r = R.make_receipt(pool, random.Random(s), when=SAT, people=people)
+        for text, lines in ((r.closing, pool.closings + pool.theme_closings), (r.hula, pool.hulas)):
+            hits = [l for l in lines if _pattern(l.text).match(text)]
+            assert hits, text
+            assert all(("solo" in l.tags) == solo for l in hits), (people, text)

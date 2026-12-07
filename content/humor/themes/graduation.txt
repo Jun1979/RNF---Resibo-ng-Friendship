@@ -2,5 +2,7 @@
 Diploma (pinaghirapan)|0
 Toga na pang-isang araw|0
 Puyat noong finals|0
-Congrats, graduate! Libre ang pagmamalaki.
-Tapos na ang aral, simula na ng pagod. Joke lang!
+[many] Congrats, mga graduate! Libre ang pagmamalaki.
+[many] Tapos na ang aral, simula na ng pagod. Joke lang!
+[solo] Congrats, graduate! Libre ang pagmamalaki.
+[solo] Tapos na ang aral mo, simula na ng pagod. Joke lang!

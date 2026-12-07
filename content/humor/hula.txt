@@ -1,85 +1,89 @@
-# "Hula" lines: the friendship fortune printed on the receipt. This is the surprise part.
-# Keep each line about 70 characters or less (it prints in 2 lines on the short receipt). The word HULA is added by the printer..
-# Optional tags at the start: [solo] [duo] [trio] [group] [umaga] [tanghali] [hapon] [gabi] [weekend] [weekday]
-# A tagged line only shows when ALL its tags match, and tagged lines are favored over generic ones.
-# Placeholders (filled in when printing, so every receipt feels personal):
-#   {people}  number of people in words (isa, dalawa, tatlo...)  - only used when the group size is known
-#   {araw}    day of the week (Lunes... Linggo)
-#   {oras}    umaga / tanghali / hapon / gabi
-#   {percent} a number from 90 to 100
-#   {years}   a number: 5, 10, 15 ... 40
+# Reminder lines: the friendly "paalala" printed under the total (the receipt adds the word REMINDER:).
+# (The file keeps its old name hula.txt; the kind is called "hulas" inside the software.)
+# Write each one as a reminder or a small nudge, about 100 characters or less (it prints in 2-3 lines).
+# EVERY built-in line carries a people tag, so it always fits who is in the photo:
+#   [solo]  one person alone (no "kayo/ninyo/one of you")      [many]  two or more people (no "ka/mo/ikaw")
+#   [duo] [trio] [group] are narrower versions of [many]. You can add a time or day tag too, e.g. [many gabi] text
+#   Time/day tags: [umaga] [tanghali] [hapon] [gabi] [weekend] [weekday]
+# A tagged line only shows when ALL its tags match.
+# Placeholders (filled in when printing): {people} {araw} {oras} {percent} {years}
 
-# --- general ---
-You'll still be friends after {years} years. May resibo na.
-Your compatibility today is {percent}%. Verified ng tindahan.
-This {araw}, a brand new inside joke is born.
-Someone here will say "isa pa nga!" in 3... 2... 1...
-Someone will send this photo to the group chat tonight.
-One of you will say "Hindi ako nakangiti diyan." You were.
-This will become somebody's profile picture. Watch.
-One of you will suggest kain muna after this.
-Next lakad, one of you will be late. We all know who.
-The first one to say "uwi na tayo" will not go home.
-Nobody paid, pero may utang na tawa ang lahat.
-Lose this receipt and you'll be back for another one.
-You'll argue later kung sino ang pinaka-photogenic.
-Someone will ask "Sino magtatago ng resibo?" Nobody will answer.
-This {araw} {oras} will be remembered. Pramis.
-A reunion you haven't planned yet is coming. Abangan.
-One of you will repeat this story in {years} years.
-Someone will say "Bukas ulit?" Yes, bukas ulit.
-Your next group photo will be even better. Or worse. Same tawa.
-Tonight's tsismis will be about this picture.
-One of you will pretend na hindi masaya. Obvious naman.
-Sa susunod na pagkikita, kayo pa rin ang magkakasama. {percent}% sure.
-This photo will outlive three phone changes.
-Someone will ask for a retake. Request denied (joke).
-Someone will tag everyone here. Prepare.
-
-# --- people count ---
-[duo] Only you two know the real story behind this smile.
-[solo] Someone special will laugh when they see this.
-[solo] You came alone, but you'll leave with a story.
-[solo] Solo ka ngayon, but the tropa is just a text away.
+# --- 1 person ---
+[solo] Ipakita ito sa taong special sa'yo. Siguradong tatawa sila.
+[solo] Mag-isa kang dumating, pero may kwento kang iuuwi.
+[solo] Solo ka ngayon, pero isang text lang ang tropa.
 [solo] This {araw}, ikaw ang bida. Walang kokontra.
 [solo] Hindi ka nag-iisa. May taong iniisip ka ngayon.
-[solo] The best company is you at your best. Ayan, nahuli ka.
-[solo] Konting tapang lang, and good things find you.
-[solo] Someone will message you soon. Be ready to smile.
+[solo] Ang pinakamagandang kasama ay ikaw sa best mo. Ayan, nahuli ka.
+[solo] Konting tapang lang, at may magandang darating.
+[solo] I-check ang phone mamaya. Baka may magme-message sa'yo.
 [solo] Hindi kailangan ng crowd para maging masaya.
-[solo] You're allowed to be proud of yourself today.
-[solo] Ang pagpunta mag-isa is brave. Ang pag-ngiti is legend.
-[solo] A friendship is waiting to start with one hello.
-[solo] Bukas, mas magaan ang pakiramdam mo. Promise ng resibo.
-[solo] Ikaw ang tropa na kailangan ng iba. Hindi mo lang alam.
-[solo] Next {araw}, may kasama ka na dito. Mark the date.
+[solo] Pwede kang maging proud sa sarili mo ngayon.
+[solo] Ang pagpunta mag-isa ay brave. Ang pag-ngiti ay legend.
+[solo] Mag-hello ka sa iba. Doon nagsisimula ang friendship.
+[solo] Matulog ka nang maayos mamaya. Bukas, mas magaan na ang pakiramdam.
+[solo] Ikaw ang tropa na kailangan ng iba. Tandaan mo yan.
+[solo] Isama mo ang isang kaibigan next time. {araw} man o kahit anong araw.
 [solo] Small day, big heart. Tuloy lang.
-[duo] Dalawa kayo ngayon, pero mas marami ang mag-aasaran later.
-[duo] One of you is louder. Alam na ninyo kung sino.
-[duo] Magkaibigan pa rin kayo sa {years} years. Promise.
-[duo] You'll fight later, pero {percent}% bati agad.
-[duo] One of you will say "Ikaw kasi eh." The other will laugh.
-[duo] Best friends confirmed. Compatibility: {percent}%.
-[trio] One of the three of you is always late. Alam na.
-[trio] Someone will say "Ako na lang kukuha ng picture." Always the same one.
-[trio] Kayong {people}, laging may isang nasa gitna ng usapan.
-[trio] Three friends, one group chat, a thousand memes.
-[group] Kayong {people}, may isang laging wala sa group photo.
-[group] No one will win the debate kung saan kakain.
-[group] One group chat, {people} people, one thousand unread messages.
-[group] At least one of you blinked. Don't check, just enjoy.
-[group] Kayong {people}, lagi pa ring magkakasama sa next gala.
-[group] Someone will say "Isa pa, hindi ako kasama!"
+[solo] Uminom ka ng tubig at ngumiti ulit mamaya. Libre lang yan.
+[solo] Kumain ka nang maayos mamaya. Deserve mo yan.
+[solo] I-text mo ang kaibigang matagal mo nang hindi nakakausap.
+[solo] I-save mo ang photo na ito. Ikaw ito ngayong {araw}, at okay ka.
+[solo] Lakad-lakad ka pa mamaya. Maganda ang {oras}.
+[solo] Magpasalamat ka sa sarili mo ngayong {araw}. Marami kang nagawa.
+[solo] Ingat ka sa pag-uwi, suki. Hinihintay ka ng magandang gabi.
+[solo] Kung pagod ka, pahinga muna. Hindi mawawala ang ngiti mo.
+[solo umaga] Magandang umaga! Simulan ang araw nang may ngiti.
+[solo tanghali] Kumain ka muna ng tanghalian. Pagkatapos, tuloy ang laban.
+[solo hapon] Merienda time. Ikaw muna ang i-treat mo.
+[solo gabi] Pahinga ka na mamaya. Ginawa mo na ang best mo.
+[solo weekend] Enjoy mo ang weekend mo, may kasama ka man o wala.
+[solo weekday] Pahinga muna sa trabaho. Tama lang yan sa'yo.
 
-# --- time of day / day of week ---
-[umaga] Ang aga ng saya ninyo. Baka maghapon na ito.
-[umaga] Morning picture, afternoon tawanan, night na ang kwentuhan.
-[tanghali] Lunch muna after this. Wala nang ibang plano.
-[hapon] Merienda ang susunod ninyong plano.
-[hapon] Hapon pa lang, may kwento na kayong pang-gabi.
-[gabi] Gabi na pero may energy pa kayo. Respect.
-[gabi] Tonight, this {oras} will be the funny part of the story.
-[weekend] This weekend will be replayed in your memory. Dalawang beses.
-[weekend] Gala mode activated. See you next {araw}.
-[weekday] Ang {araw} na ito ay mas maganda kasi kasama ninyo ang tropa.
-[weekday] Small break from work, big alaala. Sulit.
+# --- 2 or more people ---
+[many] I-send ang photo na ito sa group chat bago magbago ang isip ninyo.
+[many] Itago ang resibo. Proof ito na masaya kayo ngayong {araw}.
+[many] Bayaran ang utang na tawa sa susunod na kita.
+[many] Walang magtatago ng resibo? Mag-draw na ng lots.
+[many] Sa susunod na lakad, bawal ma-late. (Joke. Late pa rin.)
+[many] I-frame ang photo bago ito maging profile picture ng iba.
+[many] Kainan muna after this. Wala nang ibang plano.
+[many] Bumalik after {years} years at ikumpara ang mga mukha.
+[many] Tandaan: kayo ang dahilan kung bakit masaya ang {araw} na ito.
+[many] Check ang photo: may nakapikit ba? Huwag na, masaya naman.
+[many] Mag-ipon ng kwento. Sa susunod na kita, kwentuhan agad.
+[many] I-tag lahat ng kasama sa photo. Walang iwanan.
+[many] Ang compatibility ninyo ngayon: {percent}%. Verified ng tindahan.
+[many] Isama ang kaibigang wala ngayon sa susunod. Makakarating din siya.
+[many] Ang resibong ito ay valid sa susunod na inside joke.
+[many] Mag-text ng "thank you" sa isa't isa mamaya. Libre lang yan.
+[many] Huwag kalimutang ngumiti ulit mamaya, kahit walang camera.
+[many] Itago ang tawa ngayong {oras}. Gagamitin ninyo ulit mamaya.
+[many] Bukas ulit? Oo, bukas ulit. Bawal kalimutan.
+[many] Magpa-print ulit sa susunod na birthday ninyo.
+[many] Ang pinakamagandang photo ay yung hindi ninyo plinano.
+[many] Gumawa ng bagong inside joke bago matapos ang {araw}.
+[many] Bago umuwi, bawat isa ay mag-share ng masayang alaala.
+[many] Magpasalamat sa tropa. Hindi kailangang may dahilan.
+[duo] Dalawa lang kayo ngayon. Siguraduhing may kwento para sa lahat later.
+[duo] Kapag nag-away kayo later, mag-sorry agad. {percent}% bati naman kayo.
+[duo] Kayong dalawa lang ang may alam ng buong kwento ng araw na ito.
+[duo] Magkaibigan pa rin kayo sa {years} years. I-text ito sa isa't isa.
+[duo] Kapag may nagturo ng sisi sa isa, magtawanan na lang.
+[duo] Sagot ng isa ang kain ngayon, ang isa naman sa susunod.
+[trio] Huwag iwanan ang isa sa gitna ng usapan. Isali sa chika.
+[trio] Isa sa inyong tatlo ang laging late. Hintayin siya, deserve naman.
+[trio] Tatlo kayo: ayusin ang group chat at mag-set ng next lakad.
+[trio] Magpalitan sa pagkuha ng photo sa susunod. Hindi laging iisa.
+[group] Kayong {people}: kumpletuhin ang attendance sa next gala.
+[group] Huwag mag-debate kung saan kakain. Mag-vote na lang.
+[group] Isang group chat, {people} tao: sagutin na ang unread messages.
+[group] Siguraduhing kasama ang lahat sa susunod na group photo.
+[group] I-tag lahat bago mag-post. Walang maiiwan.
+[group] Pagbigyan ang isa pang retake. Hindi pa tapos ang tawanan.
+[many umaga] Ang aga ng saya ninyo. Ingatan ang energy hanggang gabi.
+[many tanghali] Lunch muna after this. Wala nang ibang plano.
+[many hapon] Merienda ang susunod ninyong plano.
+[many gabi] Gabi na. Mag-ingat sa pag-uwi, sabay-sabay kung pwede.
+[many weekend] Gala mode. Planuhin na ang susunod ninyong {araw}.
+[many weekday] Pahinga muna sa trabaho. Sulit ang {araw} ninyo.

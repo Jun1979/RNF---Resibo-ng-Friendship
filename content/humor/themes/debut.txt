@@ -2,5 +2,7 @@
 18 Roses (hindi kasama ang tinik)|0
 Gown na pang-prinsesa|0
 Sayaw na nakakakaba|0
-Happy debut! Ikaw ang bida ngayong gabi.
-Walang bawian ng 18 taon.
+[many] Happy debut! Kayo ang kasama ng bida ngayong gabi.
+[many] Walang bawian ng 18 taon.
+[solo] Happy debut! Ikaw ang bida ngayong gabi.
+[solo] Walang bawian ng 18 taon, ikaw yan.

@@ -50,7 +50,6 @@ CSS = """
 #rcptView .btn{min-height:9vmin;font-size:clamp(16px,3.6vmin,28px);padding:1.2vmin 3vmin}
 #demoNote{max-width:90%}
 #adminBtn{cursor:default}
-#demoPhoto{margin-top:1vmin}
 """
 
 OVERLAY = """
@@ -78,8 +77,6 @@ def build() -> str:
             'Walang printer at walang upload ng photo.</p>')
     s = sub(s, '<button id="adminBtn" aria-label="Admin">Admin</button>', '<button id="adminBtn" aria-label="Demo">DEMO</button>')
     s = sub(s, '<div id="wait"><h2>Sandali lang...</h2></div>', '<div id="wait"><h2>Sandali lang...</h2></div>' + OVERLAY)
-    s = sub(s, '<button class="btn" id="copyDone">DONE</button>',
-            '<button class="btn alt" id="demoPhoto">Download colored photo (demo)</button>\n    <button class="btn" id="copyDone">DONE</button>')
     s = sub(s, '$("cam").src = "/camera.mjpg?t=" + Date.now(); }\n  else if ($("cam").getAttribute("src")){ $("cam").removeAttribute("src"); }',
             'DEMO.camStart(); }\n  else { DEMO.camStop(); }')
     s = sub(s, '$("photo").src = "/api/kiosk/photo.jpg?t=" + Date.now();', '$("photo").src = DEMO.photoURL();')
@@ -90,8 +87,7 @@ def build() -> str:
         raise SystemExit("demo build: api() was not replaced")
     s = sub(s, '$("adminBtn").onclick = () => { location.href = "/admin"; };',
             '$("adminBtn").onclick = () => DEMO.about();\n'
-            '$("rcptClose").onclick = () => DEMO.hideReceipt();\n$("rcptSave").onclick = () => DEMO.saveReceipt();\n'
-            '$("demoPhoto").onclick = () => DEMO.savePhoto();')
+            '$("rcptClose").onclick = () => DEMO.hideReceipt();\n$("rcptSave").onclick = () => DEMO.saveReceipt();')
     s = sub(s, '<script>\n"use strict";\nconst $ =', "<script>\n" + shim + "\n</script>\n<script>\n\"use strict\";\nconst $ =")
     return s
 

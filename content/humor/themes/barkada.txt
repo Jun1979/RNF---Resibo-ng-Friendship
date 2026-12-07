@@ -2,5 +2,7 @@
 Barkada (kumpleto, walang kulang)|0
 Tawanan na umaabot sa tiyan|0
 Inside joke (hindi puwedeng ipaliwanag)|0
-Isang group photo, isang libong alaala.
-Ang tunay na kayamanan: barkada.
+[many] Isang group photo, isang libong alaala.
+[many] Ang tunay na kayamanan: barkada.
+[solo] Isang litrato, isang alaala. Ikaw ang bida.
+[solo] Ang kaibigan mo, nasa isip mo. Ipakita ito sa kanila.

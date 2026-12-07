@@ -404,10 +404,10 @@ function securityView() {
 
 /* ---------- Humor (lines, preview, backup) ---------- */
 const KINDS = ["stores", "items", "closings", "hulas"];
-const SHORT = {stores: "Store names", items: "Items", closings: "Closing", hulas: "Hula"};
+const SHORT = {stores: "Store names", items: "Items", closings: "Closing", hulas: "Reminder"};
 const EXAMPLE = {stores: "e.g. Tindahan ng Tropa", items: "e.g. Tawa na hindi kayang i-delete",
-  closings: "e.g. Walang refund sa tawa.", hulas: "e.g. Someone here will say “isa pa nga!” in 3… 2… 1…"};
-const TAG_LABEL = {solo: "1 tao", duo: "2 tao", trio: "3 tao", group: "4 o higit pa", umaga: "umaga", tanghali: "tanghali",
+  closings: "e.g. Walang refund sa tawa.", hulas: "e.g. I-send ang photo na ito sa group chat."};
+const TAG_LABEL = {solo: "1 tao lang", many: "2 o higit pa (pang-group)", duo: "2 tao", trio: "3 tao", group: "4 o higit pa", umaga: "umaga", tanghali: "tanghali",
   hapon: "hapon", gabi: "gabi", weekend: "weekend", weekday: "weekday"};
 const FIELD_HELP = {people: "number of people (tatlo)", araw: "day of the week (Sabado)",
   oras: "umaga / tanghali / hapon / gabi", percent: "90-100", years: "5, 10 … 40"};
@@ -432,7 +432,7 @@ function renderHumor() {
   const pe = HS.pool_error, c = HS.counts;
   const left = h("section", {id: "left"},
     pe ? h("div", {class: "warn"}, pe) : "",
-    h("div", {id: "stats"}, c ? `${c.stores} stores · ${c.items} items · ${c.closings} closing · ${c.hulas} hula · about ${fmtBig(HS.variety)} possible receipts`
+    h("div", {id: "stats"}, c ? `${c.stores} stores · ${c.items} items · ${c.closings} closing · ${c.hulas} reminders · about ${fmtBig(HS.variety)} possible receipts`
       : "Pool is empty: turn on built-in lines or add your own"),
     h("nav", {class: "sub", role: "tablist"}, ...KINDS.map(k => h("button", {role: "tab", "aria-selected": String(tab === k),
         onclick: () => { tab = k; tagSel.clear(); search = ""; renderHumor(); }},
@@ -469,8 +469,8 @@ function humorKind(kind) {
       onclick: () => { const t = $("newText"); const s = t.selectionStart ?? t.value.length;
         t.value = t.value.slice(0, s) + "{" + f + "}" + t.value.slice(t.selectionEnd ?? s); t.focus(); }}, "{" + f + "}")))) : "";
   const add = h("div", {class: "card"}, h("h2", {}, "Add your own"),
-    h("p", {class: "hint"}, kind === "hulas" ? "The hula is the friendship fortune. Write only the prediction; “HULA:” is added when printing."
-      : kind === "items" ? "Price 0 prints LIBRE." : "Short lines look best on the receipt."),
+    h("p", {class: "hint"}, kind === "hulas" ? "A short friendly reminder. “REMINDER:” is added when printing. Tag it 1 tao or 2 o higit pa so the wording fits (no tag = any group size)."
+      : kind === "items" ? "Price 0 prints LIBRE." : kind === "closings" ? "Short lines look best. Tag it 1 tao for one person (ka/mo) or 2 o higit pa for groups (kayo/ninyo); no tag = any group size." : "Short lines look best on the receipt."),
     h("div", {class: "row"}, h("div", {}, h("label", {class: "f", for: "newText"}, "Text"), text),
       price ? h("div", {class: "shrink"}, h("label", {class: "f", for: "newPrice"}, "Price (₱)"), price) : ""),
     h("div", {class: "hint"}, "Optional: choose tags so the line only shows in that situation."),

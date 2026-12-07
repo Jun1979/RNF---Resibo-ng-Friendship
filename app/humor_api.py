@@ -59,7 +59,7 @@ class Api:
     def state(self) -> dict:
         built = H.load_builtin()
         out = {"settings": dict(self.store.settings), "tags": {
-            "people": sorted(H.PEOPLE_TAGS, key=["solo", "duo", "trio", "group"].index),
+            "people": sorted(H.PEOPLE_TAGS, key=["solo", "many", "duo", "trio", "group"].index),
             "time": ["umaga", "tanghali", "hapon", "gabi"],
             "day": ["weekend", "weekday"]},
             "fields": sorted(H.FIELDS), "kinds": {}}
