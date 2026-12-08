@@ -139,13 +139,13 @@ def test_pages_have_security_headers(ctx):
 # ---------------------------------------------------------------- admin auth
 def test_pin_flow_and_lockout(ctx):
     code, st = ctx.j("GET", "/api/admin/status")
-    assert st == {"has_pin": False, "logged_in": False}
+    assert st == {"has_pin": False, "logged_in": False, "restart_needed": False}
     assert ctx.j("POST", "/api/admin/login", {"pin": "123456"})[0] == 401
     assert ctx.j("POST", "/api/admin/setpin", {"new": "12"})[0] == 400
     code, res = ctx.j("POST", "/api/admin/setpin", {"new": PIN})
     assert code == 200
     ctx.token = res["token"]
-    assert ctx.j("GET", "/api/admin/status")[1] == {"has_pin": True, "logged_in": True}
+    assert ctx.j("GET", "/api/admin/status")[1] == {"has_pin": True, "logged_in": True, "restart_needed": False}
     assert ctx.j("POST", "/api/admin/setpin", {"new": "573920", "old": "000000"})[0] == 400
     code, res = ctx.j("POST", "/api/admin/setpin", {"new": "573920", "old": PIN})
     assert code == 200
@@ -340,3 +340,15 @@ def test_bundled_font_is_served_offline(ctx):
         page = ctx.call("GET", p)[2]
         for bad in (b'src="http', b'href="http', b"url(http", b"@import"):     # nothing is loaded from the internet
             assert bad not in page, (p, bad)
+
+
+def test_admin_status_tells_when_files_changed_after_start(tmp_path, monkeypatch):
+    """A pulled update while the old booth keeps running must show 'restart needed' instead of confusing errors."""
+    import kiosk as K
+    app = K.App(tmp_path, start_copy=False)
+    try:
+        assert app.admin_status(None)["restart_needed"] is False
+        monkeypatch.setattr(K, "code_stamp", lambda: (("humor.py", 1, 1),))
+        assert app.admin_status(None)["restart_needed"] is True
+    finally:
+        app.close()

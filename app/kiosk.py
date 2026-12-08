@@ -142,12 +142,26 @@ class CopyRunner(threading.Thread):
             self.srv = None
 
 
+def code_stamp() -> tuple:
+    """Cheap fingerprint of the files the running booth was loaded from."""
+    out = []
+    for folder, pattern in (("app", "*.py"), ("ui", "*.html"), ("content/humor", "*.txt")):
+        for f in sorted((ROOT / folder).glob(pattern)):
+            try:
+                st = f.stat()
+                out.append((f.name, st.st_mtime_ns, st.st_size))
+            except OSError:
+                pass
+    return tuple(out)
+
+
 class App:
     def __init__(self, data_dir, *, sync_print=False, camera_opener=camera_mod.open_camera,
                  pin_iterations=200_000, start_copy=True, copy_bind_host=None,
                  hotspot_apply=run_hotspot_apply):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        self._code_stamp0 = code_stamp()
         self.settings = Settings(self.data_dir, themes_list())
         self.auth = Auth(self.data_dir, iterations=pin_iterations)
         self.humor_store = H.CustomStore(self.data_dir / "humor_custom.json")
@@ -237,8 +251,14 @@ class App:
         return self.kiosk_state()
 
     # -- admin ----------------------------------------------------------
+    def restart_needed(self) -> bool:
+        """True when program or text files changed on disk after this booth started
+        (an update was pulled while the old booth is still running)."""
+        return code_stamp() != self._code_stamp0
+
     def admin_status(self, token) -> dict:
-        return {"has_pin": self.auth.has_pin(), "logged_in": self.auth.check(token)}
+        return {"has_pin": self.auth.has_pin(), "logged_in": self.auth.check(token),
+                "restart_needed": self.restart_needed()}
 
     def admin_state(self) -> dict:
         s = self.settings.get()
