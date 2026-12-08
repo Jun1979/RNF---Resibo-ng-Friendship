@@ -1,0 +1,180 @@
+# Keepsake quotes: the last line on the receipt, under the closing. Kind, warm or lightly funny.
+# One per line, about 70 characters or less (hard limit 90). Same tags as closing.txt:
+#   [solo] one person (ka/mo/ikaw is fine)   [many] two or more (no ka/mo/ikaw)   [duo] [trio] [group] narrower
+#   Optional time/day tag after the people tag, e.g. [solo gabi]. Placeholders: {people} {araw} {oras} {percent} {years}
+[solo] You showed up for yourself today. That counts.
+[solo] Small steps still move you forward. Tuloy lang.
+[solo] Rest is productive too. Take your time.
+[solo] You don't need a crowd to be a good time.
+[solo] Be proud of how far you've come. Kaya mo pa!
+[solo] Hindi ka late. Nasa tamang oras ka.
+[solo] Today is enough. You are enough.
+[solo] Mahinahon lang. Kaya mo yan.
+[solo] Your best company is a happy you.
+[solo] Breathe in, breathe out. Ayos lang yan.
+[solo] Walang pressure. Ikaw lang ang kailangan mong pasayahin.
+[solo] One day at a time. Libre ang magsimula ulit.
+[solo] You're doing better than you think.
+[solo] Hindi mo kailangan ng audience para maging masaya.
+[solo] Keep this receipt for the days you forget you're doing great.
+[solo] Hayaan mong mapagod, basta wag kang susuko.
+[solo] Today's win: you smiled at a camera. Idol!
+[solo] Solo date with yourself: five stars.
+[solo] Ikaw ang bida, kahit walang kasama sa frame.
+[solo] Good things are on the way. Hintay lang ng konti.
+[many] Good friends are the best receipts to keep.
+[many] Memories last longer than the ink. Promise.
+[many] This moment is paid in full. Salamat sa tropa!
+[many] Sa dami ng problema, buti may tatawanan kayo.
+[many] Mga totoong kaibigan, hindi nawawala sa picture.
+[many] Keep each other close. Walang expiry ang friendship.
+[many] Another chapter with the best people. Tuloy lang!
+[many] The best things are shared. Kasama na kayo diyan.
+[many] Stay close, stay silly. Ingat kayo!
+[many] Ang saya na nga, kahit walang filter.
+[many] Friends who laugh together make the best kind of memories!
+[many] Same chaos, different faces, one solid friendship!
+[many] The group chat is alive. Finally, may actual evidence!
+[many] Some people make ordinary days feel like holidays!
+[many] Friendship looks better when nobody is posing properly!
+[many] Too many personalities, but somehow one happy family!
+[many] We came for a photo and stayed for the kalokohan!
+[many] The best memories come with a little friendly teasing!
+[many] This friendship deserves unlimited replays. Sobra ang saya!
+[many] Different stories, same smiles, forever good memories!
+[many] We don't need perfect pictures. Basta kumpleto ang saya!
+[many] The laughter is loud, but the friendship is louder!
+[many] Some receipts fade. This kind of friendship stays!
+[many] Our friendship has no filter. Kahit sa camera!
+[many] Too much fun, too little space in one photo!
+[many] Real friendship means accepting everyone's weird side!
+[many] A little kulit makes every memory extra special!
+[many] The best people make the shortest moments unforgettable!
+[many] We may be different, but the laughter is always shared!
+[many] Friendship: unlimited jokes, occasional common sense!
+[many] Not everyone is normal here. Kaya ang saya!
+[many] Our favorite memories always include familiar faces!
+[many] This picture is proof that happiness is contagious!
+[many] Good company is the best part of any adventure!
+[many] We look like trouble. But the wholesome kind!
+[many] Forever friends, forever kulit, forever worth keeping!
+[many] Some friendships deserve their own photo album!
+[many] A little chaos today, a lifetime of stories tomorrow!
+[many] The smiles are genuine. Yung poses, questionable!
+[many] Together is always a good idea. Ulitin natin!
+[many] No perfect timing, just perfect people in one frame!
+[many] The best memories don't ask everyone to behave!
+[many] Our friendship is proof that opposites can have fun!
+[many] Same happy faces, new reasons to be thankful!
+[many] Keep this little proof of a very big friendship!
+[many] More than a photo, this is a piece of our story!
+[many] If laughter had a group photo, this would be it!
+[solo] You came for a photo, but left with main character energy!
+[solo] Self-date well spent. Buti na lang, favorite mo sarili mo!
+[solo] You are your own kind of wonderful. Walang kapalit!
+[solo] Smile muna. Your future self will thank you for this!
+[solo] No plus one needed. Ikaw pa lang, complete package na!
+[solo] You're doing fine. Kahit minsan, loading ang life!
+[solo] Take your time. Hindi contest ang pagiging successful!
+[solo] Your happiness looks good on you. Keep wearing it!
+[solo] Today, you are the VIP. Walang pila, ikaw ang priority!
+[solo] Be proud of yourself. Small wins count, promise!
+[solo] You deserve good days and extra dessert. Both, please!
+[solo] Keep shining. Kahit walang ring light, kaya mo yan!
+[solo] You're a whole vibe. Hindi kailangan ng approval!
+[solo] One day at a time. Bawal i-rush ang magandang story!
+[solo] You make being yourself look like a good idea!
+[solo] Rest is part of the plan. Chill ka muna!
+[solo] Your smile is your best accessory. Libre pa!
+[solo] No pressure today. Ang mission mo lang ay sumaya!
+[solo] You are enough. Yung confidence, dagdag na lang!
+[solo] Keep choosing yourself. Deserve mo rin ng attention!
+[solo] Main character ka today. Walang audition needed!
+[solo] You showed up looking good. Achievement unlocked!
+[solo] Good things take time. Sana may express lane!
+[solo] Enjoy the little things. Minsan, sila ang biggest deal!
+[solo] Your journey is yours. Walang kailangang habulin!
+[solo] Looking this happy should be part of your daily routine!
+[solo] Keep growing at your own pace. Walang overtime!
+[solo] You deserve the same love you give so freely!
+[solo] Today is yours. Make it a little extra special!
+[solo] Be your own sunshine. Tipid pa sa electricity!
+[solo] You are becoming your favorite version. Bagay sa'yo!
+[solo] A happy little moment for a very deserving person!
+[solo] Smile more. Your face deserves good memories too!
+[solo] Life is lighter when you stop rushing. Dahan-dahan lang!
+[solo] Your presence is already something worth celebrating!
+[solo] Keep that smile. May magandang araw pang darating!
+[solo] Just you, your smile, and a memory worth keeping!
+[duo] Two smiles, one memory, and matching levels of kulit!
+[duo] Good company makes even ordinary moments feel special!
+[duo] One camera, two legends, questionable posing skills!
+[duo] Different minds, same wavelength. Ang galing naman!
+[duo] Two people, one frame, unlimited inside jokes!
+[duo] We make a pretty good team. Kahit walang practice!
+[duo] Two happy faces, one receipt worth keeping forever!
+[duo] Some people just make life more fun. Swerte naman!
+[duo] A little laughter goes a long way when shared!
+[duo] We came, we smiled, we made another memory!
+[duo] Same moment, two stories, one happy ending!
+[duo] Good chemistry, better memories. Solid ang teamwork!
+[duo] One photo closer to another favorite memory!
+[duo] Two personalities, one camera, zero normal poses!
+[duo] Different styles, same happy vibes. Bagay naman!
+[duo] The photo may be small, but the memory is big!
+[duo] Two people who make ordinary days less ordinary!
+[duo] We don't need a script. Natural ang good vibes!
+[duo] One frame, two smiles, and a lot of good energy!
+[duo] Thanks for making this little moment extra special!
+[duo] We look good together. Confidence muna!
+[duo] A perfect pair of imperfect photo models!
+[duo] Good memories happen when the company is right!
+[duo] Two smiles are better than one. Tested na!
+[duo] Here's proof that we make a pretty good combination!
+[duo] Different stories, but this memory is ours!
+[duo] One shared laugh is worth a thousand random selfies!
+[duo] We may disagree on poses, but never on having fun!
+[duo] Two happy humans, one very lucky camera!
+[duo] The best part of this picture is who is in it!
+[duo] A little bonding, a lot of memories. Salamat!
+[duo] Together, we make a pretty unforgettable picture!
+[duo] Two of a kind, with extra doses of good vibes!
+[group] Too many faces, not enough space for all the smiles!
+[group] One team, many personalities, unlimited kalokohan!
+[group] This group photo deserves its own highlight reel!
+[group] Together, we turn ordinary moments into great stories!
+[group] More people, more laughter, more reasons to remember!
+[group] A little noisy, a lot lovable. Ganyan talaga!
+[group] The camera survived. Our posing skills, not so much!
+[group] Every face here makes this memory more special!
+[group] One frame, countless stories, and a whole lot of fun!
+[group] Good people, great memories, questionable coordination!
+[group] This is what happy chaos looks like. Ang saya!
+[group] Nobody is perfect, but this group is pretty close!
+[group] Too much friendship to fit in one little receipt!
+[group] A whole lot of smiles in one tiny piece of paper!
+[group] The best teams know how to have fun together!
+[group] We may be loud, but our memories are louder!
+[group] One happy crowd, endless reasons to smile!
+[group] This group has more stories than a library!
+[group] The more the merrier. Lalo na kapag picture time!
+[group] Our group deserves a lifetime supply of good memories!
+[group] Everyone brought their smile. May extra kulit pa!
+[group] We came as a group and left as a better memory!
+[group] The poses are random, but the friendship is real!
+[group] One photo, many favorites, zero boring moments!
+[group] Together is our favorite place to make memories!
+[group] Too many legends, only one camera. Next round!
+[group] A little teamwork, a lot of tawanan!
+[group] Every smile has a place in this picture!
+[group] The best memories happen when everyone joins in!
+[group] This many good vibes should be illegal. Joke lang!
+[group] Different faces, same happy energy. Solid talaga!
+[group] The group chat has jokes. This photo has proof!
+[group] More laughter today, more stories to tell tomorrow!
+[group] We don't need perfect poses to make perfect memories!
+[group] One squad, countless memories, unlimited good vibes!
+[group] This picture deserves a spot sa family album!
+[group] The happiness is real. The posing needs improvement!
+[group] Together, we're a whole lot of wonderful chaos!
+[group] Keep this receipt. Proof of a really good time!

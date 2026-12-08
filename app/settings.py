@@ -47,7 +47,7 @@ DEFAULTS: dict = {
     "companion_builtin": True,    # include the built-in drawings (turn off to use only the owner's own pictures)
     "win_fullscreen": False,      # Windows test copy: open the booth full screen (kiosk)
     "win_autostart": False,       # Windows test copy: start the booth when Windows starts
-    "item_one_line": True,        # each item on one line with its price
+    "item_one_line": False,       # off: long joke items wrap to 2-3 lines (on = shrink to one line)
     "paper_width": 576,           # 576 = 80 mm paper, 384 = 58 mm paper
     "theme": "",
     "mirror": True,

@@ -160,7 +160,11 @@ def test_one_line_items_fit_and_margin():
     a = np.array(img.convert("L"))
     assert (a[:, :56] > 128).all() and (a[:, -56:] > 128).all()        # nothing drawn in the margins
     two = R.render(r, R.demo_photo(), "short", 576, None, look=R.Look(margin=60, font="small", photo_scale=0.8))
-    assert img.size[1] < two.size[1]                                    # one line is shorter than wrapped lines
+    assert img.size[1] == two.size[1]                                   # too long to shrink: wraps, never cut with "..."
+    mid = R.dataclasses.replace(r, items=[R.Item(1, "Barkada pack na kumpleto at masaya", 0)])
+    one = R.render(mid, R.demo_photo(), "short", 576, None, look=look)
+    wrapped = R.render(mid, R.demo_photo(), "short", 576, None, look=R.Look(margin=60, font="small", photo_scale=0.8))
+    assert one.size[1] < wrapped.size[1]                                # a name that can shrink to fit stays on one line
 
 
 def test_look_settings_validate():

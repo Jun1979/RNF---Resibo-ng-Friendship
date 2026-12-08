@@ -33,7 +33,7 @@ const DEMO = (() => {
   const fits = (l, c) => l.g.every(t => c.tags.has(t)) && (!l.n.includes("people") || !!c.people);
   const fill = (l, c) => l.n.length ? l.t.replace(/\{(\w+)\}/g, (m, k) => (k in c.vals ? c.vals[k] : m)) : l.t;
   const SPECIFIC = new Set(["duo", "trio", "group"]);
-  const recent = {stores: [], items: [], closings: [], hulas: []};
+  const recent = {stores: [], items: [], closings: [], hulas: [], quotes: []};
   function pick(kind, lines, c, k = 1, exclude = new Set()) {
     const ok = lines.filter(l => fits(l, c) && !exclude.has(l.t));
     const mem = new Set(recent[kind].slice(-Math.max(1, Math.min(40, Math.floor(lines.length / 3)))));
@@ -50,14 +50,15 @@ const DEMO = (() => {
     return out;
   }
   function makeReceipt(number, people) {
-    const when = new Date(), c = ctxOf(when, people), n = ri(4, 6);
+    const when = new Date(), c = ctxOf(when, people), n = ri(3, 5);
     const chosen = pick("items", POOL.items, c, n);
     for (let i = chosen.length - 1; i > 0; i--) { const j = ri(0, i); [chosen[i], chosen[j]] = [chosen[j], chosen[i]]; }
     const items = chosen.map(l => ({qty: [1, 1, 1, 1, 1, 1, 2, 2, 2, 3][ri(0, 9)], name: l.t, cents: l.c}));
     const store = pick("stores", POOL.stores, c)[0].t;
     let cl = pick("closings", POOL.closings, c);
     const hl = pick("hulas", POOL.hulas, c);
-    return {store, number, when, items, closing: fill(cl[0], c), hula: hl.length ? fill(hl[0], c) : null};
+    const ql = pick("quotes", POOL.quotes, c);
+    return {store, number, when, items, closing: fill(cl[0], c), hula: hl.length ? fill(hl[0], c) : null, quote: ql.length ? fill(ql[0], c) : null};
   }
 
   /* ---------------- receipt drawing (port of receipt.py short layout) ---------------- */
@@ -72,6 +73,12 @@ const DEMO = (() => {
     }
     if (cur) out.push(cur);
     return out;
+  }
+  function wrapItem(text, firstW, restW) {
+    const first = wrap(text, firstW)[0];
+    if (!first) return [];
+    const rest = text.startsWith(first) ? text.slice(first.length).trim() : "";
+    return [first].concat(rest ? wrap(rest, restW) : []);
   }
   function wrapBalanced(text, cols) {
     const lines = wrap(text, cols);
@@ -126,7 +133,7 @@ const DEMO = (() => {
     rule();
     g.font = f0; const cw = cwOf(f0), cols = Math.floor(avail / cw), nameW = Math.max(8, cols - 4 - 7 - 1);
     for (const it of r.items) {
-      wrap(it.name, nameW).forEach((line, i) => {
+      wrapItem(it.name, nameW, cols - 4).forEach((line, i) => {
         if (i === 0) { g.fillText(`${it.qty}x`, pad, y); const p = priceText(it.cents); g.fillText(p, W - pad - g.measureText(p).width, y); }
         g.fillText(line, pad + 4 * cw, y); y += lh(f0);
       });
@@ -135,6 +142,7 @@ const DEMO = (() => {
     center(`TOTAL:  ${money(r.items.reduce((a, i) => a + i.qty * i.cents, 0))}`, ft); y += 6;
     if (r.hula) { center(`REMINDER: ${r.hula}`, fi); y += 6; }
     center(r.closing, fb);
+    if (r.quote) { y += 6; center(r.quote, fi); }
     const out = document.createElement("canvas"); out.width = W; out.height = Math.ceil(y + pad);
     const o = out.getContext("2d"); o.fillStyle = "#fff"; o.fillRect(0, 0, W, out.height); o.drawImage(cv, 0, 0);
     return out;
@@ -234,6 +242,6 @@ const DEMO = (() => {
     hideReceipt,
     saveReceipt: () => D.receiptCanvas && save(D.receiptCanvas, "resibo-demo.png"),
     about() { if (window.banner) window.banner("Demo ito: nasa browser mo lang ang lahat. Walang upload ng photo."); },
-    poolCounts: () => ({stores: POOL.stores.length, items: POOL.items.length, closings: POOL.closings.length, hulas: POOL.hulas.length}),
+    poolCounts: () => ({stores: POOL.stores.length, items: POOL.items.length, closings: POOL.closings.length, hulas: POOL.hulas.length, quotes: POOL.quotes.length}),
   };
 })();

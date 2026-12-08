@@ -285,7 +285,7 @@ function bizView() {
   const photoSize = fSel("Photo size", s.photo_size, [["small", "Small"], ["medium", "Medium"], ["large", "Large (fills the space between the margins)"]]);
   const margin = fNum("Side margin (blank space left and right, 8 to 96)", s.receipt_margin, 8, 96);
   const rfont = fSel("Text size", s.receipt_font, [["small", "Small (looks like a real receipt)"], ["normal", "Normal"], ["large", "Large"]]);
-  const oneLine = fChk("Each item on one line with its price (long names get smaller or end with ...)", s.item_one_line);
+  const oneLine = fChk("Each item on one line with its price (long names get smaller, or wrap to 2-3 lines)", s.item_one_line);
   const theme = fSel("Occasion theme", s.theme, [["", "None"], ...A.themes.map(t => [t, t])]);
   const snap = fSel("How the photo is taken", s.snap_mode, [["tap", "Customer taps Snap (time to place stickers)"], ["auto", "Countdown starts by itself"]]);
   const count = fNum("Countdown seconds after Snap (0 = take the photo at once)", s.countdown, 0, 10);
@@ -477,10 +477,11 @@ function securityView() {
 }
 
 /* ---------- Humor (lines, preview, backup) ---------- */
-const KINDS = ["stores", "items", "closings", "hulas"];
-const SHORT = {stores: "Store names", items: "Items", closings: "Closing", hulas: "Reminder"};
+const KINDS = ["stores", "items", "closings", "hulas", "quotes"];
+const SHORT = {stores: "Store names", items: "Items", closings: "Closing", hulas: "Reminder", quotes: "Quote"};
 const EXAMPLE = {stores: "e.g. Tindahan ng Tropa", items: "e.g. Tawa na hindi kayang i-delete",
-  closings: "e.g. Walang refund sa tawa.", hulas: "e.g. I-send ang photo na ito sa group chat."};
+  closings: "e.g. Walang refund sa tawa.", hulas: "e.g. I-send ang photo na ito sa group chat.",
+  quotes: "e.g. You showed up for yourself today. That counts."};
 const TAG_LABEL = {solo: "1 person", many: "2 or more (group)", duo: "2 people", trio: "3 people", group: "4 or more", umaga: "morning", tanghali: "noon",
   hapon: "afternoon", gabi: "night", weekend: "weekend", weekday: "weekday"};
 const FIELD_HELP = {people: "number of people (tatlo)", araw: "day of the week (Sabado)",
@@ -506,7 +507,7 @@ function renderHumor() {
   const pe = HS.pool_error, c = HS.counts;
   const left = h("section", {id: "left"},
     pe ? h("div", {class: "warn"}, pe) : "",
-    h("div", {id: "stats"}, c ? `${c.stores} stores · ${c.items} items · ${c.closings} closing · ${c.hulas} reminders · about ${fmtBig(HS.variety)} possible receipts`
+    h("div", {id: "stats"}, c ? `${c.stores} stores · ${c.items} items · ${c.closings} closing · ${c.hulas} reminders · ${c.quotes} quotes · about ${fmtBig(HS.variety)} possible receipts`
       : "Pool is empty: turn on built-in lines or add your own"),
     h("nav", {class: "sub", role: "tablist"}, ...KINDS.map(k => h("button", {role: "tab", "aria-selected": String(tab === k),
         onclick: () => { tab = k; tagSel.clear(); search = ""; renderHumor(); }},
@@ -538,13 +539,14 @@ function humorKind(kind) {
         tagSel.has(t) ? tagSel.delete(t) : tagSel.add(t);
         const keep = text.value, kp = price ? price.value : null; renderHumor();
         $("newText").value = keep; if (kp !== null) $("newPrice").value = kp; }}, TAG_LABEL[t])))];
-  const fields = (kind === "closings" || kind === "hulas") ? h("div", {}, h("div", {class: "grp"}, "Auto-fill (inserted when the receipt prints)"),
+  const fields = (kind === "closings" || kind === "hulas" || kind === "quotes") ? h("div", {}, h("div", {class: "grp"}, "Auto-fill (inserted when the receipt prints)"),
     h("div", {class: "chips"}, HS.fields.map(f => h("span", {class: "chip", role: "button", tabindex: "0", title: FIELD_HELP[f],
       onclick: () => { const t = $("newText"); const s = t.selectionStart ?? t.value.length;
         t.value = t.value.slice(0, s) + "{" + f + "}" + t.value.slice(t.selectionEnd ?? s); t.focus(); }}, "{" + f + "}")))) : "";
   const add = h("div", {class: "card"}, h("h2", {}, "Add your own"),
     h("p", {class: "hint"}, kind === "hulas" ? "A short friendly reminder. “REMINDER:” is added when printing. Tag it 1 person or 2 or more so the wording fits (no tag = any group size)."
-      : kind === "items" ? "Price 0 prints ₱0.00." : kind === "closings" ? "Short lines look best. Tag it 1 person for one person (ka/mo) or 2 or more for groups (kayo/ninyo); no tag = any group size." : "Short lines look best on the receipt."),
+      : kind === "items" ? "Prints as a bought item, up to 3 lines (about 70 characters). A joke or a kind word works best. Price 0 prints ₱0.00. Tag it for the group size."
+      : kind === "quotes" ? "The last line on the receipt: a kind or funny keepsake quote. Tag it 1 person or 2 or more so the wording fits." : kind === "closings" ? "Short lines look best. Tag it 1 person for one person (ka/mo) or 2 or more for groups (kayo/ninyo); no tag = any group size." : "Short lines look best on the receipt."),
     h("div", {class: "row"}, h("div", {}, h("label", {class: "f", for: "newText"}, "Text"), text),
       price ? h("div", {class: "shrink"}, h("label", {class: "f", for: "newPrice"}, "Price (₱)"), price) : ""),
     h("div", {class: "hint"}, "Optional: choose tags so the line only shows in that situation."),

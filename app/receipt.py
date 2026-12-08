@@ -83,6 +83,7 @@ class Receipt:
     customer: str = "REGULAR"
     hula: str | None = None
     people: int | None = None
+    quote: str | None = None
 
     @property
     def total_cents(self) -> int:
@@ -93,7 +94,7 @@ def make_receipt(pool: Pool, rng: random.Random | None = None, number: int = 1,
                  when: dt.datetime | None = None, n_items: int | None = None,
                  customer: str = "REGULAR", people: int | None = None,
                  picker: Picker | None = None) -> Receipt:
-    """Random receipt: 4-6 distinct items unless n_items is given.
+    """Random receipt: 3-5 distinct items unless n_items is given.
 
     people: how many are in the photo (the touch UI asks "How many of you?").
     Unknown is fine; lines that need it are skipped.
@@ -103,7 +104,7 @@ def make_receipt(pool: Pool, rng: random.Random | None = None, number: int = 1,
     when = when or dt.datetime.now()
     picker = picker or Picker()
     ctx = Context(when, people)
-    n = n_items if n_items is not None else rng.randint(4, 6)
+    n = n_items if n_items is not None else rng.randint(3, 5)
     if n < 1:
         raise ValueError("n_items must be at least 1")
 
@@ -129,8 +130,11 @@ def make_receipt(pool: Pool, rng: random.Random | None = None, number: int = 1,
     closing = fill(closing_line[0], ctx, rng)
     hula_line = picker.pick("hulas", pool.hulas, ctx, rng, pool.boost)
     hula = fill(hula_line[0], ctx, rng) if hula_line else None
+    quote_line = picker.pick("quotes", pool.quotes, ctx, rng, pool.boost)
+    quote = fill(quote_line[0], ctx, rng) if quote_line else None
     picker.save()
-    return Receipt(store, number, when, items, closing, customer, hula, people)
+    return Receipt(store, number, when, items, closing, customer, hula, people,
+                   quote)
 
 
 def money(cents: int) -> str:
@@ -152,7 +156,7 @@ def receipt_text(r: Receipt, cols: int = 34) -> str:
            f"No. {r.number:04d}   {_date_text(r.when)} {r.when:%H:%M}".center(cols),
            rule]
     for it in r.items:
-        lines = wrap_text(it.name, cols - 4 - 8) or [""]
+        lines = wrap_item(it.name, cols - 4 - 8, cols - 4) or [""]
         for i, ln in enumerate(lines):
             left = (f"{it.qty}x  " if i == 0 else "    ") + ln
             right = _price_text(it.cents) if i == 0 else ""
@@ -163,6 +167,9 @@ def receipt_text(r: Receipt, cols: int = 34) -> str:
                 for ln in wrap_text(f"{LABEL_HULA} {r.hula}", cols, True)]
         out.append("")
     out += [ln.center(cols) for ln in wrap_text(r.closing, cols, True)]
+    if r.quote:
+        out.append("")
+        out += [ln.center(cols) for ln in wrap_text(r.quote, cols, True)]
     return "\n".join(out)
 
 
@@ -234,6 +241,17 @@ def wrap_text(text: str, cols: int, balance: bool = False) -> list[str]:
             if len(tight) == len(lines):
                 return tight
     return lines
+
+
+def wrap_item(text: str, first_w: int, rest_w: int) -> list[str]:
+    """Item description wrap: the first line leaves room for the price, the next
+    lines use the full width, so a long joke still fits in 3 lines."""
+    kw = dict(break_on_hyphens=False)
+    first = textwrap.wrap(text, max(1, first_w), **kw)
+    if not first:
+        return []
+    rest = text[len(first[0]):].strip() if text.startswith(first[0]) else ""
+    return [first[0]] + (textwrap.wrap(rest, max(1, rest_w), **kw) if rest else [])
 
 
 @dataclass
@@ -318,7 +336,8 @@ class _Page:
         self.y += self.lh(self.f)
 
     def _one_line_item(self, it: Item) -> None:
-        """qty, name and price on a single line: shrink the name a little, then cut with ..."""
+        """qty, name and price on a single line: shrink the name a little. A name that still
+        does not fit is wrapped on 2-3 lines instead of being cut (a joke must never lose its punchline)."""
         cw = self.f.getlength("M")
         price = _price_text(it.cents)
         price_px = self.f.getlength(price)
@@ -330,9 +349,7 @@ class _Page:
             if font.getlength(name) <= room:
                 break
         else:
-            while len(name) > 1 and font.getlength(name + "...") > room:
-                name = name[:-1]
-            name = name.rstrip() + "..."
+            return self._wrapped_item(it)
         qty = f"{it.qty}x"
         self.d.text((self.pad, self.y), qty, font=self.f, fill=0)
         dy = (self.f.getmetrics()[0] - font.getmetrics()[0])        # keep baselines level
@@ -343,9 +360,12 @@ class _Page:
     def item_row(self, it: Item) -> None:
         if self.look.one_line_items:
             return self._one_line_item(it)
+        self._wrapped_item(it)
+
+    def _wrapped_item(self, it: Item) -> None:
         cols, price_w = self.cols(self.f), 7
         name_w = max(8, cols - 4 - price_w - 1)
-        lines = wrap_text(it.name, name_w) or [""]
+        lines = wrap_item(it.name, name_w, cols - 4) or [""]
         cw = self.f.getlength("M")
         for i, line in enumerate(lines):
             qty = f"{it.qty}x" if i == 0 else ""
@@ -475,6 +495,9 @@ def render(r: Receipt, photo: Image.Image, layout: str = "short",
         if full:
             p.rule()
     p.center(r.closing, p.fb)
+    if r.quote:
+        p.gap(6)
+        p.center(r.quote, p.fi)
     if brand and (brand.promo_url or brand.promo_text):
         p.gap(8)
         p.rule()

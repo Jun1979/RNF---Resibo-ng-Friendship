@@ -40,18 +40,19 @@ def texts(lines):
 
 
 # ---- generator -----------------------------------------------------------
-def test_receipt_has_4_to_6_distinct_items_and_correct_total(pool):
+def test_receipt_has_3_to_5_distinct_items_and_correct_total(pool):
     seen = set()
     for seed in range(300):
         r = R.make_receipt(pool, random.Random(seed))
         seen.add(len(r.items))
         names = [i.name for i in r.items]
-        assert 4 <= len(names) <= 6 and len(set(names)) == len(names)
+        assert 3 <= len(names) <= 5 and len(set(names)) == len(names)
         assert r.total_cents == sum(i.qty * i.cents for i in r.items)
         assert r.store in texts(pool.stores)
         assert "{" not in r.closing and "{" not in (r.hula or "")
         assert r.hula  # the built-in pool always has hula lines
-    assert seen == {4, 5, 6}
+        assert r.quote and "{" not in r.quote  # and quote lines
+    assert seen == {3, 4, 5}
 
 
 def test_same_seed_same_receipt_different_seed_varies(pool):
@@ -272,3 +273,26 @@ def test_kiosk_screens_are_english():
     page = (Path(R.__file__).resolve().parent.parent / "ui" / "kiosk.html").read_text(encoding="utf-8")
     for old in ("Ilan kayo", "Sandali", "Salamat", "Kunin na", "Hilahin", "Ayos ba", "para makapag", "Photo lang", "Solo ka lang"):
         assert old not in page, old
+
+
+def test_story_items_fit_in_three_lines_on_paper(pool):
+    """Long joke items wrap with a hanging indent: first line leaves room for the price, never more than 3 lines."""
+    cols = 34
+    for line in pool.items:
+        assert len(R.wrap_item(line.text, cols - 12, cols - 4)) <= 3, line.text
+
+
+def test_receipt_prints_reminder_closing_and_quote_in_order(pool):
+    r = R.make_receipt(pool, random.Random(11), people=1)
+    txt = R.receipt_text(r)
+    flat = " ".join(txt.split())
+    assert r.quote and r.closing and r.hula
+    assert flat.index(" ".join(r.hula.split()[:3])) < flat.index(" ".join(r.closing.split()[:3])) < flat.index(" ".join(r.quote.split()[:3]))
+
+
+def test_quote_pool_fits_people_tags(pool):
+    for seed in range(60):
+        solo = R.make_receipt(pool, random.Random(seed), people=1)
+        assert not any(w in solo.quote.lower().split() for w in ("kayo", "ninyo", "natin"))
+        many = R.make_receipt(pool, random.Random(seed), people=4)
+        assert not any(w in many.quote.lower().replace(",", " ").split() for w in ("ka", "mo", "ikaw"))

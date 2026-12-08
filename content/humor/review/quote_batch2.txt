@@ -1,6 +1,6 @@
 # REVIEW BATCH 2 (ChatGPT, keepsake/pampagaan quotes). NOT loaded by the booth yet.
-# Checked: no duplicates against closing.txt, all under 90 chars, people tags fit the wording.
-# Owner: delete any line you don't like, then tell Claude to merge the rest into closing.txt.
+# Checked: no duplicates against quote.txt, all under 90 chars, people tags fit the wording.
+# Owner: delete any line you don't like, then tell Claude to merge the rest into quote.txt.
 [solo] You are allowed to grow at your own pace. Walang rush.
 [solo] A little progress is still progress. Tuloy lang.
 [solo] You deserve the same kindness you give others.

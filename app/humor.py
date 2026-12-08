@@ -33,11 +33,12 @@ from pathlib import Path
 
 HUMOR_DIR = Path(__file__).resolve().parent.parent / "content" / "humor"
 
-KINDS = ("stores", "items", "closings", "hulas")
+KINDS = ("stores", "items", "closings", "hulas", "quotes")
 FILES = {"stores": "store_names.txt", "items": "items.txt",
-         "closings": "closing.txt", "hulas": "hula.txt"}
+         "closings": "closing.txt", "hulas": "hula.txt", "quotes": "quote.txt"}
 KIND_LABEL = {"stores": "Store names", "items": "Items",
-              "closings": "Closing lines", "hulas": "Reminders"}
+              "closings": "Closing lines", "hulas": "Reminders",
+              "quotes": "Quotes"}
 
 PEOPLE_TAGS = frozenset({"solo", "many", "duo", "trio", "group"})
 SPECIFIC_PEOPLE = frozenset({"duo", "trio", "group"})   # narrower than "many": favored
@@ -46,7 +47,7 @@ DAY_TAGS = frozenset({"weekend", "weekday"})
 TAGS = PEOPLE_TAGS | TIME_TAGS | DAY_TAGS
 FIELDS = frozenset({"people", "araw", "oras", "percent", "years"})
 
-MAX_LEN = {"stores": 40, "items": 60, "closings": 90, "hulas": 110}
+MAX_LEN = {"stores": 40, "items": 72, "closings": 90, "hulas": 110, "quotes": 90}
 MAX_CUSTOM = 2000           # per kind; keeps a kiosk file small and sane
 MAX_PRICE_CENTS = 10_000_000
 
@@ -360,6 +361,7 @@ class Pool:
     items: list[Line]
     closings: list[Line]
     hulas: list[Line]
+    quotes: list[Line] = field(default_factory=list)
     theme: str | None = None
     theme_items: list[Line] = field(default_factory=list)
     theme_closings: list[Line] = field(default_factory=list)
@@ -372,7 +374,7 @@ class Pool:
         """Rough number of distinct receipts (5 items, ignoring qty/context)."""
         n = len(self.items)
         return (len(self.stores) * math.comb(n, min(5, n)) *
-                len(self.closings) * max(1, len(self.hulas)))
+                len(self.closings) * max(1, len(self.hulas)) * max(1, len(self.quotes)))
 
 
 def load_pool(humor_dir: Path = HUMOR_DIR, theme: str | None = None,
