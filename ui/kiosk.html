@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<title>Resibo ng Pagkakaibigan</title>
+<title>Friendship Receipt</title>
 <link rel="icon" href="data:,">
 <style>
 @font-face{font-family:"DM Sans";src:url(/assets/DMSans-var.woff2) format("woff2");font-weight:100 1000;font-style:normal;font-display:block}
@@ -177,13 +177,13 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
 </head>
 <body data-step="0">
 <div id="stage"><div id="app">
-  <ol id="steps" aria-hidden="true"><li>Ilan kayo</li><li>Kuha</li><li>Check</li><li>Print</li></ol>
+  <ol id="steps" aria-hidden="true"><li>How many</li><li>Photo</li><li>Check</li><li>Print</li></ol>
 
   <section class="screen col on" id="idle">
     <div class="strip">
-      <span class="tag">Official tropa receipt</span>
-      <h1 id="title">Resibo ng Pagkakaibigan</h1>
-      <p>May picture ka na, may resibo ka pa. Walang bayad ang saya!</p>
+      <span class="tag">Official friendship receipt</span>
+      <h1 id="title">Friendship Receipt</h1>
+      <p>Get a photo and a receipt too. The fun is free!</p>
       <p class="small" id="bizLine"></p>
       <hr class="perf">
       <div class="total"><span>Total</span><span id="totalAmt">₱0.00</span></div>
@@ -194,22 +194,22 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
   </section>
 
   <section class="screen col hasSteps" id="people">
-    <h2>Ilan kayo?</h2>
-    <p class="small">Para swak ang paalala sa resibo ninyo</p>
+    <h2>How many of you?</h2>
+    <p class="small">So the message on your receipt fits the group</p>
     <div class="people">
       <button class="btn" data-n="1">1<small>Solo</small></button>
-      <button class="btn" data-n="2">2<small>Dalawa</small></button>
-      <button class="btn" data-n="3">3<small>Tatlo</small></button>
-      <button class="btn" data-n="4">4+<small>Barkada</small></button>
+      <button class="btn" data-n="2">2<small>Two</small></button>
+      <button class="btn" data-n="3">3<small>Three</small></button>
+      <button class="btn" data-n="4">4+<small>Group</small></button>
     </div>
   </section>
 
   <section class="screen col hasSteps" id="solo">
-    <h2>Solo ka lang?</h2>
-    <p>Mas masaya ang may kabonding. Pwede mong tawagin ang kaibigan mo, o ituloy na natin.</p>
+    <h2>Just you?</h2>
+    <p>It is more fun with company. Call a friend over, or go ahead.</p>
     <div class="row">
-      <button class="btn" id="soloYes">Ok lang, tuloy!</button>
-      <button class="btn ghost" id="soloNo">Hihintayin ko ang kasama</button>
+      <button class="btn" id="soloYes">Go ahead</button>
+      <button class="btn ghost" id="soloNo">I will wait for a friend</button>
     </div>
   </section>
 
@@ -219,14 +219,14 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
     <div id="stkTip"></div>
     <button class="btn" id="addStk" style="display:none">+ Sticker</button>
     <div id="count"></div>
-    <div id="shootTip">Smile! Tingin sa camera</div>
+    <div id="shootTip">Smile! Look at the camera</div>
     <button class="btn" id="snapBtn" style="display:none">Snap</button>
   </section>
 
   <section class="screen hasSteps" id="review">
     <img id="photo" alt="Your photo">
     <div class="side">
-      <h2>Ayos ba?</h2>
+      <h2>Looks good?</h2>
       <button class="btn" id="printBtn">Print</button>
       <button class="btn ghost" id="retakeBtn">Retake <span id="retakeLeft"></span></button>
     </div>
@@ -234,21 +234,21 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
 
   <section class="screen col hasSteps" id="printing">
     <div class="printer"><div class="paper"></div><div class="slot"></div></div>
-    <h2>Nagpi-print ng resibo...</h2>
-    <p class="small">Sandali lang po</p>
+    <h2>Printing your receipt...</h2>
+    <p class="small">One moment please</p>
   </section>
 
   <section class="screen col hasSteps" id="done">
     <svg class="okmark" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="26"/><path d="M15 27l8 8 15-17"/></svg>
-    <h2>Kunin na ang resibo mo!</h2>
-    <p>Salamat, suki!</p>
+    <h2>Take your receipt!</h2>
+    <p>Thank you!</p>
     <button class="btn alt" id="simBtn" style="display:none">See the receipt (simulated printer)</button>
     <button class="btn alt" id="copyBtn">Get a colored copy on your phone</button>
     <button class="btn ghost" id="doneBtn">Done</button>
   </section>
 
   <section class="screen col hasSteps" id="copy">
-    <h2>Colored copy sa phone mo</h2>
+    <h2>Colored copy on your phone</h2>
     <div class="qrs">
       <figure><img id="qrWifi" alt="Wi-Fi QR"><figcaption><span class="step">1</span>Scan to join <b id="ssid"></b></figcaption></figure>
       <figure><img id="qrUrl" alt="Photo QR"><figcaption><span class="step">2</span>Then scan to open your photo</figcaption></figure>
@@ -263,7 +263,7 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
 </div>
 <div id="banner" role="alert"></div>
 <div id="flash"></div>
-<div id="wait"><h2>Sandali lang...</h2></div>
+<div id="wait"><h2>One moment...</h2></div>
 </div>
 
 <script>
@@ -332,11 +332,11 @@ async function act(name, body){
 function render(){
   if (!S) return;
   const biz = S.business || "";
-  $("bizLine").textContent = biz ? "sa " + biz : "";
+  $("bizLine").textContent = biz ? "at " + biz : "";
   let info = "";
   if (S.require_coin){
     info = S.coin_error ? S.coin_error :
-      (S.credit >= S.price ? "Credit: P" + S.credit + " - tap to start!" : "Insert P" + S.price + " para makapag-start");
+      (S.credit >= S.price ? "Credit: P" + S.credit + " - tap to start!" : "Insert P" + S.price + " to start");
   }
   $("coinInfo").textContent = info;
   $("startBtn").disabled = !S.can_start;
@@ -348,7 +348,7 @@ function render(){
   $("simBtn").style.display = S.sim_receipt ? "" : "none";
   if (!S.sim_receipt) $("simView").style.display = "none";
   $("ssid").textContent = S.ssid || "";
-  $("copyNote").textContent = "Link expires in " + S.ttl_minutes + " minutes. Photo lang, walang humor.";
+  $("copyNote").textContent = "Link expires in " + S.ttl_minutes + " minutes. Photo only, no humor.";
   if (S.error) banner(S.error);
 
   switch (S.state){
@@ -442,7 +442,7 @@ function act2ping(){ api("/api/kiosk/ping", {}).catch(() => {}); }
 function updateStkUi(){
   const on = S && S.stickers_on && stkItems.length > 0;
   $("addStk").style.display = on && !counting && stk.length < 6 ? "" : "none";
-  $("stkTip").textContent = on && !counting ? "Hilahin ang sticker kung saan mo gusto. I-swipe palayo kung ayaw. Dalawang daliri para lakihan." : "";
+  $("stkTip").textContent = on && !counting ? "Drag a sticker where you want it. Swipe it away to remove it. Pinch with two fingers to resize." : "";
 }
 async function initShoot(){
   counting = false; stk.forEach(s => s.el.remove()); stk = []; $("stk").classList.remove("locked");

@@ -418,7 +418,7 @@ def time_tag(hour: int) -> str:
 @dataclass(frozen=True)
 class Context:
     when: dt.datetime
-    people: int | None = None   # None = unknown (the touch UI asks "Ilan kayo?")
+    people: int | None = None   # None = unknown (the touch UI asks "How many of you?")
 
     @property
     def tags(self) -> frozenset:

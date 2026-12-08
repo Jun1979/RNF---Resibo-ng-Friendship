@@ -38,18 +38,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from humor import (HUMOR_DIR, Context, CustomStore, Picker, Pool,  # noqa: E402,F401
                    fill, load_pool)
 
-MONTHS = ["ENE", "FEB", "MAR", "ABR", "MAY", "HUN",
-          "HUL", "AGO", "SET", "OKT", "NOB", "DIS"]
+MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+          "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 
 # Fixed labels, taken from the approved sample receipt.
-LABEL_NO = "RESIBO NO."
-LABEL_DATE = "PETSA"
+LABEL_NO = "RECEIPT NO."
+LABEL_DATE = "DATE"
 LABEL_CUSTOMER = "CUSTOMER"
-LABEL_SUKI = "SUKI SINCE"
-VALUE_SUKI = "NGAYON LANG"
+LABEL_SUKI = "REGULAR SINCE"
+VALUE_SUKI = "TODAY"
 PESO = "\u20b1"      # peso sign; DejaVu Sans Mono has it (the receipt is drawn as a picture, so any font glyph prints)
 LABEL_HULA = "REMINDER:"
-NOTE_PAYMENT = "(Bayad: pagkakaibigan)"
+NOTE_PAYMENT = "(Paid with: friendship)"
 
 FONT_DIRS = [
     str(Path(__file__).resolve().parent / "fonts"),      # bundled copy (needed on Windows)
@@ -80,7 +80,7 @@ class Receipt:
     when: dt.datetime
     items: list[Item]
     closing: str
-    customer: str = "SUKI"
+    customer: str = "REGULAR"
     hula: str | None = None
     people: int | None = None
 
@@ -91,11 +91,11 @@ class Receipt:
 
 def make_receipt(pool: Pool, rng: random.Random | None = None, number: int = 1,
                  when: dt.datetime | None = None, n_items: int | None = None,
-                 customer: str = "SUKI", people: int | None = None,
+                 customer: str = "REGULAR", people: int | None = None,
                  picker: Picker | None = None) -> Receipt:
     """Random receipt: 4-6 distinct items unless n_items is given.
 
-    people: how many are in the photo (the touch UI asks "Ilan kayo?").
+    people: how many are in the photo (the touch UI asks "How many of you?").
     Unknown is fine; lines that need it are skipped.
     picker: keeps a memory so the same lines are not printed again too soon.
     """
@@ -448,11 +448,11 @@ def render(r: Receipt, photo: Image.Image, layout: str = "short",
     p.gap(6)
     p.photo(photo, photo_w)
     if companion:
-        p.center(f"Kasama mo: {companion}", p.fi)
+        p.center(f"With you: {companion}", p.fi)
     p.rule()
 
     if full:
-        p.left_right("QTY  ITEM", "HALAGA", p.fb)
+        p.left_right("QTY  ITEM", "AMOUNT", p.fb)
     for it in r.items:
         p.item_row(it)
     p.rule()
@@ -460,8 +460,8 @@ def render(r: Receipt, photo: Image.Image, layout: str = "short",
     total = r.total_cents
     if full:
         p.left_right("SUBTOTAL", money(total), p.f)
-        p.left_right("DISKUWENTO (BFF)", f"-{money(0)}", p.f)
-        p.left_right("UTANG", money(0), p.fb)
+        p.left_right("DISCOUNT (BFF)", f"-{money(0)}", p.f)
+        p.left_right("ON TAB", money(0), p.fb)
         p.gap(6)
     p.center(f"TOTAL:  {money(total)}", p.ft)
     if full:

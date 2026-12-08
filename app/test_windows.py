@@ -231,7 +231,7 @@ def test_companion_store_validation(tmp_path):
     buf = io.BytesIO(); Image.new("RGBA", (50, 80), (255, 0, 0, 255)).save(buf, "PNG")
     st.add("Mascot Ko", buf.getvalue())
     assert st.names() == ["Mascot Ko"] and st.load("Mascot Ko").mode == "RGBA"
-    for bad in ("", "../x", "a/b", "x" * 40, "Multo ng Barkada"):
+    for bad in ("", "../x", "a/b", "x" * 40, "Ghost Buddy"):
         try:
             st.add(bad, buf.getvalue()); assert False, bad
         except ValueError:
@@ -261,9 +261,9 @@ def _booth(tmp_path, **patch):
 
 def test_stickers_placed_by_customer_are_composited(tmp_path):
     b = _booth(tmp_path)
-    b.start(); b.set_people(2); b.capture([{"id": "b:Multo ng Barkada", "cx": 0.8, "cy": 0.7, "h": 0.4},
-                                           {"id": "b:Robot Tropa", "cx": 0.2, "cy": 0.7, "h": 0.4}])
-    assert b.companion == "Multo ng Barkada, Robot Tropa" and b.state == "review"
+    b.start(); b.set_people(2); b.capture([{"id": "b:Ghost Buddy", "cx": 0.8, "cy": 0.7, "h": 0.4},
+                                           {"id": "b:Robot Pal", "cx": 0.2, "cy": 0.7, "h": 0.4}])
+    assert b.companion == "Ghost Buddy, Robot Pal" and b.state == "review"
     b.print()
     assert b.sim_receipt_png() is not None
     b.end(); assert b.companion is None
@@ -278,20 +278,20 @@ def test_no_stickers_left_means_none(tmp_path):
 
 
 def test_bad_or_disabled_stickers_are_ignored(tmp_path):
-    b = _booth(tmp_path, sticker_off=["Robot Tropa"])
+    b = _booth(tmp_path, sticker_off=["Robot Pal"])
     b.start(); b.set_people(1)
-    b.capture([{"id": "b:Robot Tropa", "cx": .5, "cy": .5, "h": .4},          # switched off by the owner
+    b.capture([{"id": "b:Robot Pal", "cx": .5, "cy": .5, "h": .4},          # switched off by the owner
                {"id": "b:Nope", "cx": .5, "cy": .5, "h": .4},                 # does not exist
                {"id": "o:../x", "cx": .5, "cy": .5, "h": .4},
-               {"id": "b:Anghel Mo", "cx": 5, "cy": .5, "h": .4},             # outside the picture
-               {"id": "b:Anghel Mo", "cx": float("nan"), "cy": .5, "h": .4},
-               {"id": "b:Pusang Kalye", "cx": .5, "cy": .5, "h": .4}, "junk"])
-    assert b.companion == "Pusang Kalye"
+               {"id": "b:Your Angel", "cx": 5, "cy": .5, "h": .4},             # outside the picture
+               {"id": "b:Your Angel", "cx": float("nan"), "cy": .5, "h": .4},
+               {"id": "b:Alley Cat", "cx": .5, "cy": .5, "h": .4}, "junk"])
+    assert b.companion == "Alley Cat"
 
 
 def test_stickers_can_be_turned_off(tmp_path):
     b = _booth(tmp_path, stickers_enabled=False)
-    b.start(); b.set_people(1); b.capture([{"id": "b:Anghel Mo", "cx": .5, "cy": .5, "h": .4}])
+    b.start(); b.set_people(1); b.capture([{"id": "b:Your Angel", "cx": .5, "cy": .5, "h": .4}])
     assert b.companion is None
 
 
@@ -310,12 +310,12 @@ def test_enabled_items_and_art(tmp_path):
     import companions as C
     st = C.Store(tmp_path / "c")
     assert len(C.enabled_items(st, True, [])) == len(C.BUILTIN)
-    assert C.enabled_items(st, True, ["Anghel Mo"]).count(("b:Anghel Mo", "Anghel Mo")) == 0
+    assert C.enabled_items(st, True, ["Your Angel"]).count(("b:Your Angel", "Your Angel")) == 0
     buf = io.BytesIO(); Image.new("RGBA", (40, 60), (0, 200, 0, 255)).save(buf, "PNG")
     st.add("Manok", buf.getvalue())
     own_only = C.enabled_items(st, False, [])
     assert own_only == [("o:Manok", "Manok")]
-    assert C.art_for("o:Manok", st).mode == "RGBA" and C.art_for("b:Robot Tropa", st).mode == "RGBA"
+    assert C.art_for("o:Manok", st).mode == "RGBA" and C.art_for("b:Robot Pal", st).mode == "RGBA"
     try:
         C.art_for("o:Missing", st); assert False
     except LookupError:
@@ -351,7 +351,7 @@ def test_receipt_has_companion_caption():
     import receipt as R
     r = R.make_receipt(humor.load_pool(), random.Random(1), number=1, people=1)
     a = R.render(r, R.demo_photo(), "short", 576, None)
-    b = R.render(r, R.demo_photo(), "short", 576, None, companion="Multo ng Barkada")
+    b = R.render(r, R.demo_photo(), "short", 576, None, companion="Ghost Buddy")
     assert b.size[1] > a.size[1]
 
 

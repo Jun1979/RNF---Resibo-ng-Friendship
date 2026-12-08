@@ -61,6 +61,6 @@ Admin > Business > **Windows kiosk**:
 Unverified sa totoong Windows. Gawin lang pagkatapos ng test, kapag dedicated na ang PC.
 
 ## Stickers (para sa lahat ng bilang ng tao)
-Sa live camera, may lumulutang na stickers (hanggang 3 sa umpisa, nababago sa admin). Ang customer ay: **hihila** para ilipat, **dalawang daliri** para lakihan o paliitin, **mag-swipe palayo** para tanggalin, **+ STICKER** para magdagdag. Tapos **SNAP!** (may countdown pagkatapos mag-SNAP, 0 = agad). Dumidikit ang natira sa photo, receipt at colored copy, at may linyang "Kasama mo: ..." sa receipt.
+Sa live camera, may lumulutang na stickers (hanggang 3 sa umpisa, nababago sa admin). Ang customer ay: **hihila** para ilipat, **dalawang daliri** para lakihan o paliitin, **mag-swipe palayo** para tanggalin, **+ STICKER** para magdagdag. Tapos **SNAP!** (may countdown pagkatapos mag-SNAP, 0 = agad). Dumidikit ang natira sa photo, receipt at colored copy, at may linyang "With you: ..." sa receipt.
 Admin > Business: *How the photo is taken* (Customer taps SNAP / Countdown starts by itself), *Countdown seconds after SNAP*, at ang card na **Stickers**: on/off, bilang sa umpisa, check/uncheck bawat sticker, at **Browse for picture…** para sa sarili mong sticker (inaalis na ang baked-in na checkerboard). Original drawings ang built-in; walang artista o kilalang cartoon character.
 Hindi pa verified: ang pinch sa totoong touch screen (nasubukan ko lang ang drag at swipe sa browser).

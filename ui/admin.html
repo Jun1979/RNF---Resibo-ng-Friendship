@@ -481,8 +481,8 @@ const KINDS = ["stores", "items", "closings", "hulas"];
 const SHORT = {stores: "Store names", items: "Items", closings: "Closing", hulas: "Reminder"};
 const EXAMPLE = {stores: "e.g. Tindahan ng Tropa", items: "e.g. Tawa na hindi kayang i-delete",
   closings: "e.g. Walang refund sa tawa.", hulas: "e.g. I-send ang photo na ito sa group chat."};
-const TAG_LABEL = {solo: "1 tao lang", many: "2 o higit pa (pang-group)", duo: "2 tao", trio: "3 tao", group: "4 o higit pa", umaga: "umaga", tanghali: "tanghali",
-  hapon: "hapon", gabi: "gabi", weekend: "weekend", weekday: "weekday"};
+const TAG_LABEL = {solo: "1 person", many: "2 or more (group)", duo: "2 people", trio: "3 people", group: "4 or more", umaga: "morning", tanghali: "noon",
+  hapon: "afternoon", gabi: "night", weekend: "weekend", weekday: "weekday"};
 const FIELD_HELP = {people: "number of people (tatlo)", araw: "day of the week (Sabado)",
   oras: "umaga / tanghali / hapon / gabi", percent: "90-100", years: "5, 10 … 40"};
 let tab = "stores", tagSel = new Set(), layout = "short", people = "", previewTimer = null, previewToken = 0, search = "";
@@ -543,12 +543,12 @@ function humorKind(kind) {
       onclick: () => { const t = $("newText"); const s = t.selectionStart ?? t.value.length;
         t.value = t.value.slice(0, s) + "{" + f + "}" + t.value.slice(t.selectionEnd ?? s); t.focus(); }}, "{" + f + "}")))) : "";
   const add = h("div", {class: "card"}, h("h2", {}, "Add your own"),
-    h("p", {class: "hint"}, kind === "hulas" ? "A short friendly reminder. “REMINDER:” is added when printing. Tag it 1 tao or 2 o higit pa so the wording fits (no tag = any group size)."
-      : kind === "items" ? "Price 0 prints ₱0.00." : kind === "closings" ? "Short lines look best. Tag it 1 tao for one person (ka/mo) or 2 o higit pa for groups (kayo/ninyo); no tag = any group size." : "Short lines look best on the receipt."),
+    h("p", {class: "hint"}, kind === "hulas" ? "A short friendly reminder. “REMINDER:” is added when printing. Tag it 1 person or 2 or more so the wording fits (no tag = any group size)."
+      : kind === "items" ? "Price 0 prints ₱0.00." : kind === "closings" ? "Short lines look best. Tag it 1 person for one person (ka/mo) or 2 or more for groups (kayo/ninyo); no tag = any group size." : "Short lines look best on the receipt."),
     h("div", {class: "row"}, h("div", {}, h("label", {class: "f", for: "newText"}, "Text"), text),
       price ? h("div", {class: "shrink"}, h("label", {class: "f", for: "newPrice"}, "Price (₱)"), price) : ""),
     h("div", {class: "hint"}, "Optional: choose tags so the line only shows in that situation."),
-    chipGroup("Ilan sila?", HS.tags.people), chipGroup("Oras", HS.tags.time), chipGroup("Araw", HS.tags.day), fields,
+    chipGroup("How many people", HS.tags.people), chipGroup("Time of day", HS.tags.time), chipGroup("Day", HS.tags.day), fields,
     h("div", {style: "margin-top:10px"}, h("button", {class: "primary", onclick: submit}, "Add")));
   const mine = h("div", {class: "card"}, h("h2", {}, `Your lines (${K.custom.length})`),
     K.custom.length ? h("ul", {class: "lines"}, K.custom.map(e => h("li", {}, h("span", {class: "t"}, e.text),
@@ -603,7 +603,7 @@ function previewControls() {
   const seg = (id, opts, cur, set) => $(id).replaceChildren(...opts.map(([v, label]) =>
     h("button", {"aria-pressed": String(cur === v), onclick: () => { set(v); previewControls(); schedulePreview(); }}, label)));
   seg("segLayout", [["short", "Short"], ["full", "Full"]], layout, v => layout = v);
-  seg("segPeople", [["", "Ilan?"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4+"]], people, v => people = v);
+  seg("segPeople", [["", "People"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4+"]], people, v => people = v);
 }
 function schedulePreview() { clearTimeout(previewTimer); previewTimer = setTimeout(loadPreview, 150); }
 async function loadPreview() {

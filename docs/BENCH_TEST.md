@@ -19,7 +19,7 @@ Nothing below has been run on real hardware yet. Do these in order on the mini P
 7. Printer: Admin > Printer, pick the USB printer, Save, "Print test page". Check: no clipped edges, black bar is solid, the grey ramp shows 6 or more steps. If the printer does not appear, run `ls /dev/usb/lp*` and `groups rnf` (needs `lp`).
 8. Printer: "Print sample receipt". Check the photo (dither quality on paper), the logo, the promo QR (scan it with a phone), and the length on the roll. The earlier long sample was about 1,470 px tall; the short layout is about 105-130 mm.
 9. Webcam: Admin > Camera, pick it, "Save and test". Check the picture, the lighting in the final box position and the live preview speed. A 1280x720 request is made; the real size depends on the camera.
-10. Full customer run on the touch screen: start, Ilan kayo, countdown, photo, print. Repeat 20 times; check that humor lines vary and fit the paper.
+10. Full customer run on the touch screen: start, How many of you, countdown, photo, print. Repeat 20 times; check that humor lines vary and fit the paper.
 11. Retake and idle: press Retake, then leave the booth alone; it must reset after the idle time and nothing of the photo may remain (check `/var/lib/rnf` contains only json files and `logo.png`).
 12. Power cut: pull the cord during idle and during printing, boot again. The booth must come back by itself. (Read-only or overlay root is NOT set up yet.)
 

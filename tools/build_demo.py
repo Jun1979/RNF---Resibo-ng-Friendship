@@ -53,10 +53,10 @@ CSS = """
 """
 
 OVERLAY = """
-<div id="rcptView"><div class="hd">Ganito ang lalabas sa printer (demo)</div>
+<div id="rcptView"><div class="hd">This is what the printer will print (demo)</div>
   <div id="rcptScroll"><canvas id="rcptCanvas" width="576" height="10"></canvas></div>
   <div class="bar"><button class="btn alt" id="rcptSave">Save receipt</button>
-  <button class="btn" id="rcptClose">Tuloy</button></div></div>
+  <button class="btn" id="rcptClose">Continue</button></div></div>
 """
 
 
@@ -69,16 +69,16 @@ def build() -> str:
         "wifi": png_uri(qr.wifi_payload("RNF-Booth", "demo-only")),
         "url": png_uri("https://example.com/rnf-demo-photo")}))
 
-    s = sub(s, "<title>Resibo ng Pagkakaibigan</title>", "<title>Resibo ng Pagkakaibigan - demo</title>")
+    s = sub(s, "<title>Friendship Receipt</title>", "<title>Friendship Receipt - demo</title>")
     font = base64.b64encode((ROOT / "ui" / "fonts" / "DMSans-var.woff2").read_bytes()).decode()
     s = sub(s, "url(/assets/DMSans-var.woff2)", "url(data:font/woff2;base64," + font + ")")   # one self-contained file
     s = sub(s, "</style>", CSS + "</style>")
     s = sub(s, '<img id="cam" alt="">', '<canvas id="cam" width="640" height="480"></canvas>')
     s = sub(s, '<p class="small" id="coinInfo"></p>',
-            '<p class="small" id="coinInfo"></p>\n    <p class="small" id="demoNote">DEMO: gumagana sa browser lang. '
-            'Walang printer at walang upload ng photo.</p>')
+            '<p class="small" id="coinInfo"></p>\n    <p class="small" id="demoNote">DEMO: runs in the browser only. '
+            'No printer and no photo upload.</p>')
     s = sub(s, '<button id="adminBtn" aria-label="Admin">Admin</button>', '<button id="adminBtn" aria-label="Demo">DEMO</button>')
-    s = sub(s, '<div id="wait"><h2>Sandali lang...</h2></div>', '<div id="wait"><h2>Sandali lang...</h2></div>' + OVERLAY)
+    s = sub(s, '<div id="wait"><h2>One moment...</h2></div>', '<div id="wait"><h2>One moment...</h2></div>' + OVERLAY)
     s = sub(s, '$("cam").src = "/camera.mjpg?t=" + Date.now(); }\n  else if ($("cam").getAttribute("src")){ $("cam").removeAttribute("src"); }',
             'DEMO.camStart(); }\n  else { DEMO.camStop(); }')
     s = sub(s, '$("photo").src = "/api/kiosk/photo.jpg?t=" + Date.now();', '$("photo").src = DEMO.photoURL();')

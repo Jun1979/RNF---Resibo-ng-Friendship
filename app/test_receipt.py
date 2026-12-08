@@ -251,3 +251,24 @@ def test_cli_uses_custom_file_and_history(tmp_path):
     assert R.main(["--seed", "1", "--custom", str(tmp_path / "mine.json"),
                    "--history", str(hist), "--out", str(out)]) == 0
     assert hist.is_file()
+
+
+def test_fixed_receipt_labels_are_english():
+    """Only the humor pool is Taglish; the receipt's own labels, months and sticker captions are English."""
+    import re
+    import companions
+    bad = re.compile(r"\b(resibo|petsa|suki|ngayon|bayad|halaga|diskuwento|utang|kasama|ene|abr|hun|hul|ago|okt|nob|dis)\b", re.I)
+    fixed = [R.LABEL_NO, R.LABEL_DATE, R.LABEL_CUSTOMER, R.LABEL_SUKI, R.VALUE_SUKI, R.LABEL_HULA, R.NOTE_PAYMENT,
+             *R.MONTHS, *companions.BUILTIN]
+    assert not [t for t in fixed if bad.search(t)]
+    assert R.MONTHS[0] == "JAN" and R.MONTHS[-1] == "DEC"
+    src = Path(R.__file__).read_text(encoding="utf-8")
+    for old in ("HALAGA", "DISKUWENTO", "UTANG", "Kasama mo"):
+        assert old not in src
+
+
+def test_kiosk_screens_are_english():
+    import re
+    page = (Path(R.__file__).resolve().parent.parent / "ui" / "kiosk.html").read_text(encoding="utf-8")
+    for old in ("Ilan kayo", "Sandali", "Salamat", "Kunin na", "Hilahin", "Ayos ba", "para makapag", "Photo lang", "Solo ka lang"):
+        assert old not in page, old

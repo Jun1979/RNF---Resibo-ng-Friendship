@@ -198,7 +198,7 @@ class Booth:
         s = self.settings.get()
         with self.lock:
             if self.state != "idle":
-                raise BoothError("Busy pa po")
+                raise BoothError("Booth is busy")
             if s["require_coin"]:
                 if self.hw_errors["coin"] or self.coin.state()["error"]:
                     raise BoothError("Coin slot is not working. Please tell the owner.")

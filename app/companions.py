@@ -148,9 +148,12 @@ def _chicken():
 
 
 BUILTIN = {
-    "Multo ng Barkada": _ghost, "Tuta ni Kuya": _dog, "Pusang Kalye": _cat, "Robot Tropa": _robot,
-    "Cardboard Crush": _cardboard, "Anghel Mo": _angel, "Imaginary Friend": _blob, "Manok na Bida": _chicken,
+    "Ghost Buddy": _ghost, "Street Pup": _dog, "Alley Cat": _cat, "Robot Pal": _robot,
+    "Cardboard Crush": _cardboard, "Your Angel": _angel, "Imaginary Friend": _blob, "Hero Chicken": _chicken,
 }
+# Older names, so a sticker the owner switched off before the English rename stays off.
+RENAMED = {"Multo ng Barkada": "Ghost Buddy", "Tuta ni Kuya": "Street Pup", "Pusang Kalye": "Alley Cat",
+           "Robot Tropa": "Robot Pal", "Anghel Mo": "Your Angel", "Manok na Bida": "Hero Chicken"}
 
 
 def draw_builtin(name: str) -> Image.Image:
@@ -277,7 +280,7 @@ class Store:
 
 def enabled_items(store: Store | None, builtin: bool = True, off=()) -> list[tuple[str, str]]:
     """[(id, name)] of stickers the customer may get. id = "b:<name>" (built-in) or "o:<name>" (owner's)."""
-    off = set(off)
+    off = {RENAMED.get(n, n) for n in off}
     items = [("b:" + n, n) for n in BUILTIN if builtin and n not in off]
     if store is not None:
         items += [("o:" + n, n) for n in store.names() if n not in off]
