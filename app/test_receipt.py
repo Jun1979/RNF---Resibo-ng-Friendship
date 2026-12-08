@@ -296,3 +296,30 @@ def test_quote_pool_fits_people_tags(pool):
         assert not any(w in solo.quote.lower().split() for w in ("kayo", "ninyo", "natin"))
         many = R.make_receipt(pool, random.Random(seed), people=4)
         assert not any(w in many.quote.lower().replace(",", " ").split() for w in ("ka", "mo", "ikaw"))
+
+
+def test_wide_photo_is_not_cropped_edge_stickers_print():
+    """A 16:9 webcam picture must print whole: marks at the far left/right edges survive."""
+    from PIL import ImageDraw
+    ph = Image.new("RGB", (1280, 720), (230, 230, 230))
+    d = ImageDraw.Draw(ph)
+    for x in (0, 1200):
+        d.rectangle([x, 300, x + 80, 420], fill=(0, 0, 0))
+    w = 240
+    h = R.tile_height(ph, w)
+    assert abs(h - w * 720 / 1280) <= 1
+    tile = R.prepare_photo(ph, w, h).convert("L")
+    assert tile.getpixel((4, h // 2)) == 0 and tile.getpixel((w - 5, h // 2)) == 0
+
+
+def test_tile_height_limits():
+    assert R.tile_height(Image.new("RGB", (100, 400)), 240) == round(240 * 1.34)
+    assert R.tile_height(Image.new("RGB", (400, 100)), 240) == 120
+
+
+def test_dark_photo_is_lifted_not_a_black_blob():
+    from PIL import ImageEnhance
+    dark = ImageEnhance.Brightness(R.demo_photo(640, 480)).enhance(0.25)
+    t = R.prepare_photo(dark, 240, 180).convert("L")
+    white = t.histogram()[255] / (240 * 180)
+    assert 0.15 < white < 0.85

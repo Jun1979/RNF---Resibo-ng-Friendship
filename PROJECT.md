@@ -84,6 +84,12 @@ Idea from the owner, inspired by a competitor ad (what that booth actually print
 - Unverified: whether the chosen USB adapter supports AP mode; Android "no internet" prompts; iPhone captive window that may not allow saving images (open the link in Safari). No internet upload is built (hosting cost, privacy risk).
 - Maybe later: small buyer logo on the corner of the color copy. A color PRINT would need a different printer type (dye-sub or ZINK); prices not checked.
 
+### Printed photo = what the customer saw (fixed 2026-12-08)
+
+- Bug found on the first real print: the photo tile was a fixed 4:3 center-crop, so a 16:9 webcam picture lost its left and right edges and stickers placed there never printed; dark photos also dithered into a muddy blob.
+- Fix (`receipt.tile_height`, `prepare_photo`): the tile now follows the real picture shape (height between 0.5x and 1.34x of the width) and the whole picture is fitted with white bars if needed, never cropped. Dark photos get a gamma lift toward a mid tone, then a light sharpen, then dither. Tests: edge marks survive, tile height limits, dark photo not a black blob.
+- NOT verified on the real printer: the new look on paper. The browser demo (`demo/`) still uses the old 4:3 crop until rebuilt.
+
 ### Smart roast (online photo jokes, built, OFF by default)
 
 - What it does: when the owner turns it on in Admin > Camera, each customer photo is shrunk (max 512 px, JPEG, no EXIF, RAM only) and sent over the internet to the Anthropic Messages API while the customer is on the "Looks good?" screen. The answer (up to 3 short observations about what the camera sees) becomes the first items on the receipt; the rest of the items are the normal random ones. Code: `app/vision.py`, `Booth._start_vision/_vision_lines`, `make_receipt(lead_items=...)`.
@@ -94,7 +100,7 @@ Idea from the owner, inspired by a competitor ad (what that booth actually print
 
 ### Tests
 
-`python3 -m pytest app -q` (356 tests, about 1 minute): humor parsing, tags, no-repeat picker, custom store; receipt rendering with a no-clipping stress test of every humor line at both widths; branding (logo, promo QR decoded back from the rendered receipt); QR encoder (matrix equal to reportlab for all versions 1-10 and decoded by OpenCV); ESC/POS encode/decode round trip, device-file and TCP printers; webcam through OpenCV using a generated video file; coin module through a pseudo-terminal (noise, partial lines, floods); booth session rules (idle wipe, retakes, coin refund, print failure keeps the photo); copy share (expiry, download limit, only `/c/<token>`); the kiosk HTTP server (host and header rules, PIN lockout, hostile settings, logo upload, camera stream); deploy files (`bash -n`, `visudo`, `systemd-analyze verify`, hostile Wi-Fi values rejected by the root helper).
+`python3 -m pytest app -q` (359 tests, about 1 minute): humor parsing, tags, no-repeat picker, custom store; receipt rendering with a no-clipping stress test of every humor line at both widths; branding (logo, promo QR decoded back from the rendered receipt); QR encoder (matrix equal to reportlab for all versions 1-10 and decoded by OpenCV); ESC/POS encode/decode round trip, device-file and TCP printers; webcam through OpenCV using a generated video file; coin module through a pseudo-terminal (noise, partial lines, floods); booth session rules (idle wipe, retakes, coin refund, print failure keeps the photo); copy share (expiry, download limit, only `/c/<token>`); the kiosk HTTP server (host and header rules, PIN lockout, hostile settings, logo upload, camera stream); deploy files (`bash -n`, `visudo`, `systemd-analyze verify`, hostile Wi-Fi values rejected by the root helper).
 
 The customer screen and the admin were also driven in real Chrome (1024x600 landscape and 600x1024 portrait) with screenshots checked by eye. That found and fixed: unreadable idle tag, camera preview cropping, unsaved text lost after a logo upload, and a camera test writing into a stale element.
 

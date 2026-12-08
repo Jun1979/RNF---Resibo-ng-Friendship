@@ -26,13 +26,14 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import datetime as dt
+import math
 import random
 import sys
 import textwrap
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from humor import (HUMOR_DIR, Context, CustomStore, Picker, Pool,  # noqa: E402,F401
@@ -230,10 +231,27 @@ def _find_fonts() -> tuple[str, str, str]:
         "font in the repo (it is free to redistribute).")
 
 
+def tile_height(photo: Image.Image, w: int) -> int:
+    """Height of the printed photo for width w. It follows the real picture shape so
+    nothing the customer saw on the review screen (faces, stickers) is cropped away."""
+    pw, ph = photo.size
+    if pw <= 0 or ph <= 0:
+        return (w * 3) // 4
+    return max(w // 2, min(round(w * 1.34), round(w * ph / pw)))
+
+
 def prepare_photo(photo: Image.Image, w: int, h: int) -> Image.Image:
-    """Center-crop to w x h, boost contrast, Floyd-Steinberg dither to 1-bit."""
-    g = ImageOps.fit(photo.convert("L"), (w, h), Image.LANCZOS)
-    return ImageOps.autocontrast(g, cutoff=1).convert("1")
+    """Fit the WHOLE picture into w x h (white bars if the shape differs, never a crop),
+    lift dark photos, add a little crispness, then dither to 1-bit for the thermal head."""
+    g = ImageOps.pad(photo.convert("L"), (w, h), Image.LANCZOS, color=255)
+    g = ImageOps.autocontrast(g, cutoff=1)
+    hist = g.histogram()
+    mean = sum(i * c for i, c in enumerate(hist)) / max(1, sum(hist))
+    if 8 < mean < 125:                       # dark picture: thermal paper prints it as a black blob
+        gamma = max(0.4, min(1.0, math.log(125 / 255) / math.log(mean / 255)))
+        g = g.point([round(255 * (i / 255) ** gamma) for i in range(256)])
+    g = g.filter(ImageFilter.UnsharpMask(radius=1.2, percent=70, threshold=2))
+    return g.convert("1")
 
 
 def wrap_text(text: str, cols: int, balance: bool = False) -> list[str]:
@@ -384,7 +402,7 @@ class _Page:
             self.y += self.lh(self.f)
 
     def photo(self, photo: Image.Image, w: int) -> None:
-        h = (w * 3) // 4
+        h = tile_height(photo, w)
         tile = prepare_photo(photo, w, h)
         x = (self.w - w) // 2
         self.img.paste(tile, (x, self.y))
