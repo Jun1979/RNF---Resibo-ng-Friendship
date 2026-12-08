@@ -110,3 +110,37 @@
 [many weekday] Pahinga muna sa trabaho, tama lang yan.
 [many weekday] Ang saya ng {araw} ninyo ha.
 [many weekend] Masarap talaga ang {araw} kapag may tropa.
+
+# --- Pampagaan ng buhay / keepsake quotes (batch 1: made for the "perfect quote" feel, mixed in with the jokes) ---
+# 1 person
+[solo] You showed up for yourself today. That counts.
+[solo] Small steps still move you forward. Tuloy lang.
+[solo] Rest is productive too. Take your time.
+[solo] You don't need a crowd to be a good time.
+[solo] Be proud of how far you've come. Kaya mo pa!
+[solo] Hindi ka late. Nasa tamang oras ka.
+[solo] Today is enough. You are enough.
+[solo] Mahinahon lang. Kaya mo yan.
+[solo] Your best company is a happy you.
+[solo] Breathe in, breathe out. Ayos lang yan.
+[solo] Walang pressure. Ikaw lang ang kailangan mong pasayahin.
+[solo] One day at a time. Libre ang magsimula ulit.
+[solo] You're doing better than you think.
+[solo] Hindi mo kailangan ng audience para maging masaya.
+[solo] Keep this receipt for the days you forget you're doing great.
+[solo] Hayaan mong mapagod, basta wag kang susuko.
+[solo] Today's win: you smiled at a camera. Idol!
+[solo] Solo date with yourself: five stars.
+[solo] Ikaw ang bida, kahit walang kasama sa frame.
+[solo] Good things are on the way. Hintay lang ng konti.
+# 2 or more people
+[many] Good friends are the best receipts to keep.
+[many] Memories last longer than the ink. Promise.
+[many] This moment is paid in full. Salamat sa tropa!
+[many] Sa dami ng problema, buti may tatawanan kayo.
+[many] Mga totoong kaibigan, hindi nawawala sa picture.
+[many] Keep each other close. Walang expiry ang friendship.
+[many] Another chapter with the best people. Tuloy lang!
+[many] The best things are shared. Kasama na kayo diyan.
+[many] Stay close, stay silly. Ingat kayo!
+[many] Ang saya na nga, kahit walang filter.
