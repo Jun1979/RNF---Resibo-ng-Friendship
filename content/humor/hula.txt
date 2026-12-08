@@ -87,3 +87,17 @@
 [many gabi] Gabi na. Mag-ingat sa pag-uwi, sabay-sabay kung pwede.
 [many weekend] Gala mode. Planuhin na ang susunod ninyong {araw}.
 [many weekday] Pahinga muna sa trabaho. Sulit ang {araw} ninyo.
+
+# --- Couple and double date ---
+[couple] Kayong dalawa, i-save ang photo na ito. Sa anniversary, ito ang ibabalik ninyo.
+[couple] Sabay ninyong tingnan ang receipt na ito at sabay tumawa. Libre ang kilig.
+[couple] Mamaya, alamin kung sino ang unang tumawa. May panalo, may talo.
+[couple] Huwag kalimutang magpasalamat sa isa't isa ngayong gabi.
+[couple] Ang susunod ninyong date ay dapat mas masaya. Simulan sa libreng receipt.
+[couple] {percent}% kayo ang pinakamasayang couple sa pila ngayon.
+[double] Apat kayo, kaya apat din ang dapat mag-share ng photo. Walang mauuna!
+[double] Mamaya sa group chat, sabay-sabay i-send ang picture. Walang mag-iiwan.
+[double] Alamin ninyo kung sinong couple ang mas maingay. May treat sa mananalo.
+[double] Planuhin na ang susunod na double date bago kayo magkahiwalay.
+[double] {percent}% sigurado, ito ang pinakamasayang apat sa photobooth ngayon.
+[double] Huwag kalimutan ang tawa. Iyan ang pinakamahalagang dalhin pauwi.

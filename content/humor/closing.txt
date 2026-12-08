@@ -110,3 +110,25 @@
 [many weekday] Pahinga muna sa trabaho, tama lang yan.
 [many weekday] Ang saya ng {araw} ninyo ha.
 [many weekend] Masarap talaga ang {araw} kapag may tropa.
+
+# --- Couple and double date ---
+[couple] Kilig delivered. Walang refund, walang palit.
+[couple] Love is free. Pero ang order ninyo, bayaran pa rin.
+[couple] Sweet na sweet. Balik kayo para sa anniversary photo!
+[couple] Hawak-kamay palabas, ha. Ingat sa pag-uwi.
+[couple] Salamat sa kilig. Next date, dito ulit.
+[couple] Walang bitaw sa photo, walang bitaw sa isa't isa.
+[couple] Official na ang kilig. Ito ang resibo.
+[couple] Thank you for loving in front of our camera.
+[couple] Isang kilig, dalawang puso, maraming alaala.
+[couple] Keep this receipt. Kunwari proof ng "kami na".
+[double] Four hearts, one receipt. Salamat sa saya!
+[double] Double date done. Triple ang kilig, quadruple ang tawa.
+[double] Ingat sa pag-uwi, sabay-sabay pa rin.
+[double] Next date, same table. Balik kayo, apat ha.
+[double] Sulit ang gabi. Walang refund sa tawa.
+[double] Two couples, one memory. Bring more friends next time!
+[double] Salamat sa ingay. Kami na ang bahala sa receipt.
+[double] Hatian sa bill, hatian sa kwento. Tapos na ang round.
+[double] Apat kayong dumating, apat din kayong uuwi ng nakangiti.
+[double] Keep this receipt. Proof na masaya ang double date.

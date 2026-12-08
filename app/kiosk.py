@@ -233,7 +233,7 @@ class App:
         if name == "start":
             b.start()
         elif name == "people":
-            b.set_people(body.get("n"))
+            b.set_people(body.get("n"), body.get("kind"))
         elif name == "capture":
             b.capture(body.get("stickers"))
         elif name == "retake":

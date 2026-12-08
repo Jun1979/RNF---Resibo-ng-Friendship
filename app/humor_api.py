@@ -61,7 +61,7 @@ class Api:
     def state(self) -> dict:
         built = H.load_builtin()
         out = {"settings": dict(self.store.settings), "tags": {
-            "people": sorted(H.PEOPLE_TAGS, key=["solo", "many", "duo", "trio", "group"].index),
+            "people": sorted(H.PEOPLE_TAGS, key=["solo", "many", "duo", "couple", "trio", "group", "double"].index),
             "time": ["umaga", "tanghali", "hapon", "gabi"],
             "day": ["weekend", "weekday"]},
             "fields": sorted(H.FIELDS), "kinds": {}}
@@ -128,7 +128,8 @@ class Api:
         if width not in (384, 576):
             raise ValueError("width must be 384 or 576")
         people_raw = q.get("people", [""])[0]
-        people = None if people_raw in ("", "0", "none") else _int(people_raw)
+        kind = people_raw if people_raw in H.KIND_PEOPLE else None
+        people = H.KIND_PEOPLE[kind] if kind else (None if people_raw in ("", "0", "none") else _int(people_raw))
         if people is not None and not 1 <= people <= 99:
             raise ValueError("people must be 1-99")
         seed = q.get("seed", [""])[0]
@@ -137,7 +138,7 @@ class Api:
         with self.lock:
             pool = H.load_pool(custom=self.store, theme=theme)
         r = R.make_receipt(pool, rng, number=rng.randint(1, 9999),
-                           when=dt.datetime.now(), people=people)
+                           when=dt.datetime.now(), people=people, kind=kind)
         brand = self.brand_provider() if self.brand_provider else None
         img = R.render(r, _demo_photo(), layout, width, brand,
                        look=self.look_provider() if self.look_provider else None)

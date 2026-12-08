@@ -518,7 +518,7 @@ const SHORT = {stores: "Store names", items: "Items", closings: "Closing", hulas
 const EXAMPLE = {stores: "e.g. Tindahan ng Tropa", items: "e.g. Tawa na hindi kayang i-delete",
   closings: "e.g. Walang refund sa tawa.", hulas: "e.g. I-send ang photo na ito sa group chat.",
   quotes: "e.g. You showed up for yourself today. That counts."};
-const TAG_LABEL = {solo: "1 person", many: "2 or more (group)", duo: "2 people", trio: "3 people", group: "4 or more", umaga: "morning", tanghali: "noon",
+const TAG_LABEL = {solo: "1 person", many: "2 or more (group)", duo: "2 people", trio: "3 people", group: "4 or more", couple: "couple (2)", double: "double date (2 couples)", umaga: "morning", tanghali: "noon",
   hapon: "afternoon", gabi: "night", weekend: "weekend", weekday: "weekday"};
 const FIELD_HELP = {people: "number of people (tatlo)", araw: "day of the week (Sabado)",
   oras: "umaga / tanghali / hapon / gabi", percent: "90-100", years: "5, 10 … 40"};
@@ -641,7 +641,7 @@ function previewControls() {
   const seg = (id, opts, cur, set) => $(id).replaceChildren(...opts.map(([v, label]) =>
     h("button", {"aria-pressed": String(cur === v), onclick: () => { set(v); previewControls(); schedulePreview(); }}, label)));
   seg("segLayout", [["short", "Short"], ["full", "Full"]], layout, v => layout = v);
-  seg("segPeople", [["", "People"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4+"]], people, v => people = v);
+  seg("segPeople", [["", "Who"], ["solo", "Solo"], ["duo", "Duo"], ["couple", "Couple"], ["many", "Many"], ["group", "Group"], ["double", "Double date"]], people, v => people = v);
 }
 function schedulePreview() { clearTimeout(previewTimer); previewTimer = setTimeout(loadPreview, 150); }
 async function loadPreview() {

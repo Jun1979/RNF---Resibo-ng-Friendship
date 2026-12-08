@@ -97,6 +97,13 @@ Idea from the owner, inspired by a competitor ad (what that booth actually print
 - Admin > Business: uploading or removing a logo or sticker now saves the typed settings first (before, the name was only a draft and was lost when changing tabs). Cause is the most likely one; not reproduced on the owner's PC.
 - Lighting: the webcam picture is dim indoors; a ring light or lamp in front of the face helps more than any software.
 
+### Six "who is in the photo" buttons (2026-12-08)
+
+- Screen: Solo (1), Duo (2 friends), Couple (2 in love), Many (3), Group (4 or more), Double date (2 couples, 4 people). The server turns the button into a head-count and humor tags (`humor.KIND_TAGS`): couple lines never reach friends and the other way round; double date also uses group lines. Old clients that send only a number still work.
+- New tags `couple` and `double` for items, closings, reminders and quotes (30 items, 16 quotes, 10 closings, 6 reminders for each). Admin > Humor knows the tags and the preview has all six choices.
+- Solo still asks "Just you?" first. Skip-able question was dropped: the customer picks the button.
+- Not verified: how real customers react to the wording, and whether the Taglish lines for couples read well to the owner (please review in Admin > Humor and edit what feels off).
+
 ### Smart roast (online photo jokes, built, OFF by default)
 
 - What it does: when the owner turns it on in Admin > Camera, each customer photo is shrunk (max 512 px, JPEG, no EXIF, RAM only) and sent over the internet to the Anthropic Messages API while the customer is on the "Looks good?" screen. The answer (up to 3 short observations about what the camera sees) becomes the first items on the receipt; the rest of the items are the normal random ones. Code: `app/vision.py`, `Booth._start_vision/_vision_lines`, `make_receipt(lead_items=...)`.
@@ -107,7 +114,7 @@ Idea from the owner, inspired by a competitor ad (what that booth actually print
 
 ### Tests
 
-`python3 -m pytest app -q` (359 tests, about 1 minute): humor parsing, tags, no-repeat picker, custom store; receipt rendering with a no-clipping stress test of every humor line at both widths; branding (logo, promo QR decoded back from the rendered receipt); QR encoder (matrix equal to reportlab for all versions 1-10 and decoded by OpenCV); ESC/POS encode/decode round trip, device-file and TCP printers; webcam through OpenCV using a generated video file; coin module through a pseudo-terminal (noise, partial lines, floods); booth session rules (idle wipe, retakes, coin refund, print failure keeps the photo); copy share (expiry, download limit, only `/c/<token>`); the kiosk HTTP server (host and header rules, PIN lockout, hostile settings, logo upload, camera stream); deploy files (`bash -n`, `visudo`, `systemd-analyze verify`, hostile Wi-Fi values rejected by the root helper).
+`python3 -m pytest app -q` (367 tests, about 1 minute): humor parsing, tags, no-repeat picker, custom store; receipt rendering with a no-clipping stress test of every humor line at both widths; branding (logo, promo QR decoded back from the rendered receipt); QR encoder (matrix equal to reportlab for all versions 1-10 and decoded by OpenCV); ESC/POS encode/decode round trip, device-file and TCP printers; webcam through OpenCV using a generated video file; coin module through a pseudo-terminal (noise, partial lines, floods); booth session rules (idle wipe, retakes, coin refund, print failure keeps the photo); copy share (expiry, download limit, only `/c/<token>`); the kiosk HTTP server (host and header rules, PIN lockout, hostile settings, logo upload, camera stream); deploy files (`bash -n`, `visudo`, `systemd-analyze verify`, hostile Wi-Fi values rejected by the root helper).
 
 The customer screen and the admin were also driven in real Chrome (1024x600 landscape and 600x1024 portrait) with screenshots checked by eye. That found and fixed: unreadable idle tag, camera preview cropping, unsaved text lost after a logo upload, and a camera test writing into a stale element.
 

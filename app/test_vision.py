@@ -269,3 +269,36 @@ def test_settings_validation(tmp_path):
             st.update(bad)
     st.update({"vision_timeout": 6, "vision_daily_limit": 50})
     assert st.get()["vision_timeout"] == 6
+
+
+# ------------------------------------------------------------------ who is in the photo (six buttons)
+@pytest.mark.parametrize("kind,n", [("solo", 1), ("duo", 2), ("couple", 2), ("many", 3), ("group", 4), ("double", 4)])
+def test_six_buttons_reach_the_receipt(bench, kind, n):
+    b, st, fake, d, seen = bench
+    import booth as bm
+    got = {}
+    real = bm.R.make_receipt
+
+    def spy(*a, **k):
+        got.update(k)
+        return real(*a, **k)
+
+    bm.R.make_receipt = spy
+    try:
+        b.start()
+        b.set_people(kind=kind)
+        assert b.public_state()["people"] == n and b.public_state()["kind"] == kind
+        b.capture()
+        b.print()
+    finally:
+        bm.R.make_receipt = real
+    assert got["people"] == n and got["kind"] == kind and b.public_state()["last_print_ok"]
+
+
+def test_bad_kind_and_old_number_still_work(bench):
+    b, st, fake, d, seen = bench
+    b.start()
+    with pytest.raises(B.BoothError):
+        b.set_people(kind="triplets")
+    b.set_people(3)                                   # an old client that sends only a number
+    assert b.public_state()["people"] == 3 and b.public_state()["kind"] is None

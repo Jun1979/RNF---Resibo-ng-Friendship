@@ -18,10 +18,12 @@ const DEMO = (() => {
   /* ---------------- humor engine (port of humor.py Context / Picker / make_receipt) ---------------- */
   const timeTag = h => h >= 5 && h < 11 ? "umaga" : h >= 11 && h < 14 ? "tanghali" : h >= 14 && h < 18 ? "hapon" : "gabi";
   const ri = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
-  function ctxOf(when, people) {
+  const KIND_N = {solo: 1, duo: 2, couple: 2, many: 3, group: 4, double: 4};
+  const KIND_TAGS = {solo: ["solo"], duo: ["duo", "many"], couple: ["couple", "many"], many: ["trio", "many"], group: ["group", "many"], double: ["double", "group", "many"]};
+  function ctxOf(when, people, kind) {
     const tags = new Set();
-    if (people) tags.add(people === 1 ? "solo" : people === 2 ? "duo" : people === 3 ? "trio" : "group");
-    if (people >= 2) tags.add("many");
+    if (kind && KIND_TAGS[kind]) KIND_TAGS[kind].forEach(t => tags.add(t));
+    else if (people) { tags.add(people === 1 ? "solo" : people === 2 ? "duo" : people === 3 ? "trio" : "group"); if (people >= 2) tags.add("many"); }
     tags.add(timeTag(when.getHours()));
     const wd = (when.getDay() + 6) % 7;
     tags.add(wd >= 5 ? "weekend" : "weekday");
@@ -32,7 +34,7 @@ const DEMO = (() => {
   }
   const fits = (l, c) => l.g.every(t => c.tags.has(t)) && (!l.n.includes("people") || !!c.people);
   const fill = (l, c) => l.n.length ? l.t.replace(/\{(\w+)\}/g, (m, k) => (k in c.vals ? c.vals[k] : m)) : l.t;
-  const SPECIFIC = new Set(["duo", "trio", "group"]);
+  const SPECIFIC = new Set(["duo", "trio", "group", "couple", "double"]);
   const recent = {stores: [], items: [], closings: [], hulas: [], quotes: []};
   function pick(kind, lines, c, k = 1, exclude = new Set()) {
     const ok = lines.filter(l => fits(l, c) && !exclude.has(l.t));
@@ -49,8 +51,8 @@ const DEMO = (() => {
     recent[kind] = recent[kind].concat(out.map(l => l.t)).slice(-60);
     return out;
   }
-  function makeReceipt(number, people) {
-    const when = new Date(), c = ctxOf(when, people), n = ri(3, 5);
+  function makeReceipt(number, people, kind) {
+    const when = new Date(), c = ctxOf(when, people, kind), n = ri(3, 5);
     const chosen = pick("items", POOL.items, c, n);
     for (let i = chosen.length - 1; i > 0; i--) { const j = ri(0, i); [chosen[i], chosen[j]] = [chosen[j], chosen[i]]; }
     const items = chosen.map(l => ({qty: [1, 1, 1, 1, 1, 1, 2, 2, 2, 3][ri(0, 9)], name: l.t, cents: l.c}));
@@ -188,7 +190,7 @@ const DEMO = (() => {
   let number = 0;
   try { number = parseInt(localStorage.getItem("rnf_demo_no") || "0", 10) || 0; } catch (e) { /* storage blocked */ }
   const touch = () => { D.last = Date.now(); };
-  function reset() { clearTimeout(D.timer); D.state = "idle"; D.people = null; D.photo = null; D.photoURL = ""; D.used = 0; D.copyReady = false; D.receipt = null; D.receiptCanvas = null; hideReceipt(); }
+  function reset() { clearTimeout(D.timer); D.state = "idle"; D.people = null; D.kind = null; D.photo = null; D.photoURL = ""; D.used = 0; D.copyReady = false; D.receipt = null; D.receiptCanvas = null; hideReceipt(); }
   function publicState() {
     if ((D.state === "people" || D.state === "review") && Date.now() - D.last > IDLE_SECONDS * 1000) reset();
     return {state: D.state, people: D.people, has_photo: !!D.photo, retakes_left: Math.max(0, RETAKES - D.used), countdown: COUNTDOWN,
@@ -198,7 +200,7 @@ const DEMO = (() => {
   const fail = m => { throw new Error(m); };
   const actions = {
     start() { if (D.state !== "idle") fail("Busy pa po"); reset(); D.state = "people"; touch(); tryCamera(); },
-    people(b) { if (D.state !== "people") fail("Not now"); const n = b && b.n; if (!Number.isInteger(n) || n < 1 || n > 20) fail("Pick how many"); D.people = n; D.state = "shoot"; touch(); },
+    people(b) { if (D.state !== "people") fail("Not now"); let n = b && b.n; const k = b && b.kind; if (k) { if (!KIND_N[k]) fail("Pick who is in the photo"); n = KIND_N[k]; } else if (!Number.isInteger(n) || n < 1 || n > 20) fail("Pick how many"); D.people = n; D.kind = k || null; D.state = "shoot"; touch(); },
     capture() {
       if (D.state !== "shoot") fail("Not now");
       const c = el("cam"), p = document.createElement("canvas"); p.width = c.width; p.height = c.height;
@@ -210,7 +212,7 @@ const DEMO = (() => {
       if (D.state !== "review" || !D.photo) fail("Not now");
       D.state = "printing"; number = number % 9999 + 1;
       try { localStorage.setItem("rnf_demo_no", String(number)); } catch (e) { /* storage blocked */ }
-      D.receipt = makeReceipt(number, D.people); D.receiptCanvas = drawReceipt(D.receipt, D.photo);
+      D.receipt = makeReceipt(number, D.people, D.kind); D.receiptCanvas = drawReceipt(D.receipt, D.photo);
       D.timer = setTimeout(() => { if (D.state === "printing") { D.state = "done"; showReceipt(); } }, 2400);
     },
     copy() { if (D.state !== "done") fail("Not now"); D.copyReady = true; hideReceipt(); },

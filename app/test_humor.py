@@ -375,3 +375,21 @@ def test_receipt_closing_and_reminder_match_group_size(people, theme):
             hits = [l for l in lines if _pattern(l.text).match(text)]
             assert hits, text
             assert all(("solo" in l.tags) == solo for l in hits), (people, text)
+
+
+def test_kind_buttons_pick_the_right_lines(built):
+    """Couple and double date have their own lines; friends' (duo) lines never reach a couple."""
+    for kind in H.KIND_PEOPLE:
+        for hour in (2, 8, 12, 16, 20):
+            ctx = H.Context(SAT.replace(hour=hour), H.KIND_PEOPLE[kind], kind)
+            for k, need in (("stores", 20), ("items", 50), ("closings", 30), ("hulas", 20), ("quotes", 20)):
+                ok = [l for l in built[k] if ctx.fits(l)]
+                assert len(ok) >= need, (kind, hour, k, len(ok))
+    couple = H.Context(MON, 2, "couple")
+    for k in ("items", "closings", "hulas", "quotes"):
+        fit = [l for l in built[k] if couple.fits(l)]
+        assert any("couple" in l.tags for l in fit) and not any("duo" in l.tags or "double" in l.tags for l in fit)
+    duo = H.Context(MON, 2, "duo")
+    assert not any(("couple" in l.tags or "double" in l.tags) for k in ("items", "quotes") for l in built[k] if duo.fits(l))
+    double = H.Context(MON, 4, "double")
+    assert any("double" in l.tags for l in built["items"] if double.fits(l))

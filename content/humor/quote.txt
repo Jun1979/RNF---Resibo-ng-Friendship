@@ -178,3 +178,37 @@
 [group] The happiness is real. The posing needs improvement!
 [group] Together, we're a whole lot of wonderful chaos!
 [group] Keep this receipt. Proof of a really good time!
+
+# --- Couple and double date ---
+[couple] Love is not perfect. It is two people choosing each other, again.
+[couple] Hold hands. Take the photo. Keep the moment.
+[couple] The best place to be is wherever you two are laughing.
+[couple] Mahal ang kape, pero mas mahal ang taong kasabay ninyong uminom nito.
+[couple] Every love story starts with a small, brave hello.
+[couple] You do not need grand gestures. You need someone who stays.
+[couple] Kilig fades. Kindness keeps. Choose both.
+[couple] Two people, one small moment, kept forever.
+[couple] Love is just two people deciding to be each other's home.
+[couple] The right person makes ordinary days feel like a date.
+[couple] Sa hirap at ginhawa, sana laging may kasama sa picture.
+[couple] Be the one who makes them laugh when the world is heavy.
+[couple] It is the little things: the text back, the shared fries, the "uwi ka na."
+[couple] Take care of each other. That is the whole secret.
+[couple] Today you chose to smile together. Remember that on the hard days.
+[couple] Walang perpektong relasyon, pero may perpektong sandali. Ito na iyon.
+[double] Good friends are fun. Good couples are sweet. Together, they are a memory.
+[double] Happiness is better when it is double.
+[double] Four friends, one table, endless stories.
+[double] Love is sweeter when shared with the people who cheer for you.
+[double] Sabay-sabay tayo, kahit saan ang punta.
+[double] The best nights are not planned. They are shared.
+[double] May kuwento ang bawat tawa. Isulat ninyo ito nang magkakasama.
+[double] Real friends cheer for your love. Real love invites friends along.
+[double] A table for four is a small home for an evening.
+[double] Ang saya ay lumalaki kapag hinahati sa mga mahal natin.
+[double] Date nights are good. Date nights with friends are better.
+[double] Keep the people who make your love story feel less lonely.
+[double] Two couples, one photo, many reasons to smile.
+[double] May kasama kayo, may kasama kami. Panalo tayong lahat.
+[double] Laugh loudly. Eat slowly. Love openly.
+[double] Here is to the nights that end with sore cheeks from laughing.

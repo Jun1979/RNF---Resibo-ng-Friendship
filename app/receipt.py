@@ -94,7 +94,7 @@ class Receipt:
 def make_receipt(pool: Pool, rng: random.Random | None = None, number: int = 1,
                  when: dt.datetime | None = None, n_items: int | None = None,
                  customer: str = "REGULAR", people: int | None = None,
-                 picker: Picker | None = None, lead_items=()) -> Receipt:
+                 picker: Picker | None = None, lead_items=(), kind: str | None = None) -> Receipt:
     """Random receipt: 3-5 distinct items unless n_items is given.
 
     people: how many are in the photo (the touch UI asks "How many of you?").
@@ -106,7 +106,7 @@ def make_receipt(pool: Pool, rng: random.Random | None = None, number: int = 1,
     rng = rng or random.Random()
     when = when or dt.datetime.now()
     picker = picker or Picker()
-    ctx = Context(when, people)
+    ctx = Context(when, people, kind)
     n = n_items if n_items is not None else rng.randint(3, 5)
     if n < 1:
         raise ValueError("n_items must be at least 1")

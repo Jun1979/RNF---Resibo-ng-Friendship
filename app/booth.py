@@ -122,6 +122,7 @@ class Booth:
     def _reset(self):
         self.state = "idle"
         self.people = None
+        self.kind = None
         self.photo = None               # PIL RGB, RAM only
         self.companion = None           # name of the made-up companion stuck on a solo photo
         self.sim_png = None             # simulator receipt picture, RAM only, wiped with the photo
@@ -179,6 +180,7 @@ class Booth:
             out = {
                 "state": self.state,
                 "people": self.people,
+                "kind": self.kind,
                 "has_photo": self.photo is not None,
                 "sim_receipt": self.sim_png is not None,
                 "retakes_left": max(0, s["retakes"] - self.retakes_used),
@@ -224,13 +226,19 @@ class Booth:
             self.error = ""
             self._touch()
 
-    def set_people(self, n):
+    def set_people(self, n=None, kind=None):
+        """The customer pressed one of the six buttons (kind), or an old client sent only a number."""
         with self.lock:
             if self.state != "people":
                 raise BoothError("Not now")
-            if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= 20:
+            if kind is not None:
+                if kind not in H.KIND_PEOPLE:
+                    raise BoothError("Pick who is in the photo")
+                n = H.KIND_PEOPLE[kind]
+            elif isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= 20:
                 raise BoothError("Pick how many")
             self.people = n
+            self.kind = kind
             self.state = "shoot"
             self._touch()
 
@@ -330,14 +338,14 @@ class Booth:
             self.state = "printing"
             self.error = ""
             self._touch()
-            photo, people, companion = self.photo.copy(), self.people, self.companion
+            photo, people, companion, kind = self.photo.copy(), self.people, self.companion, self.kind
             vision = self._vision
         if self.sync_print:
-            self._print_job(photo, people, companion, vision)
+            self._print_job(photo, people, companion, vision, kind)
         else:
-            threading.Thread(target=self._print_job, args=(photo, people, companion, vision), daemon=True).start()
+            threading.Thread(target=self._print_job, args=(photo, people, companion, vision, kind), daemon=True).start()
 
-    def _print_job(self, photo, people, companion=None, vision=None):
+    def _print_job(self, photo, people, companion=None, vision=None, kind=None):
         s = self.settings.get()
         ok = False
         try:
@@ -348,7 +356,7 @@ class Booth:
             now = dt.datetime.now()
             r = R.make_receipt(pool, self.rng, number=self.counters.take_number(),
                                when=now, people=people, picker=self.picker,
-                               lead_items=self._vision_lines(vision, s))
+                               lead_items=self._vision_lines(vision, s), kind=kind)
             if s["business_name"] and s["header_mode"] in ("auto", "business"):
                 r = dataclasses.replace(r, store=s["business_name"])
             img = R.render(r, photo, s["layout"], s["paper_width"], self.brand(), look=self.look(),

@@ -40,8 +40,14 @@ KIND_LABEL = {"stores": "Store names", "items": "Items",
               "closings": "Closing lines", "hulas": "Reminders",
               "quotes": "Quotes"}
 
-PEOPLE_TAGS = frozenset({"solo", "many", "duo", "trio", "group"})
-SPECIFIC_PEOPLE = frozenset({"duo", "trio", "group"})   # narrower than "many": favored
+PEOPLE_TAGS = frozenset({"solo", "many", "duo", "trio", "group", "couple", "double"})
+SPECIFIC_PEOPLE = frozenset({"duo", "trio", "group", "couple", "double"})   # narrower than "many": favored
+# What each touch-screen button means for line matching. "couple" and "double" lines
+# only show for those buttons; "duo" lines (friends) never show for a couple.
+KIND_TAGS = {"solo": frozenset({"solo"}), "duo": frozenset({"duo", "many"}),
+             "couple": frozenset({"couple", "many"}), "many": frozenset({"trio", "many"}),
+             "group": frozenset({"group", "many"}), "double": frozenset({"double", "group", "many"})}
+KIND_PEOPLE = {"solo": 1, "duo": 2, "couple": 2, "many": 3, "group": 4, "double": 4}
 TIME_TAGS = frozenset({"umaga", "tanghali", "hapon", "gabi"})
 DAY_TAGS = frozenset({"weekend", "weekday"})
 TAGS = PEOPLE_TAGS | TIME_TAGS | DAY_TAGS
@@ -420,12 +426,15 @@ def time_tag(hour: int) -> str:
 @dataclass(frozen=True)
 class Context:
     when: dt.datetime
-    people: int | None = None   # None = unknown (the touch UI asks "How many of you?")
+    people: int | None = None   # None = unknown (the touch UI asks who is in the photo)
+    kind: str | None = None     # what the customer pressed: solo duo couple many group double
 
     @property
     def tags(self) -> frozenset:
         t = set()
-        if self.people:
+        if self.kind in KIND_TAGS:
+            t |= KIND_TAGS[self.kind]
+        elif self.people:
             t.add({1: "solo", 2: "duo", 3: "trio"}.get(self.people, "group"))
             if self.people >= 2:
                 t.add("many")          # two or more: group wording

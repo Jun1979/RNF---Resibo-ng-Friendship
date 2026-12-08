@@ -218,3 +218,65 @@
 [group] The best company comes with the loudest laughter!|0
 [group] Keep this photo. Baka ito ang rare moment na magkakasundo kayo!|0
 [group] Different people, one unforgettable kind of happiness!|0
+
+# --- Couple and double date (shown only when the customer presses Couple or Double date) ---
+[couple] You two look like a love story with good lighting. Kilig!|0
+[couple] Sweet na sweet kayo. Pwede na ang diabetes warning.|0
+[couple] Two hearts, one photo. Walang bitaw ha!|0
+[couple] Love is patient. Love is kind. Love is "ikaw na pumili ng kakainin."|0
+[couple] Kayong dalawa ang dahilan kung bakit may pag-asa pa ang mundo.|0
+[couple] Jowa goals: sabay tumawa, sabay gutom, sabay antok.|0
+[couple] Aminin na, kayo ang paborito ng photographer ngayong araw.|0
+[couple] One look at you two and the camera said "ay, kilig."|0
+[couple] Hindi kayo perfect, pero perfect kayo para sa isa't isa.|0
+[couple] Your love language: fries from each other's plate. Kunwari ayaw.|0
+[couple] Sweet couple, bitter coffee. Balanced ang buhay ninyo!|0
+[couple] Kayo ang dahilan kung bakit may "aww" sa comment section.|0
+[couple] Plus points: sabay kayo. Minus points: wala. Total: forever (pending).|0
+[couple] You make "kami na" look like the best decision ever.|0
+[couple] Holding hands is cheap. Holding the bill is the real romance.|0
+[couple] Ang cute ninyo, nakakainis na nakakatuwa. Charot!|0
+[couple] Date night, with free kilig and zero refund.|0
+[couple] Mahal kita, pero mas mahal ko yung order na dumating na. Chos!|0
+[couple] Matagal na ba kayo? Parang kahapon lang, parang forever na rin.|0
+[couple] Two people, one Netflix account, endless debates. Love yan!|0
+[couple] Kinikilig ang printer. Ang init ng papel, promise.|0
+[couple] Hindi pa-fall, hindi pa-hard-to-get. Ang cute talaga ninyo.|0
+[couple] Relationship status: official. Cuteness status: maximum.|0
+[couple] Hold on tight. Walang iwanan sa susunod na photobooth!|0
+[couple] Kayo ang the one that did not get away.|0
+[couple] Love, laugh, and share the last slice. Pero love muna.|0
+[couple] Anniversary reminder: hindi lang ito ang araw para maging sweet.|0
+[couple] One of you laughs first. The other pretends not to. Cute!|0
+[couple] Mga bida ng sarili ninyong kilig movie. Walang script, puro totoo.|0
+[couple] Match na match kayo, kahit magkaiba ang ayaw sa gulay.|0
+[double] Double date, double kilig, double the receipt jokes!|0
+[double] Four people, two couples, one very loud table.|0
+[double] Mas masaya kapag may kasamang couple. Mas maingay pa!|0
+[double] Two couples, one photo. Sino ang may pinakamalakas na tawa?|0
+[double] Kayong apat ang dream team ng lahat ng group chat.|0
+[double] Double date rules: walang mag-aaway sa bill. Hati lang!|0
+[double] One couple sweet, one couple joker. Perfect na ang balance.|0
+[double] Four hearts, one table. Kulang na lang ang unli rice.|0
+[double] Sino ang taga-picture? Wala. Kayong apat ay lahat bida.|0
+[double] Double the love, double the stories. Kuwentuhan hanggang closing.|0
+[double] Tanong: sinong couple ang mas matagal mag-decide ng kakainin?|0
+[double] Nasaan ang chismis? Kayong apat ang source at ang audience.|0
+[double] Two couples, zero awkward silence. Ang galing ninyo!|0
+[double] Friendship goals plus relationship goals. Sobra na ito.|0
+[double] Walang third wheel kapag dalawang couple. Walang problema!|0
+[double] Sama-sama sa date, sama-sama sa kalokohan.|0
+[double] Masaya ang double date, lalo na kapag may libreng receipt.|0
+[double] Four people, one inside joke na hindi maintindihan ng iba.|0
+[double] Dalawang love story na nagkita sa iisang photobooth.|0
+[double] Kayo yung tipo ng kaibigan na sabay-sabay nag-aaya ng "isa pa."|0
+[double] Date night, but make it a barkada. Solid!|0
+[double] Sino sa inyo ang taga-pili ng restaurant? Salamat sa sakripisyo.|0
+[double] Double the couples, double the tawa, same single receipt.|0
+[double] Magkakaibigan sa umpisa, double date sa huli. Ang ganda ng takbo.|0
+[double] Plus one, plus one, plus tawa. Sulit ang gabi ninyo.|0
+[double] Four seats, four smiles, zero regrets. Kuha na ang moment.|0
+[double] Ang saya ng double date, parang group project na may kilig.|0
+[double] Two couples, one photo, and a lot of kilig to share.|0
+[double] Kayo ang proof na masaya ang magkakasama. Kahit apat lang.|0
+[double] Ito ang receipt ng isang gabing sulit. Walang refund sa saya.|0
