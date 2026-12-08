@@ -4,104 +4,23 @@
 # A leading "1x " is ignored (the generator picks the quantity).
 # Style: English backbone, Tagalog for the punch. Light and friendly, no brand names.
 
-# --- starter items ---
-Ganda|0
-Ngiti|0
-Kilig|0
-Tawa na walang dahilan|0
-Pose na pang-cover|0
-Kaibigan na laging nandiyan|0
-Pagkakaibigan (1 buong taon)|0
-Selfie na hindi pang-ID|0
-Lakas ng loob|0
-Alaala (walang refund)|0
-Bida sa picture|0
+
+# --- kept from the old pool: time of day and day of week (needed so every hour has enough lines) ---
+
+[umaga] Gising na gising na ngiti|0
+[umaga] Almusal na kuwentuhan|0
+[tanghali] Lunch break na tawanan|0
+[hapon] Merienda moment|0
+[hapon] Hapon vibes (relax mode)|0
+[gabi] Puyat (pang-gabi)|0
+[gabi] Night out energy|0
+[gabi] Gabi na pero go pa rin|0
+[weekend] Weekend energy|0
+[weekend] Gala mode (activated)|0
+[weekday] Pahinga sa trabaho (5 minutes)|0
+[weekday] Sandaling takas sa deadline|0
+# --- kept from the old pool: one-person lines ---
 [solo] Ka-chika (isa)|0
-Awra|0
-Good vibes (pang-isang araw)|0
-Utang na loob|0
-
-# --- general ---
-Inside joke (fresh batch)|0
-Tawa na hindi kayang i-delete|0
-Hirit (isang round)|0
-[many] Sabay-sabay na "Ay!"|0
-Chismis (may sources)|0
-Kulitan (non-stop)|0
-Asaran (until tampo, not until away)|0
-[many] Group chat na laging active|0
-Seen zone (libre ngayon)|0
-Libreng payo (hindi hiningi)|0
-Kwento na paulit-ulit pero okay lang|0
-Throwback na nakakahiya|0
-Lakas ng trip|0
-Good mood (pang-isang linggo)|0
-Pose na pang-wallpaper|0
-Pang-profile pic na ito|0
-Pasensya (extra large)|0
-Pang-unawa (walang expiry)|0
-Tampo (resolved na)|0
-[many] Yakap (group size)|0
-Sorry na (express lane)|0
-Hiram na hindi na naibalik|0
-Pasalubong na saya|0
-Pag-asa (small pack)|0
-Energy (low battery pero go pa rin)|0
-[many] Sabay na gutom|0
-Libreng pang-aasar|0
-Tropa points (+100)|0
-Sunod-sunod na tawa|0
-Bonus ngiti|0
-Selfie stick (invisible)|0
-Filter (natural lang)|0
-Kamot-ulo moment|0
-Pa-cute (extra serving)|0
-[many] Sabay-sabay na pose|0
-Awkward smile (authentic)|0
-Candid na hindi naman candid|0
-Main character energy|0
-Vibes (premium, libre)|0
-Gimik na hindi natuloy|0
-Plano na hindi natuloy (classic)|0
-"Next time na lang" (pang-100th)|0
-Chika sa tabi-tabi|0
-Pitik ng kilig|0
-Tawa with hampas sa braso|0
-Tili (isang round)|0
-Videoke banger (sintunado)|0
-Pasabog na tawa|0
-Pagkaing pang-sharing|0
-Tambay hours|0
-Kantyawan (friendly)|0
-Bawal bumitaw (friendship clause)|0
-Sagot ko na (hindi totoo)|0
-Ligaya (bulk)|0
-Hugot (walang pinagdaanan)|0
-Resibo ng saya|0
-Katuwaan (maingay)|0
-Picture na "isa pa" ang request|0
-Ngiti na pilit pero cute|0
-Tropa insurance|0
-Peace sign (standard)|0
-Pa-wacky (optional pero nangyari)|0
-Balikan (with kwento)|0
-Kuwentong barbero (hindi totoo)|0
-Tawanan hanggang mapagod|0
-Hirit ng kaibigang walang preno|0
-Biruan na may hangganan (konti)|0
-Tropa code (secret)|0
-Libreng alaala|0
-Usapang walang katapusan|0
-Ngiting aabot sa tenga|0
-Kulang pa ang isang picture|0
-Lakas maka-reunion|0
-Pwesto sa gitna (negotiable)|0
-Takbuhan kapag may problema|0
-Kaibigan na hindi nagsasawa|0
-[many] Sabay-sabay na "Ready na!"|0
-Countdown 3-2-1 (may dayaan)|0
-
-# --- people count ---
 [solo] Solo pose (pang-model)|0
 [solo] Ikaw na ang buong tropa|0
 [solo] Me time (premium)|0
@@ -112,6 +31,14 @@ Countdown 3-2-1 (may dayaan)|0
 [solo] Good vibes na pang-share|0
 [solo] Ikaw ang main character|0
 [solo] Peace of mind (libre)|0
+
+# --- kept from the old pool: group-size lines ---
+[many] Sabay-sabay na "Ay!"|0
+[many] Group chat na laging active|0
+[many] Yakap (group size)|0
+[many] Sabay na gutom|0
+[many] Sabay-sabay na pose|0
+[many] Sabay-sabay na "Ready na!"|0
 [duo] Bestfriend (set of 2)|0
 [duo] Two people, one brain cell|0
 [duo] Magka-sync na tawa|0
@@ -129,20 +56,6 @@ Countdown 3-2-1 (may dayaan)|0
 [group] Tropa na hindi mapagkasya sa frame|0
 [group] Sigawan para sa picture|0
 [group] Isang picture, sampung opinyon|0
-
-# --- time of day / day of week ---
-[umaga] Gising na gising na ngiti|0
-[umaga] Almusal na kuwentuhan|0
-[tanghali] Lunch break na tawanan|0
-[hapon] Merienda moment|0
-[hapon] Hapon vibes (relax mode)|0
-[gabi] Puyat (pang-gabi)|0
-[gabi] Night out energy|0
-[gabi] Gabi na pero go pa rin|0
-[weekend] Weekend energy|0
-[weekend] Gala mode (activated)|0
-[weekday] Pahinga sa trabaho (5 minutes)|0
-[weekday] Sandaling takas sa deadline|0
 
 # --- Receipt-story items (prints as a bought item; 2-3 lines on paper, ends with a joke or a kind word) ---
 # Same tags as above. Price 0 = free. Max 72 characters.

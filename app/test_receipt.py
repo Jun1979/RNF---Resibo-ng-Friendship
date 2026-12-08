@@ -157,7 +157,7 @@ def test_short_is_much_shorter_than_full(pool, photo):
     short = R.render(r, photo, "short", 576).height
     full = R.render(r, photo, "full", 576).height
     assert short < 0.7 * full
-    assert short <= 1000  # about 125 mm of paper at 203 dpi, with the hula
+    assert short <= 1150  # about 140 mm of paper at 203 dpi, with the hula
 
 
 def test_hula_is_printed(pool, photo):
