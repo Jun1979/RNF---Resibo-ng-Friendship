@@ -21,6 +21,9 @@ echo.
 echo Booth message when a humor line is wrong (should say Receipt text problem):
 findstr /C:"Receipt text problem" app\booth.py
 echo.
+echo Who is using the booth port 8765 right now (blank = nobody):
+powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { $p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; if ($p) { '  ' + $p.ProcessName + '  PID ' + $_.OwningProcess + '  started ' + $p.StartTime } }"
+echo.
 echo Newest program file dates:
 dir /o-d /b app\*.py 2>nul | findstr /N "." | findstr /B "1: 2: 3:"
 echo.
