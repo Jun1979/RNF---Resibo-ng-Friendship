@@ -411,7 +411,40 @@ function cameraView() {
     h("div", {class: "ctrl"},
       h("button", {class: "primary", onclick: async () => { if (await saveSettings({camera: {source: sel.get()}, mirror: mirror.get()})) snap(); }}, "Save and test"),
       h("button", {class: "ghost", onclick: async () => { if (await run(refresh)) show(); }}, "Look for cameras again")),
-    box));
+    box), smartRoastCard());
+}
+
+/* ---------- Smart roast (online photo jokes) ---------- */
+function smartRoastCard() {
+  const st = A.settings, v = A.vision || {has_key: false, calls_today: 0, last_error: ""};
+  const on = fChk("Smart roast: add jokes about what the camera sees (needs internet)", st.smart_roast);
+  const key = fText("API key", "", {type: "password", max: 300,
+    ph: v.has_key ? "A key is saved. Paste a new one to replace it." : "Paste the key here"});
+  const wait = fNum("Wait for the online answer (seconds)", st.vision_timeout, 3, 20);
+  const limit = fNum("Most online checks per day (0 = no limit)", st.vision_daily_limit, 0, 100000);
+  const out = h("div", {id: "roastOut"});
+  return card("Smart roast (online)",
+    h("p", {class: "hint"}, "OFF by default. When it is on, each customer photo is shrunk and sent over the internet to the AI service while the customer checks the picture. It is not saved. Every check is billed to the owner of the key. If the internet or the key fails, the receipt still prints with the normal items. A short notice is shown to customers on the photo screens."),
+    h("p", {class: "hint"}, "Do not use it where children may be photographed unless their parents agree."),
+    on.el, key.el,
+    h("div", {class: "ctrl"},
+      h("button", {class: "ghost", hidden: !v.has_key, onclick: () => run(async () => { A = await api("/api/admin/vision/key", {key: ""}); show(); }, "Key removed")}, "Remove saved key")),
+    wait.el, limit.el,
+    h("p", {class: "hint"}, "Online checks today: " + v.calls_today),
+    v.last_error ? h("p", {class: "bad"}, "Last problem: " + v.last_error) : "",
+    h("div", {class: "ctrl"},
+      h("button", {class: "primary", onclick: () => run(async () => {
+        if (key.get().trim()) A = await api("/api/admin/vision/key", {key: key.get().trim()});
+        A = await api("/api/admin/settings", {smart_roast: on.get(), vision_timeout: wait.get(), vision_daily_limit: limit.get()});
+        show();
+      }, "Saved")}, "Save"),
+      h("button", {class: "ghost", onclick: () => run(async () => {
+        out.replaceChildren(h("p", {class: "hint"}, "Asking the online service..."));
+        const r = await api("/api/admin/vision/test", {});
+        out.replaceChildren(r.lines.length ? h("ul", {}, r.lines.map(t => h("li", {}, t))) : h("p", {class: "bad"}, "No lines: " + (r.error || "nothing came back")));
+        A = await api("/api/admin/state");
+      })}, "Test with the sample picture")),
+    out);
 }
 
 /* ---------- Coin ---------- */

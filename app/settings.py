@@ -47,6 +47,11 @@ DEFAULTS: dict = {
     "companion_builtin": True,    # include the built-in drawings (turn off to use only the owner's own pictures)
     "win_fullscreen": False,      # Windows test copy: open the booth full screen (kiosk)
     "win_autostart": False,       # Windows test copy: start the booth when Windows starts
+    "smart_roast": False,         # online photo jokes (needs an API key in the admin screen); OFF by default
+    "vision_provider": "anthropic",
+    "vision_model": "claude-haiku-5-5",
+    "vision_timeout": 8,          # seconds the receipt waits for the online answer before printing without it
+    "vision_daily_limit": 300,    # most online checks per day (0 = no limit)
     "item_one_line": False,       # off: long joke items wrap to 2-3 lines (on = shrink to one line)
     "paper_width": 576,           # 576 = 80 mm paper, 384 = 58 mm paper
     "theme": "",
@@ -154,6 +159,20 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             out[key] = _bool(v, key)
         elif key == "item_one_line":
             out[key] = _bool(v, key)
+        elif key == "smart_roast":
+            out[key] = _bool(v, key)
+        elif key == "vision_provider":
+            if v not in ("anthropic", "mock"):
+                raise ValueError("vision_provider: anthropic")
+            out[key] = v
+        elif key == "vision_model":
+            out[key] = _text(v, key, 60, allow_empty=False)
+            if not re.fullmatch(r"[A-Za-z0-9._:\-]+", out[key]):
+                raise ValueError("vision_model: letters, digits and . _ : - only")
+        elif key == "vision_timeout":
+            out[key] = _int(v, key, 3, 20)
+        elif key == "vision_daily_limit":
+            out[key] = _int(v, key, 0, 100000)
         elif key == "photo_size":
             if v not in PHOTO_SIZES:
                 raise ValueError("photo_size: small, medium or large")

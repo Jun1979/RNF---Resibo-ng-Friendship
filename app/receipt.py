@@ -93,12 +93,14 @@ class Receipt:
 def make_receipt(pool: Pool, rng: random.Random | None = None, number: int = 1,
                  when: dt.datetime | None = None, n_items: int | None = None,
                  customer: str = "REGULAR", people: int | None = None,
-                 picker: Picker | None = None) -> Receipt:
+                 picker: Picker | None = None, lead_items=()) -> Receipt:
     """Random receipt: 3-5 distinct items unless n_items is given.
 
     people: how many are in the photo (the touch UI asks "How many of you?").
     Unknown is fine; lines that need it are skipped.
     picker: keeps a memory so the same lines are not printed again too soon.
+    lead_items: extra item lines made for this very photo (Smart roast). They are
+    printed together with the random items; the receipt stays at n items.
     """
     rng = rng or random.Random()
     when = when or dt.datetime.now()
@@ -108,8 +110,10 @@ def make_receipt(pool: Pool, rng: random.Random | None = None, number: int = 1,
     if n < 1:
         raise ValueError("n_items must be at least 1")
 
+    lead = [str(t) for t in lead_items][:3]
+    n = max(n - len(lead), 1) if lead else n
     chosen = []
-    if pool.theme_items:  # occasion theme: guarantee up to 2 themed items
+    if pool.theme_items and n > 1:  # occasion theme: guarantee up to 2 themed items
         chosen += picker.pick("items", pool.theme_items, ctx, rng, pool.boost,
                               k=min(2, n))
     taken = frozenset(l.text for l in chosen)
@@ -120,6 +124,8 @@ def make_receipt(pool: Pool, rng: random.Random | None = None, number: int = 1,
     rng.shuffle(chosen)
     items = [Item(rng.choices([1, 2, 3], [6, 3, 1])[0], l.text, l.cents)
              for l in chosen]
+    items += [Item(1, t, 0) for t in lead]
+    rng.shuffle(items)
 
     store = picker.pick("stores", pool.stores, ctx, rng, pool.boost)[0].text
     closing_src = pool.theme_closings or pool.closings

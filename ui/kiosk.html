@@ -110,6 +110,8 @@ body.portrait .people{grid-template-columns:repeat(2,1fr)}
   text-shadow:0 0 5vmin rgba(8,20,38,.55);pointer-events:none}
 #count.tick{animation:tick .9s ease-out}
 @keyframes tick{from{transform:scale(1.35);opacity:0}25%{opacity:1}to{transform:scale(1);opacity:1}}
+.aiNote{font-size:clamp(12px,2.2vmin,18px);opacity:.85;text-align:center;padding:0 3vmin}
+#aiNoteShoot{position:absolute;left:2vmin;bottom:2vmin;max-width:26vw;z-index:4;color:#fff;text-align:left;padding:0;text-shadow:0 1px 3px #000}
 #shootTip{position:absolute;left:0;right:0;bottom:4vmin;z-index:4;color:#fff;font-size:clamp(18px,3.6vmin,32px);font-weight:600}
 #stk{position:absolute;inset:0;pointer-events:none;z-index:3}
 .stk{position:absolute;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;
@@ -220,6 +222,7 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
     <button class="btn" id="addStk" style="display:none">+ Sticker</button>
     <div id="count"></div>
     <div id="shootTip">Smile! Look at the camera</div>
+    <div class="aiNote" id="aiNoteShoot"></div>
     <button class="btn" id="snapBtn" style="display:none">Snap</button>
   </section>
 
@@ -229,6 +232,7 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
       <h2>Looks good?</h2>
       <button class="btn" id="printBtn">Print</button>
       <button class="btn ghost" id="retakeBtn">Retake <span id="retakeLeft"></span></button>
+      <div class="aiNote" id="aiNoteReview"></div>
     </div>
   </section>
 
@@ -348,6 +352,8 @@ function render(){
   $("simBtn").style.display = S.sim_receipt ? "" : "none";
   if (!S.sim_receipt) $("simView").style.display = "none";
   $("ssid").textContent = S.ssid || "";
+  const aiTxt = S.smart_roast ? "The photo is checked online for the receipt jokes. It is not saved." : "";
+  $("aiNoteShoot").textContent = aiTxt; $("aiNoteReview").textContent = aiTxt;
   $("copyNote").textContent = "Link expires in " + S.ttl_minutes + " minutes. Photo only, no humor.";
   if (S.error) banner(S.error);
 

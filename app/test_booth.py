@@ -86,7 +86,7 @@ def test_counter_file_corrupt(tmp_path):
     (tmp_path / "counters.json").write_text("{bad")
     assert B.Counters(tmp_path / "counters.json").take_number() == 1
     (tmp_path / "counters.json").write_text('{"next_number": -5, "prints": "x"}')
-    assert B.Counters(tmp_path / "counters.json").snapshot() == {"next_number": 1, "prints": 0, "copies": 0}
+    assert B.Counters(tmp_path / "counters.json").snapshot() == {"next_number": 1, "prints": 0, "copies": 0, "vision_ok": 0, "vision_fail": 0}
 
 
 def test_business_name_header(env, monkeypatch):

@@ -1,0 +1,269 @@
+"""Smart roast: optional online photo observation that becomes receipt item lines.
+
+OFF by default. When the owner turns it on and saves an API key, the photo of the
+current customer is shrunk, sent over HTTPS to the AI service, and up to 3 short
+jokes about harmless visible things (clothes colour, props, pose, place) come back
+as receipt items. Nothing is written to disk: the photo only lives in RAM, and the
+API key lives in its own file under the data folder (never in settings.json, never
+sent to the browser, never committed).
+
+Any problem (no internet, bad key, slow answer, odd reply) simply means "no extra
+lines": the receipt prints with the normal random items.
+"""
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import io
+import json
+import os
+import re
+import tempfile
+import threading
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from PIL import Image
+
+API_URL = "https://api.anthropic.com"
+API_VERSION = "2023-06-01"
+DEFAULT_MODEL = "claude-haiku-5-5"
+PROVIDERS = ("anthropic", "mock")
+MAX_LINES = 3
+MIN_LEN, MAX_LEN = 12, 72
+MAX_SIDE = 512                      # the photo is shrunk before it leaves the machine
+MAX_REPLY_BYTES = 200_000
+
+SYSTEM_PROMPT = """You write jokes for a friendly Philippine "Friendship Receipt" photo booth. You get one photo of customers. Write up to 3 short lines that read like items bought on a sari-sari store receipt. Base each line on something clearly visible and harmless: clothing colours and types, caps or hats, bags, drinks or food, props, how many people there are and how they stand or pose, a facial expression like smiling or laughing, the place, the lighting, objects behind them.
+
+Rules:
+- Tone: playful and kind. At most a light tease. Never mean.
+- Language: mostly English with a few Tagalog words (about 80% English, 20% Tagalog). Simple words.
+- Each line is 25 to 70 characters. No emojis, no hashtags, no quotation marks, no brand names, no text read from clothes or signs.
+- NEVER mention or guess: age, gender, race, skin, body shape, weight, attractiveness, hair loss, disability, health, pregnancy, religion, politics, relationships, or who anyone is. Do not compliment or judge how anyone looks. Do not name anyone.
+- If the photo is unclear, dark, empty or has nothing safe to joke about, return an empty list.
+- Reply with JSON only, nothing else: {"items": ["line 1", "line 2", "line 3"]}"""
+
+# Second safety net after the prompt. Not exhaustive: the prompt is the main guard.
+_BLOCK = re.compile(
+    r"\b(fat|fatty|obese|mataba|taba|payat|skinny|chubby|pangit|ugly|old|elderly|aged|matanda|"
+    r"young|kid|child|baby|boy|girl|man|woman|male|female|lalaki|babae|bakla|tomboy|gay|lesbian|"
+    r"trans|skin|balat|maitim|maputi|kayumanggi|asian|african|race|racial|muslim|christian|catholic|"
+    r"hijab|religion|relihiyon|politic\w*|disabled|disability|wheelchair|blind|bulag|pilay|sick|ill|"
+    r"sakit|pregnant|buntis|bald|kalbo|handsome|pretty|beautiful|gorgeous|sexy|hot|gwapo|pogi|"
+    r"maganda|ganda|cute|shit|fuck\w*|bitch|putang\w*|gago|tangina|bobo|tanga)\b", re.I)
+_BAD_CHARS = re.compile(r"[\x00-\x1f\x7f{}\[\]|<>\"`]")
+
+
+class VisionError(Exception):
+    """Online analysis failed. The message never contains the API key."""
+
+
+# --------------------------------------------------------------------------
+# Reply checking
+# --------------------------------------------------------------------------
+def parse_observations(text: str) -> list[str]:
+    """Take the model's reply, return up to 3 safe receipt lines (maybe none)."""
+    if not isinstance(text, str):
+        return []
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m:
+        return []
+    try:
+        data = json.loads(m.group(0))
+    except ValueError:
+        return []
+    raw = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for it in raw:
+        if not isinstance(it, str):
+            continue
+        s = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", it)
+        s = s.replace("\u2019", "'").replace("\u2018", "'")
+        s = " ".join(s.split()).strip(" '")
+        if not (MIN_LEN <= len(s) <= MAX_LEN) or _BAD_CHARS.search(s) or _BLOCK.search(s):
+            continue
+        if any(ord(c) > 0xFF for c in s):          # no emoji or other symbols (Latin letters like n-tilde are fine)
+            continue
+        key = s.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(s)
+        if len(out) == MAX_LINES:
+            break
+    return out
+
+
+# --------------------------------------------------------------------------
+# Talking to the service
+# --------------------------------------------------------------------------
+def prep_jpeg(photo: Image.Image) -> bytes:
+    """Small JPEG of the photo (no EXIF, no file on disk)."""
+    im = photo.convert("RGB")
+    im.thumbnail((MAX_SIDE, MAX_SIDE))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=70)
+    return buf.getvalue()
+
+
+def call_anthropic(jpeg: bytes, people: int | None, key: str, model: str,
+                   timeout: float, base_url: str = API_URL) -> str:
+    body = json.dumps({
+        "model": model,
+        "max_tokens": 400,
+        "system": SYSTEM_PROMPT,
+        "messages": [{"role": "user", "content": [
+            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                         "data": base64.b64encode(jpeg).decode("ascii")}},
+            {"type": "text", "text": f"Number of people the customers said are in the photo: "
+                                     f"{people if people else 'unknown'}. Write the receipt lines now."}]}],
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        base_url.rstrip("/") + "/v1/messages", data=body, method="POST",
+        headers={"x-api-key": key, "anthropic-version": API_VERSION,
+                 "content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read(MAX_REPLY_BYTES + 1)
+    except urllib.error.HTTPError as e:
+        hint = {401: "the API key was refused", 403: "the API key has no access",
+                429: "too many requests or no credit", 529: "the service is busy"}.get(e.code, "")
+        raise VisionError(f"service answered {e.code}" + (f" ({hint})" if hint else "")) from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise VisionError("no internet or the service did not answer in time") from None
+    if len(raw) > MAX_REPLY_BYTES:
+        raise VisionError("reply too large")
+    try:
+        data = json.loads(raw.decode("utf-8"))
+        return "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
+    except (ValueError, AttributeError, TypeError):
+        raise VisionError("unreadable reply") from None
+
+
+def call_mock(jpeg: bytes, people: int | None, *a, **k) -> str:
+    """Offline stand-in for tests and the demo: fixed, harmless lines."""
+    return json.dumps({"items": [
+        "Kulay ng damit na pang-main character",
+        "Pose na parang may sariling theme song",
+        "Background na pang-postcard (libre)"]})
+
+
+@dataclass
+class Result:
+    lines: list[str] = field(default_factory=list)
+    error: str = ""
+
+
+def analyze(photo: Image.Image, *, people: int | None, provider: str, key: str,
+            model: str = DEFAULT_MODEL, timeout: float = 8.0,
+            base_url: str = API_URL) -> Result:
+    """Never raises. Empty lines + an error text when anything goes wrong."""
+    try:
+        jpeg = prep_jpeg(photo)
+        if provider == "mock":
+            text = call_mock(jpeg, people)
+        elif provider == "anthropic":
+            if not key:
+                raise VisionError("no API key saved")
+            text = call_anthropic(jpeg, people, key, model, timeout, base_url)
+        else:
+            raise VisionError("unknown provider")
+        lines = parse_observations(text)
+        return Result(lines, "" if lines else "nothing safe to joke about in this photo")
+    except VisionError as e:
+        return Result([], str(e))
+    except Exception as e:      # noqa: BLE001 - the receipt must still print
+        return Result([], f"unexpected problem ({type(e).__name__})")
+
+
+# --------------------------------------------------------------------------
+# Key and daily limit (own files, not settings.json)
+# --------------------------------------------------------------------------
+def _atomic_write(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+class KeyStore:
+    """API key on its own file. get() is for the server only; the browser only learns has_key."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+
+    def get(self) -> str:
+        try:
+            k = json.loads(self.path.read_text(encoding="utf-8")).get("key", "")
+            return k if isinstance(k, str) else ""
+        except (OSError, ValueError, AttributeError):
+            return ""
+
+    def has_key(self) -> bool:
+        return bool(self.get())
+
+    def set(self, key: str) -> None:
+        if not isinstance(key, str):
+            raise ValueError("key must be text")
+        key = key.strip()
+        if not key:
+            self.clear()
+            return
+        if not (20 <= len(key) <= 300) or not re.fullmatch(r"[A-Za-z0-9_\-]+", key):
+            raise ValueError("That does not look like an API key (letters, digits, - and _ only).")
+        _atomic_write(self.path, {"key": key})
+
+    def clear(self) -> None:
+        try:
+            self.path.unlink()
+        except FileNotFoundError:
+            pass
+
+
+class DailyLimit:
+    """Calls per day, saved so a restart does not reset the count. 0 = no limit."""
+
+    def __init__(self, path, clock=dt.date.today):
+        self.path, self.clock, self.lock = Path(path), clock, threading.Lock()
+
+    def _load(self) -> int:
+        try:
+            d = json.loads(self.path.read_text(encoding="utf-8"))
+            return int(d["n"]) if d.get("date") == self.clock().isoformat() else 0
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return 0
+
+    def today(self) -> int:
+        with self.lock:
+            return self._load()
+
+    def take(self, limit: int) -> bool:
+        with self.lock:
+            n = self._load()
+            if limit and n >= limit:
+                return False
+            try:
+                _atomic_write(self.path, {"date": self.clock().isoformat(), "n": n + 1})
+            except OSError:
+                pass
+            return True

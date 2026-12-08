@@ -35,6 +35,7 @@ import humor as H  # noqa: E402
 import printer as printer_mod  # noqa: E402
 import qr as qr_mod  # noqa: E402
 import receipt as R  # noqa: E402
+import vision as vision_mod  # noqa: E402
 
 DONE_WIPE = 120
 
@@ -53,7 +54,7 @@ class Counters:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.lock = threading.Lock()
-        self.d = {"next_number": 1, "prints": 0, "copies": 0}
+        self.d = {"next_number": 1, "prints": 0, "copies": 0, "vision_ok": 0, "vision_fail": 0}
         try:
             raw = json.loads(self.path.read_text())
             for k in self.d:
@@ -109,6 +110,11 @@ class Booth:
         self.paid = 0
         self.last_error_detail = ""
         self.hw_errors = {"coin": "", "printer": ""}
+        self.vision_key = vision_mod.KeyStore(self.dir / "vision_key.json")
+        self.vision_limit = vision_mod.DailyLimit(self.dir / "vision_usage.json")
+        self.vision_base_url = vision_mod.API_URL      # tests point this at a local fake server
+        self.vision_error = ""                         # last online-check problem, shown to the owner only
+        self._vision = None
         self._reset()
         self.apply_settings()
 
@@ -120,6 +126,7 @@ class Booth:
         self.companion = None           # name of the made-up companion stuck on a solo photo
         self.sim_png = None             # simulator receipt picture, RAM only, wiped with the photo
         self.retakes_used = 0
+        self._vision = None             # online photo check in progress (RAM only)
         self.token = None               # colour-copy token
         self.last_touch = self.clock()
         self.done_at = None
@@ -193,6 +200,7 @@ class Booth:
                 "error": self.error,
                 "idle_seconds": s["idle_seconds"],
                 "last_print_ok": self.last_print_ok,
+                "smart_roast": self._vision_ready(s),
             }
             out["can_start"] = (not s["require_coin"]) or cs["credit"] >= s["price_pesos"]
             return out
@@ -261,6 +269,44 @@ class Booth:
             self.state = "review"
             self.error = ""
             self._touch()
+            people = self.people
+        self._start_vision(photo, people, s)
+
+    def _vision_ready(self, s) -> bool:
+        return bool(s.get("smart_roast")) and (s["vision_provider"] == "mock" or self.vision_key.has_key())
+
+    def _start_vision(self, photo, people, s):
+        """Begin the online photo check while the customer looks at the review screen."""
+        handle = None
+        if self._vision_ready(s) and self.vision_limit.take(s["vision_daily_limit"]):
+            handle = {"done": threading.Event(), "result": None, "t0": time.monotonic()}
+            args = dict(people=people, provider=s["vision_provider"], key=self.vision_key.get(),
+                        model=s["vision_model"], timeout=float(s["vision_timeout"]),
+                        base_url=self.vision_base_url)
+            tile = photo.copy()
+
+            def work():
+                handle["result"] = vision_mod.analyze(tile, **args)
+                handle["done"].set()
+            threading.Thread(target=work, daemon=True).start()
+        elif s.get("smart_roast") and self._vision_ready(s):
+            self.vision_error = "daily limit reached"
+        with self.lock:
+            self._vision = handle
+
+    def _vision_lines(self, vision, s) -> list:
+        """Lines for this receipt. Waits only for what is left of the timeout, never raises."""
+        if not vision:
+            return []
+        left = float(s["vision_timeout"]) - (time.monotonic() - vision["t0"])
+        if not vision["done"].wait(max(0.0, left)):
+            self.vision_error = "the online answer was too slow"
+            self.counters.bump("vision_fail")
+            return []
+        res = vision["result"]
+        self.vision_error = res.error if not res.lines else ""
+        self.counters.bump("vision_ok" if res.lines else "vision_fail")
+        return list(res.lines)
 
     def retake(self):
         """Go back to the live preview (counted when the next photo is taken)."""
@@ -272,6 +318,7 @@ class Booth:
                 raise BoothError("No more retakes")
             self.photo = None
             self.companion = None
+            self._vision = None
             self.state = "shoot"
             self.retakes_used += 1
             self._touch()
@@ -284,12 +331,13 @@ class Booth:
             self.error = ""
             self._touch()
             photo, people, companion = self.photo.copy(), self.people, self.companion
+            vision = self._vision
         if self.sync_print:
-            self._print_job(photo, people, companion)
+            self._print_job(photo, people, companion, vision)
         else:
-            threading.Thread(target=self._print_job, args=(photo, people, companion), daemon=True).start()
+            threading.Thread(target=self._print_job, args=(photo, people, companion, vision), daemon=True).start()
 
-    def _print_job(self, photo, people, companion=None):
+    def _print_job(self, photo, people, companion=None, vision=None):
         s = self.settings.get()
         ok = False
         try:
@@ -299,7 +347,8 @@ class Booth:
                 raise HumorError(str(e)) from None
             now = dt.datetime.now()
             r = R.make_receipt(pool, self.rng, number=self.counters.take_number(),
-                               when=now, people=people, picker=self.picker)
+                               when=now, people=people, picker=self.picker,
+                               lead_items=self._vision_lines(vision, s))
             if s["business_name"] and s["header_mode"] in ("auto", "business"):
                 r = dataclasses.replace(r, store=s["business_name"])
             img = R.render(r, photo, s["layout"], s["paper_width"], self.brand(), look=self.look(),

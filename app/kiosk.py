@@ -279,9 +279,15 @@ class App:
             "lan_ips": lan_ips(),
             "copy_server": {"error": self.copy_runner.error},
             "camera_error": self.booth.preview.error,
+            "vision": {"has_key": self.booth.vision_key.has_key(),
+                       "calls_today": self.booth.vision_limit.today(),
+                       "last_error": self.booth.vision_error},
         }
 
     def admin_settings(self, body: dict) -> dict:
+        if body.get("smart_roast") is True and not self.booth.vision_key.has_key() \
+                and body.get("vision_provider", self.settings.get()["vision_provider"]) != "mock":
+            raise ValueError("Save the API key first, then turn Smart roast on")
         self.settings.update(body)
         self.booth.apply_settings()
         if "win_autostart" in body and sys.platform == "win32":
@@ -362,6 +368,28 @@ class App:
         self.booth.coin.add(v)
         return self.admin_state()
 
+    def admin_vision_key(self, body: dict) -> dict:
+        """Save (or with an empty key, remove) the online-analysis key. The key is never sent back."""
+        self.booth.vision_key.set(body.get("key", ""))
+        if not self.booth.vision_key.has_key():
+            self.settings.update({"smart_roast": False})
+        return self.admin_state()
+
+    def admin_vision_test(self, body: dict) -> dict:
+        """Try the online check on the built-in sample picture (no customer photo involved)."""
+        import receipt as R
+        import vision as V
+        s = self.settings.get()
+        if s["vision_provider"] != "mock" and not self.booth.vision_key.has_key():
+            raise ValueError("Save the API key first")
+        if not self.booth.vision_limit.take(s["vision_daily_limit"]):
+            raise ValueError("Daily limit reached")
+        res = V.analyze(R.demo_photo(), people=2, provider=s["vision_provider"],
+                        key=self.booth.vision_key.get(), model=s["vision_model"],
+                        timeout=float(s["vision_timeout"]) + 4, base_url=self.booth.vision_base_url)
+        self.booth.vision_error = res.error if not res.lines else ""
+        return {"lines": res.lines, "error": res.error}
+
     def admin_coin_refund(self, body: dict) -> dict:
         self.booth.coin.refund_all()
         return self.admin_state()
@@ -399,6 +427,7 @@ ADMIN_POST = {
     "printer/test": "admin_printer_test", "printer/receipt": "admin_receipt_test",
     "coin/simulate": "admin_coin_simulate", "coin/refund": "admin_coin_refund",
     "hotspot/apply": "admin_hotspot", "counters": "admin_counters_reset",
+    "vision/key": "admin_vision_key", "vision/test": "admin_vision_test",
 }
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}

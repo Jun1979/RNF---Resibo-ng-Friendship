@@ -1,0 +1,271 @@
+"""Smart roast (online photo jokes): tested against a local fake server, never the real service."""
+import json
+import os
+import random
+import stat
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import pytest
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(__file__))
+import booth as B  # noqa: E402
+import humor as H  # noqa: E402
+import receipt as R  # noqa: E402
+import vision as V  # noqa: E402
+from settings import Settings  # noqa: E402
+
+KEY = "sk-test-" + "a" * 30
+
+
+class Fake:
+    """Tiny stand-in for the online service."""
+
+    def __init__(self):
+        self.calls = []
+        self.status = 200
+        self.reply = json.dumps({"content": [{"type": "text", "text": json.dumps(
+            {"items": ["Buhok na may sariling weather report", "Ngiting pang-poster ng barangay",
+                       "Jacket na parang may secret mission"]})}]})
+        self.delay = 0.0
+        outer = self
+
+        class H_(BaseHTTPRequestHandler):
+            def do_POST(self):
+                n = int(self.headers.get("content-length", 0))
+                outer.calls.append({"path": self.path, "headers": dict(self.headers),
+                                    "body": json.loads(self.rfile.read(n))})
+                time.sleep(outer.delay)
+                self.send_response(outer.status)
+                self.send_header("content-type", "application/json")
+                self.end_headers()
+                try:
+                    self.wfile.write(outer.reply.encode())
+                except OSError:
+                    pass
+
+            def log_message(self, *a):
+                pass
+
+        self.srv = HTTPServer(("127.0.0.1", 0), H_)
+        self.url = f"http://127.0.0.1:{self.srv.server_port}"
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+
+@pytest.fixture()
+def fake():
+    f = Fake()
+    yield f
+    f.close()
+
+
+def photo():
+    return Image.new("RGB", (1200, 900), (120, 80, 60))
+
+
+def test_request_shape_and_result(fake):
+    res = V.analyze(photo(), people=2, provider="anthropic", key=KEY, model="claude-haiku-5-5",
+                    timeout=5, base_url=fake.url)
+    assert res.error == "" and len(res.lines) == 3
+    c = fake.calls[0]
+    hdr = {k.lower(): v for k, v in c["headers"].items()}
+    assert c["path"] == "/v1/messages"
+    assert hdr["x-api-key"] == KEY
+    assert hdr["anthropic-version"]
+    assert c["body"]["model"] == "claude-haiku-5-5"
+    img = c["body"]["messages"][0]["content"][0]
+    assert img["type"] == "image" and img["source"]["media_type"] == "image/jpeg"
+    assert len(img["source"]["data"]) < 200_000        # shrunk, not the full photo
+
+
+@pytest.mark.parametrize("status", [401, 403, 429, 500, 529])
+def test_http_errors_give_no_lines_and_never_raise(fake, status):
+    fake.status = status
+    res = V.analyze(photo(), people=1, provider="anthropic", key=KEY, timeout=5, base_url=fake.url)
+    assert res.lines == [] and str(status) in res.error
+    assert KEY not in res.error
+
+
+def test_timeout_and_dead_server(fake):
+    fake.delay = 1.5
+    t = time.monotonic()
+    res = V.analyze(photo(), people=1, provider="anthropic", key=KEY, timeout=0.3, base_url=fake.url)
+    assert res.lines == [] and time.monotonic() - t < 1.4
+    dead = V.analyze(photo(), people=1, provider="anthropic", key=KEY, timeout=1, base_url="http://127.0.0.1:9")
+    assert dead.lines == [] and dead.error
+
+
+@pytest.mark.parametrize("reply", [
+    "not json at all",
+    json.dumps({"content": []}),
+    json.dumps({"content": [{"type": "text", "text": "no json here"}]}),
+    json.dumps({"content": [{"type": "text", "text": json.dumps({"items": ["x"]})}]}),
+])
+def test_bad_replies_are_empty_not_crashes(fake, reply):
+    fake.reply = reply
+    res = V.analyze(photo(), people=1, provider="anthropic", key=KEY, timeout=5, base_url=fake.url)
+    assert res.lines == [] and res.error
+
+
+def test_parse_filters_unsafe_and_odd_lines():
+    good = "Jacket na parang may secret mission"
+    text = json.dumps({"items": [good, "short", "x" * 100, "Emoji na \U0001F600 dito sa line", "Hindi ito for printer 中文 line",
+                                 "Another good one for you", "Third good line right here", "Fourth good line right here"]})
+    out = V.parse_observations(text)
+    assert out[0] == good and len(out) <= 3
+    assert all(12 <= len(x) <= 72 for x in out)
+    assert not any("\U0001F600" in x or "中" in x for x in out)
+
+
+def test_no_key_means_no_call(fake):
+    res = V.analyze(photo(), people=1, provider="anthropic", key="", timeout=5, base_url=fake.url)
+    assert res.lines == [] and fake.calls == []
+
+
+def test_keystore_validation_and_permissions(tmp_path):
+    ks = V.KeyStore(tmp_path / "k.json")
+    assert not ks.has_key()
+    for bad in ("short", "has space " + "a" * 30, "bad;chars" + "a" * 30, "a" * 400):
+        with pytest.raises(ValueError):
+            ks.set(bad)
+    ks.set(KEY)
+    assert ks.get() == KEY and ks.has_key()
+    if os.name == "posix":
+        assert stat.S_IMODE((tmp_path / "k.json").stat().st_mode) == 0o600
+    ks.set("")
+    assert not ks.has_key()
+
+
+def test_daily_limit_resets_next_day(tmp_path):
+    day = [__import__("datetime").date(2026, 1, 1)]
+    dl = V.DailyLimit(tmp_path / "u.json", clock=lambda: day[0])
+    assert dl.take(2) and dl.take(2) and not dl.take(2) and dl.today() == 2
+    day[0] = __import__("datetime").date(2026, 1, 2)
+    assert dl.today() == 0 and dl.take(2)
+    assert all(dl.take(0) for _ in range(5))             # 0 = no limit
+
+
+# ------------------------------------------------------------------ booth
+@pytest.fixture()
+def bench(tmp_path, fake):
+    st = Settings(tmp_path)
+    b = B.Booth(tmp_path, st, H.CustomStore(tmp_path / "humor_custom.json"),
+                clock=time.time, sync_print=True, rng=random.Random(3))
+    b.vision_base_url = fake.url
+    seen = {}
+    real = R.make_receipt
+
+    def spy(*a, **k):
+        seen["lead"] = list(k.get("lead_items", ()))
+        return real(*a, **k)
+
+    b._spy = seen
+    import booth as bm
+    orig = bm.R.make_receipt
+    bm.R.make_receipt = spy
+    yield b, st, fake, tmp_path, seen
+    bm.R.make_receipt = orig
+    b.close()
+
+
+def session(b):
+    b.start()
+    b.set_people(2)
+    b.capture()
+    b.print()
+
+
+def test_disabled_by_default_makes_no_call(bench):
+    b, st, fake, d, seen = bench
+    assert st.get()["smart_roast"] is False
+    session(b)
+    assert fake.calls == [] and seen["lead"] == [] and b.public_state()["last_print_ok"]
+    assert b.public_state()["smart_roast"] is False
+
+
+def test_enabled_without_key_makes_no_call(bench):
+    b, st, fake, d, seen = bench
+    st.update({"smart_roast": True})
+    assert b.public_state()["smart_roast"] is False
+    session(b)
+    assert fake.calls == [] and b.public_state()["last_print_ok"]
+
+
+def test_enabled_with_key_lines_reach_the_receipt(bench):
+    b, st, fake, d, seen = bench
+    b.vision_key.set(KEY)
+    st.update({"smart_roast": True})
+    assert b.public_state()["smart_roast"] is True
+    session(b)
+    assert len(fake.calls) == 1
+    assert len(seen["lead"]) == 3 and "Ngiting pang-poster ng barangay" in seen["lead"]
+    assert b.public_state()["last_print_ok"]
+
+
+def test_service_failure_still_prints(bench):
+    b, st, fake, d, seen = bench
+    fake.status = 500
+    b.vision_key.set(KEY)
+    st.update({"smart_roast": True})
+    session(b)
+    assert seen["lead"] == [] and b.public_state()["last_print_ok"]
+    assert "500" in b.vision_error
+
+
+def test_slow_service_does_not_hold_the_print(bench):
+    b, st, fake, d, seen = bench
+    fake.delay = 3
+    b.vision_key.set(KEY)
+    st.update({"smart_roast": True, "vision_timeout": 3})
+    st.update({"vision_timeout": 3})
+    t = time.monotonic()
+    b.start(); b.set_people(2); b.capture()
+    b._vision["t0"] -= 10                   # pretend the customer already looked at the review screen long enough
+    b.print()
+    assert time.monotonic() - t < 2.5 and b.public_state()["last_print_ok"] and seen["lead"] == []
+
+
+def test_daily_limit_blocks_extra_calls(bench):
+    b, st, fake, d, seen = bench
+    b.vision_key.set(KEY)
+    st.update({"smart_roast": True, "vision_daily_limit": 1})
+    session(b)
+    b.end()
+    session(b)
+    assert len(fake.calls) == 1 and b.public_state()["last_print_ok"]
+
+
+def test_mock_provider_and_retake_clears(bench):
+    b, st, fake, d, seen = bench
+    st.update({"smart_roast": True, "vision_provider": "mock"})
+    session(b)
+    assert fake.calls == [] and len(seen["lead"]) == 3
+
+
+def test_key_and_photo_never_leak_or_touch_disk(bench):
+    b, st, fake, d, seen = bench
+    b.vision_key.set(KEY)
+    st.update({"smart_roast": True})
+    session(b)
+    assert KEY not in json.dumps(b.public_state())
+    assert KEY not in (d / "settings.json").read_text()
+    assert not any(p.suffix.lower() in (".jpg", ".jpeg", ".png") for p in d.rglob("*"))
+    assert (d / "vision_key.json").exists()
+
+
+def test_settings_validation(tmp_path):
+    st = Settings(tmp_path)
+    assert st.get()["smart_roast"] is False
+    for bad in ({"vision_provider": "evil"}, {"vision_model": "bad model!"}, {"vision_timeout": 1},
+                {"vision_timeout": 99}, {"vision_daily_limit": -1}):
+        with pytest.raises((ValueError, TypeError)):
+            st.update(bad)
+    st.update({"vision_timeout": 6, "vision_daily_limit": 50})
+    assert st.get()["vision_timeout"] == 6
