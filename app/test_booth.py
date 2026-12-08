@@ -251,3 +251,15 @@ def test_async_print_thread(tmp_path):
         time.sleep(0.05)
     assert b.public_state()["state"] == "done"
     b.close()
+
+
+def test_bad_humor_line_is_not_reported_as_printer_problem(env, monkeypatch):
+    b, st, clk, tmp = env
+    def boom(*a, **k):
+        raise ValueError("items.txt:149: too long (69 > 60)")
+    monkeypatch.setattr(B.H, "load_pool", boom)
+    run_session(b)
+    s = b.public_state()
+    assert s["state"] == "review"                       # photo kept, customer can try again
+    assert "Receipt text problem" in s["error"] and "Printer" not in s["error"]
+    assert "too long" in b.last_error_detail

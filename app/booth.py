@@ -39,6 +39,10 @@ import receipt as R  # noqa: E402
 DONE_WIPE = 120
 
 
+class HumorError(Exception):
+    """The humor pool could not be loaded (a line is invalid)."""
+
+
 class BoothError(ValueError):
     """Message is safe to show on the touch screen."""
 
@@ -289,7 +293,10 @@ class Booth:
         s = self.settings.get()
         ok = False
         try:
-            pool = H.load_pool(custom=self.humor, theme=s["theme"] or None)
+            try:
+                pool = H.load_pool(custom=self.humor, theme=s["theme"] or None)
+            except ValueError as e:      # a bad humor line is not a printer problem
+                raise HumorError(str(e)) from None
             now = dt.datetime.now()
             r = R.make_receipt(pool, self.rng, number=self.counters.take_number(),
                                when=now, people=people, picker=self.picker)
@@ -305,6 +312,9 @@ class Booth:
                     self.sim_png = buf.getvalue()
             self.counters.bump("prints")
             ok = True
+        except HumorError as e:
+            msg = "Receipt text problem. Please tell the owner."
+            detail = str(e)
         except (printer_mod.PrinterError, ValueError, OSError) as e:
             msg = "Printer problem. Please tell the owner."
             detail = str(e)
