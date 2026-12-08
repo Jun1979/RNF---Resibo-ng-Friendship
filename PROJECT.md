@@ -90,6 +90,13 @@ Idea from the owner, inspired by a competitor ad (what that booth actually print
 - Fix (`receipt.tile_height`, `prepare_photo`): the tile now follows the real picture shape (height between 0.5x and 1.34x of the width) and the whole picture is fitted with white bars if needed, never cropped. Dark photos get a gamma lift toward a mid tone, then a light sharpen, then dither. Tests: edge marks survive, tile height limits, dark photo not a black blob.
 - NOT verified on the real printer: the new look on paper. The browser demo (`demo/`) still uses the old 4:3 crop until rebuilt.
 
+### Receipt text and admin fixes (2026-12-08)
+
+- All items print in ONE text size. "Each item on one line" now only keeps a single line when the name fits at the normal size; otherwise it wraps to 2-3 lines in the same size (it used to shrink the name, which looked uneven).
+- Photo tone: local contrast (OpenCV CLAHE, skipped if OpenCV is missing) before the dither, so a dark face against a bright wall keeps its features. Checked on a real webcam snapshot from the owner, not yet on paper.
+- Admin > Business: uploading or removing a logo or sticker now saves the typed settings first (before, the name was only a draft and was lost when changing tabs). Cause is the most likely one; not reproduced on the owner's PC.
+- Lighting: the webcam picture is dim indoors; a ring light or lamp in front of the face helps more than any software.
+
 ### Smart roast (online photo jokes, built, OFF by default)
 
 - What it does: when the owner turns it on in Admin > Camera, each customer photo is shrunk (max 512 px, JPEG, no EXIF, RAM only) and sent over the internet to the Anthropic Messages API while the customer is on the "Looks good?" screen. The answer (up to 3 short observations about what the camera sees) becomes the first items on the receipt; the rest of the items are the normal random ones. Code: `app/vision.py`, `Booth._start_vision/_vision_lines`, `make_receipt(lead_items=...)`.

@@ -288,7 +288,7 @@ function bizView() {
   const photoSize = fSel("Photo size", s.photo_size, [["small", "Small"], ["medium", "Medium"], ["large", "Large (fills the space between the margins)"]]);
   const margin = fNum("Side margin (blank space left and right, 8 to 96)", s.receipt_margin, 8, 96);
   const rfont = fSel("Text size", s.receipt_font, [["small", "Small (looks like a real receipt)"], ["normal", "Normal"], ["large", "Large"]]);
-  const oneLine = fChk("Each item on one line with its price (long names get smaller, or wrap to 2-3 lines)", s.item_one_line);
+  const oneLine = fChk("Each item on one line with its price (a long name wraps to 2-3 lines in the same text size)", s.item_one_line);
   const theme = fSel("Occasion theme", s.theme, [["", "None"], ...A.themes.map(t => [t, t])]);
   const snap = fSel("How the photo is taken", s.snap_mode, [["tap", "Customer taps Snap (time to place stickers)"], ["auto", "Countdown starts by itself"]]);
   const count = fNum("Countdown seconds after Snap (0 = take the photo at once)", s.countdown, 0, 10);
@@ -301,7 +301,7 @@ function bizView() {
     const f = file.files[0]; file.value = ""; if (!f) return;
     if (f.size > 2_000_000) return toast("Logo file is too big (max 2 MB)", "bad");
     const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(f); });
-    run(async () => { A = await api("/api/admin/logo", {data_b64: b64}); bizDraft = collect(); show(); }, "Logo saved");
+    run(async () => { A = await api("/api/admin/settings", collect()); A = await api("/api/admin/logo", {data_b64: b64}); bizDraft = null; show(); }, "Logo and settings saved");
   });
   const logoImg = h("img", {alt: "Logo", hidden: !A.has_logo});
   if (A.has_logo) loadBlob("/api/admin/logo.png").then(u => logoImg.src = u).catch(() => {});
@@ -322,7 +322,7 @@ function bizView() {
     tiles.push({name, box});
     return h("label", {style: "display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border:1px solid var(--line);border-radius:10px;width:96px;font-size:12px;text-align:center;cursor:pointer"},
       img, h("span", {}, name), box,
-      own ? h("button", {class: "x", type: "button", title: "Remove", onclick: ev => { ev.preventDefault(); run(async () => { A = await api("/api/admin/companion/remove", {name}); bizDraft = collect(); show(); }, "Removed"); }}, "\u00d7") : "");
+      own ? h("button", {class: "x", type: "button", title: "Remove", onclick: ev => { ev.preventDefault(); run(async () => { A = await api("/api/admin/settings", collect()); A = await api("/api/admin/companion/remove", {name}); bizDraft = null; show(); }, "Removed"); }}, "\u00d7") : "");
   };
   const grid = h("div", {style: "display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px"},
     ...A.companions.builtin.map(n => tile("b:" + n, n, false)), ...A.companions.own.map(n => tile("o:" + n, n, true)));
@@ -333,7 +333,7 @@ function bizView() {
     const f = compFile.files[0]; compFile.value = ""; if (!f) return;
     if (f.size > 1_500_000) return toast("Picture is too big (max 1.5 MB)", "bad");
     const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(f); });
-    run(async () => { const keep = compName.get(); A = await api("/api/admin/companion/add", {name: keep, data_b64: b64}); bizDraft = collect(); show(); }, "Sticker added");
+    run(async () => { const keep = compName.get(); A = await api("/api/admin/settings", collect()); A = await api("/api/admin/companion/add", {name: keep, data_b64: b64}); bizDraft = null; show(); }, "Sticker added");
   });
   const winFs = fChk("Open the booth full screen (leave with Alt+F4)", A.settings.win_fullscreen);
   const winAuto = fChk("Start the booth automatically when Windows starts", A.settings.win_autostart);
@@ -342,7 +342,7 @@ function bizView() {
     card("Shop details", name.el, mode.el,
       h("label", {class: "f"}, "Logo (printed at the top of every receipt)"),
       h("div", {class: "logoBox"}, logoImg, h("button", {class: "ghost", onclick: () => file.click()}, "Browse for logo…"),
-        h("button", {class: "ghost", hidden: !A.has_logo, onclick: () => run(async () => { A = await api("/api/admin/logo/clear", {}); bizDraft = collect(); show(); }, "Logo removed")}, "Remove"), file),
+        h("button", {class: "ghost", hidden: !A.has_logo, onclick: () => run(async () => { A = await api("/api/admin/settings", collect()); A = await api("/api/admin/logo/clear", {}); bizDraft = null; show(); }, "Logo removed")}, "Remove"), file),
       h("p", {class: "hint"}, "Any picture works. It is turned into black and white dots for the thermal printer, so simple bold logos look best."),
       promoT.el, promoU.el),
     card("Receipt look", layout.el, photoSize.el, margin.el, rfont.el, oneLine.el, theme.el,

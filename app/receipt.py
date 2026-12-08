@@ -245,6 +245,12 @@ def prepare_photo(photo: Image.Image, w: int, h: int) -> Image.Image:
     lift dark photos, add a little crispness, then dither to 1-bit for the thermal head."""
     g = ImageOps.pad(photo.convert("L"), (w, h), Image.LANCZOS, color=255)
     g = ImageOps.autocontrast(g, cutoff=1)
+    try:                                     # local contrast: a dark face against a bright wall keeps its features
+        import cv2
+        import numpy as np
+        g = Image.fromarray(cv2.createCLAHE(clipLimit=2.5, tileGridSize=(4, 4)).apply(np.array(g)))
+    except Exception:                        # noqa: BLE001  (opencv is optional)
+        pass
     hist = g.histogram()
     mean = sum(i * c for i, c in enumerate(hist)) / max(1, sum(hist))
     if 8 < mean < 125:                       # dark picture: thermal paper prints it as a black blob
@@ -360,19 +366,15 @@ class _Page:
         self.y += self.lh(self.f)
 
     def _one_line_item(self, it: Item) -> None:
-        """qty, name and price on a single line: shrink the name a little. A name that still
-        does not fit is wrapped on 2-3 lines instead of being cut (a joke must never lose its punchline)."""
+        """qty, name and price on a single line when it fits at the normal size. Otherwise it is wrapped
+        on 2-3 lines at the SAME size (all items look alike; a joke never loses its punchline)."""
         cw = self.f.getlength("M")
         price = _price_text(it.cents)
         price_px = self.f.getlength(price)
-        x_name = self.pad + 3 * cw
+        x_name = self.pad + 4 * cw
         room = self.w - self.pad - price_px - 0.8 * cw - x_name
-        name, font = it.name, self.f
-        for k in range(0, 4):                              # up to 3 steps smaller (about 12% each)
-            font = self.f if k == 0 else ImageFont.truetype(self._reg, max(10, round(self._size * (1 - 0.12 * k))))
-            if font.getlength(name) <= room:
-                break
-        else:
+        name, font = it.name, self.f                       # one size for every item: never shrink, wrap instead
+        if font.getlength(name) > room:
             return self._wrapped_item(it)
         qty = f"{it.qty}x"
         self.d.text((self.pad, self.y), qty, font=self.f, fill=0)
