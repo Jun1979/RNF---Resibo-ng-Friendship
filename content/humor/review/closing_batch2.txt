@@ -1,0 +1,218 @@
+# REVIEW BATCH 2 (ChatGPT, keepsake/pampagaan quotes). NOT loaded by the booth yet.
+# Checked: no duplicates against closing.txt, all under 90 chars, people tags fit the wording.
+# Owner: delete any line you don't like, then tell Claude to merge the rest into closing.txt.
+[solo] You are allowed to grow at your own pace. Walang rush.
+[solo] A little progress is still progress. Tuloy lang.
+[solo] You deserve the same kindness you give others.
+[solo] Today, you chose yourself. Good start na yan.
+[solo] Take a breath. The world can wait a little.
+[solo] You don't need a perfect day to have a good one.
+[solo] Your own company is actually pretty awesome. Sulit!
+[solo] One small step today, another bright day tomorrow.
+[solo] Rest is productive too. Enjoy your pause.
+[solo] You are already enough, kahit simple lang ang day.
+[solo] Good things take time. Darating din yan.
+[solo] Look at you, making time for yourself. Ayos!
+[solo] No need to rush. Your story is unfolding just fine.
+[solo] Be proud of the little things you do today.
+[solo] A peaceful moment is a win worth keeping. Sarap!
+[solo] Your best company sometimes comes from within.
+[solo] Smile a little. Ikaw ang sunshine ng araw mo.
+[solo] Even slow days can lead to beautiful things.
+[solo] You came as one, but brought a whole good vibe.
+[solo] Today's mission: enjoy the moment. Done na!
+[solo] Main character energy looks good on you today.
+[solo] You don't need a plus one to have a plus day.
+[solo] Personal time well spent. Walang approval needed.
+[solo] You're doing better than you think. Give yourself credit.
+[solo] Keep showing up for yourself. May good things ahead.
+[many] Some moments end, but the laughter stays with the tropa.
+[many] Better together, one random memory at a time.
+[many] Good friends turn ordinary days into favorite stories.
+[many] The best pictures hold more than just faces.
+[many] Different personalities, one unforgettable memory.
+[many] Years may pass, but this laugh stays right here.
+[many] Friendship looks good from every angle. Bagay sa inyo!
+[many] A little chaos, a lot of love, and one great memory.
+[many] The best kind of people make time feel too short.
+[many] Keep the memories close and the jokes even closer.
+[many] Not every day is special, but this one made the list.
+[many] Same smiles, different stories, forever worth keeping.
+[many] The receipt may fade, but this moment stays.
+[many] Good company is the secret to a great day. Salamat!
+[many] Walang perfect picture, basta perfect ang memories.
+[duo] Two smiles, one memory worth keeping for years.
+[duo] Life is better with someone who gets your jokes.
+[duo] Different minds, same happy moment. Solid kayo!
+[duo] One photo, two personalities, unlimited inside jokes.
+[duo] Good things are better when shared. Salamat sa moment!
+[group] More faces, more laughter, one priceless memory.
+[group] A little noise, a lot of happiness. Ganyan dapat!
+[group] Different stories, one table of unforgettable memories.
+[group] Too many smiles to fit in one frame. Keep them all.
+[group] The best kind of team makes every moment count. Sama-sama!
+[solo] You are allowed to take life one step at a time.
+[solo] Your own company deserves a five-star review.
+[solo] Small progress is still progress. Keep going.
+[solo] You don't need a crowd to make today special.
+[solo] You make ordinary days feel a little brighter.
+[solo] Rest is productive too. Walang kailangang patunayan.
+[solo] Your pace is your pace. Enjoy the little wins.
+[solo] Good things take time. Your story is still unfolding.
+[solo] You came, you smiled, you made a memory. Nice!
+[solo] Today's main character? Ikaw, of course.
+[solo] No rush, no race. Just enjoy being you.
+[solo] A little kindness to yourself goes a long way.
+[solo] Your company is already enough for a good day.
+[solo] One good moment can make the whole day better.
+[solo] Even slow days deserve a little celebration.
+[solo] You don't need a plan to enjoy a little sunshine.
+[solo] Look at you, making memories on your own terms!
+[solo] Self-date completed. Customer satisfaction: excellent.
+[solo] No plus-one needed. You brought the good vibes!
+[solo] Main character energy, kahit walang camera crew.
+[solo] Your smile looks good on you. Keep that energy!
+[solo] Life is better when you give yourself some grace.
+[many] Some moments become memories before we even notice.
+[many] Good friends make even ordinary days worth keeping.
+[many] The best stories usually start with a simple hello.
+[many] Years may pass, but this picture stays.
+[many] Too many memories, not enough space on this receipt!
+[many] Friendship looks good on everyone in this picture.
+[many] Keep making memories. The camera can't catch everything.
+[many] A little chaos, a lot of love. Solid combination!
+[many] Some people turn random days into favorite memories.
+[many] This picture has more personality than a group chat!
+[many] Different paths, shared laughs, one beautiful memory.
+[many] The laughter ends, but the story stays. Salamat!
+[many] Proof that good company makes every moment better.
+[many] Walang perfect pose, but there's perfect company.
+[duo] Double the personality, double the good memories!
+[duo] One picture, two characters, unlimited stories.
+[duo] Different minds, same good vibes. What a team!
+[duo] Two people, one priceless moment. Keep this forever.
+[group] Big smiles, loud laughs, memories for everyone.
+[group] More people, more stories, more reasons to smile.
+[group] Organized chaos looks beautiful in this picture!
+[group] One frame, many personalities, countless memories.
+[group] Someday, this picture will bring all the laughs back.
+[solo] You are your own favorite plot twist. Galing mo today!
+[solo] Every little win deserves a little celebration.
+[solo] No pressure, no rush. Enjoy your own little moment.
+[solo] You're becoming someone your future self will thank.
+[solo] A good day starts with giving yourself a chance.
+[solo] You deserve days that feel as good as this one.
+[solo] Keep your pace. Hindi karera ang buhay.
+[solo] Your smile is proof that today was worth showing up for.
+[solo] Take your time. Great things grow quietly.
+[solo] You made it here. That's already something to smile about.
+[solo] Be your own biggest fan. Walang kokontra!
+[solo] A little self-care goes a long way. Deserve mo yan.
+[solo] You don't have to do it all today. One thing lang muna.
+[solo] Your journey looks good on you. Keep going!
+[solo] Make room for joy. You deserve more of it.
+[solo] Even ordinary days look special when you enjoy them.
+[solo] Give yourself credit. Hindi lahat nakikita ang effort mo.
+[solo] You're allowed to enjoy life without a special occasion.
+[solo] Keep the good energy. Bagay na bagay sa'yo.
+[solo] Today looks good on you. Sana madalas ganito!
+[solo] You are a whole experience, not a waiting room.
+[solo] No need for a crowd to make a moment count.
+[solo] Your pace, your path, your own kind of progress.
+[solo] You showed up, smiled, and made today yours. Winner!
+[solo] A little sunshine starts with a little self-kindness.
+[many] Some friendships make even the simplest days unforgettable.
+[many] More laughter, fewer worries, and memories for keeps.
+[many] This is what good times look like. Ulitin natin!
+[many] The best memories happen between the planned moments.
+[many] Friends who laugh together make life feel lighter.
+[many] A thousand words can't beat this one happy picture.
+[many] The jokes may change, but the friendship stays.
+[many] Ordinary people, extraordinary memories. Solid talaga!
+[many] One frame, countless reasons to smile.
+[many] Some people just make every place feel like home.
+[many] The best stories always have familiar faces.
+[many] Keep this receipt. Baka kailangan ulit ng good vibes!
+[many] A little silly today, a beautiful memory tomorrow.
+[many] We came for a photo and left with another memory.
+[many] Different moods, matching memories. Ganyan ang friendship!
+[many] The laughter was free, but the memory is priceless.
+[many] More than a picture, this is a little piece of happiness.
+[many] Some moments deserve a permanent spot sa gallery.
+[duo] Two people, one frame, and a lifetime of funny stories.
+[duo] Different vibes, perfect timing. Ang ganda ng moment!
+[duo] Every good memory gets better with the right person.
+[duo] Two smiles are better than one. Keep this forever!
+[duo] From random laughs to lasting memories. Solid kayong dalawa!
+[duo] One shared moment, two reasons to smile.
+[duo] Good chemistry doesn't need a perfect picture. Tama ba?
+[group] A whole lot of personalities, one happy memory.
+[group] The best team is built on laughter and good company.
+[group] Ang daming faces, pero iisa ang happy memory!
+[group] Too much fun for just one photo. Next round ulit!
+[group] Every face here adds something special to this memory.
+[group] One group, countless stories, zero boring moments.
+[group] Together is a pretty good place to be. Sulit ang moment!
+[group] This many smiles should come with another photo.
+[group] The memories are better when everyone gets in the frame.
+[solo] You deserve a life that feels good, not just looks good.
+[solo] Small steps, big dreams. Kaya mo yan, one day at a time.
+[solo] Today is another chance to make yourself proud.
+[solo] Be gentle with yourself. You're still growing.
+[solo] Your happiness deserves a spot on your schedule too.
+[solo] No perfect plans needed. Just enjoy where you are.
+[solo] You are doing fine. Trust your own timing.
+[solo] A little pause can make the whole day better.
+[solo] Keep choosing joy, kahit sa little things lang.
+[solo] You have more reasons to smile than you realize.
+[solo] Your story is still unfolding. Enjoy every page.
+[solo] Some days call for big moves. Today, just breathe muna.
+[solo] You don't need permission to enjoy your own life.
+[solo] Your future has room for wonderful surprises.
+[solo] A happy heart makes an ordinary day feel special.
+[solo] You are allowed to take the scenic route. Walang deadline!
+[solo] Give yourself a little applause. Deserve mo naman.
+[solo] Life feels lighter when you stop rushing every moment.
+[solo] You bring your own sunshine. Keep that glow.
+[solo] Your quiet wins are still worth celebrating.
+[solo] Keep going. May magandang bagay na naghihintay.
+[solo] You don't need a reason to treat yourself kindly.
+[solo] Today, your only job is to enjoy being you.
+[solo] Look at you, turning an ordinary day into a good memory.
+[many] The best memories don't need a perfect setting, just good people.
+[many] Different laughs, shared memories, endless stories.
+[many] Some people make every ordinary moment worth keeping.
+[many] This picture has more stories than it has pixels.
+[many] Good friends make the simplest plans feel like adventures.
+[many] The best part of today? Everyone made it into the frame.
+[many] Friendship is a collection of little moments like this.
+[many] Keep smiling together. Ang saya ng ganitong memories!
+[many] One photo today, another favorite memory tomorrow.
+[many] The laughter may stop, but the story goes on.
+[many] Some memories deserve more than just a phone gallery.
+[many] Same crazy energy, different reasons to be thankful.
+[many] We may forget the date, but not this kind of happiness.
+[many] Every smile here makes this moment a little brighter.
+[many] Friends make the best ordinary days feel extraordinary.
+[many] The best memories happen when nobody checks the time.
+[many] A little mess, a lot of memories. Ganyan ang tropa!
+[many] This frame is full, but the friendship has more room.
+[many] Good people, happy faces, and stories worth repeating.
+[many] Keep this close. Baka maging favorite memory pa natin!
+[duo] Two different stories, one moment worth remembering.
+[duo] The best conversations always come with genuine smiles.
+[duo] One frame, two smiles, and plenty of stories to tell.
+[duo] Good company makes every little moment feel bigger.
+[duo] Same moment, two perspectives, one happy memory.
+[duo] Two people who can laugh at the same silly things. Perfect!
+[duo] This photo proves that good timing is better together.
+[group] Every smile tells a story, and this frame holds them all.
+[group] A little bit of everyone makes one great memory.
+[group] The more the faces, the bigger the reason to smile.
+[group] One happy crowd, a hundred stories to tell.
+[group] Ang ingay sa picture, pero ang ganda ng memory!
+[group] Great memories are made when everyone joins the fun.
+[group] Different faces, shared happiness, forever worth keeping.
+[group] This is one for the group chat and the memory box.
+[group] Too many good vibes for one tiny receipt. Sulit!
+[group] Together, everyone makes ordinary moments worth remembering.
