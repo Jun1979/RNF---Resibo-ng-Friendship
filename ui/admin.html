@@ -408,9 +408,10 @@ function cameraView() {
   };
   return h("div", {}, card("Camera", sel.el, mirror.el,
     A.camera_error ? h("p", {class: "bad"}, "Last error: " + A.camera_error) : "",
+    A.camera_note ? h("p", {class: "hint"}, "Note: " + A.camera_note) : "",
     h("div", {class: "ctrl"},
       h("button", {class: "primary", onclick: async () => { if (await saveSettings({camera: {source: sel.get()}, mirror: mirror.get()})) snap(); }}, "Save and test"),
-      h("button", {class: "ghost", onclick: async () => { if (await run(refresh)) show(); }}, "Look for cameras again")),
+      h("button", {class: "ghost", onclick: async () => { if (await run(async () => { A = await api("/api/admin/camera/rescan", {}); })) show(); }}, "Look for cameras again")),
     box), photoToneCard(), smartRoastCard());
 }
 

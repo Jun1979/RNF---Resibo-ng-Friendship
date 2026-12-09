@@ -260,6 +260,19 @@ class App:
         return {"has_pin": self.auth.has_pin(), "logged_in": self.auth.check(token),
                 "restart_needed": self.restart_needed()}
 
+    def _cameras(self, rescan: bool = False) -> list:
+        lst = camera_mod.list_cameras(rescan=rescan, busy=self.booth.preview.cam is not None)
+        cur = self.settings.get()["camera"]["source"]
+        if cur.startswith("index:") and not any(c["source"] == cur for c in lst):
+            lst = lst + [{"source": cur, "label": f"Webcam {int(cur[6:]) + 1}"}]     # in use, so not probed again
+        return lst
+
+    def admin_camera_rescan(self, body: dict) -> dict:
+        """Release the camera, look for webcams again, and reopen on the next preview."""
+        self.booth.preview.close()
+        camera_mod.list_cameras(rescan=True)
+        return self.admin_state()
+
     def admin_state(self) -> dict:
         s = self.settings.get()
         return {
@@ -273,12 +286,12 @@ class App:
                      "error": self.booth.hw_errors["coin"] or self.booth.coin.state()["error"]},
             "devices": {"printers": printer_mod.list_devices(),
                         "serial": printer_mod.list_serial_devices(),
-                        "cameras": camera_mod.list_cameras(),
+                        "cameras": self._cameras(),
                         "winprinters": printer_mod.list_windows_printers()},
             "platform": sys.platform,
             "lan_ips": lan_ips(),
             "copy_server": {"error": self.copy_runner.error},
-            "camera_error": self.booth.preview.error,
+            "camera_error": self.booth.preview.error, "camera_note": self.booth.preview.note,
             "vision": {"has_key": self.booth.vision_key.has_key(),
                        "calls_today": self.booth.vision_limit.today(),
                        "last_error": self.booth.vision_error,
@@ -448,7 +461,7 @@ ADMIN_POST = {
     "printer/test": "admin_printer_test", "printer/receipt": "admin_receipt_test",
     "coin/simulate": "admin_coin_simulate", "coin/refund": "admin_coin_refund",
     "hotspot/apply": "admin_hotspot", "counters": "admin_counters_reset",
-    "photo/preview": "admin_photo_preview", "vision/key": "admin_vision_key", "vision/test": "admin_vision_test",
+    "photo/preview": "admin_photo_preview", "camera/rescan": "admin_camera_rescan", "vision/key": "admin_vision_key", "vision/test": "admin_vision_test",
 }
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}

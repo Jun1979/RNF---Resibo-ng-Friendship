@@ -198,3 +198,7 @@ Business and content:
 - Admin > Camera > Smart roast has an editable "What the AI is asked to do" box (+ "Use the built-in text"). The safety rules (no age, gender, race, looks, religion...), tone/language/length and the JSON format are always appended after it, and the word filter still runs, so editing cannot remove them.
 - Token counter: per check and total since the booth started (in/out, as reported by the service). Tokens are billed even when no line comes back. Cost per token not verified here.
 - "No lines" now says why: the AI sent nothing, or the safety checks removed the lines it sent.
+
+## Camera stability (Windows)
+- Likely causes found in the code (NOT yet confirmed on the real PC): (1) every admin refresh/save re-probed all camera numbers by opening them, which disturbs a camera already in use, so it vanished or went black; (2) webcams send black frames while waking up and the first frame was accepted; (3) no retry after a release, and no fallback when the camera number changes.
+- Fixes: the probe runs only on first use or on "Look for cameras again" (which releases the camera first), never while the booth holds it; start-up skips black wake-up frames and uses MJPG first, plain mode second; one retry with a short pause; on Windows falls back to another camera number and shows a note. Tested with fake OpenCV objects only, not a real webcam.

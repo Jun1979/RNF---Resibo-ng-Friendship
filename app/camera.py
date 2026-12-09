@@ -93,7 +93,7 @@ class OpenCVCamera:
         self.error = ""
         self.is_file = source.startswith("file:")
 
-    def _open(self):
+    def _open(self, mjpg: bool = False):
         import cv2
         s = self.source
         if s.startswith("index:"):
@@ -109,16 +109,46 @@ class OpenCVCamera:
         if not cap.isOpened():
             raise CameraError("camera could not be opened")
         if not self.is_file:
+            if mjpg:        # many USB webcams give black or slow pictures at 720p in raw mode; MJPG is the reliable one
+                cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         return cap
 
+    @staticmethod
+    def _bright(fr) -> float:
+        try:
+            return float(fr.mean())
+        except Exception:      # noqa: BLE001
+            return 255.0
+
+    def _warm_up(self, cap, budget=2.5):
+        """Webcams often send a few black frames while the sensor wakes up. Skip them (a really dark room is accepted)."""
+        t0, last, n = time.monotonic(), None, 0
+        while time.monotonic() - t0 < budget:
+            ok, fr = cap.read()
+            if not ok:
+                time.sleep(0.05)
+                continue
+            last, n = fr, n + 1
+            if n >= 3 and self._bright(fr) > 6:
+                break
+        return last
+
     def start(self):
-        self.cap = self._open()
-        ok, fr = self.cap.read()
-        if not ok:
-            self.cap.release()
+        modes = (True, False) if (sys.platform == "win32" and not self.is_file) else (False,)
+        fr = None
+        for mjpg in modes:
+            self.cap = self._open(mjpg)
+            fr = self.cap.read()[1] if self.is_file else self._warm_up(self.cap)
+            if fr is not None and (self.is_file or self._bright(fr) > 6 or mjpg is False):
+                break
+            self.cap.release()               # black in MJPG: try the plain mode once
+            fr = None
+        if fr is None:
+            if self.cap is not None:
+                self.cap.release()
             raise CameraError("camera opened but gives no picture")
         self.latest = fr
         self.thread = threading.Thread(target=self._loop, daemon=True)
@@ -194,11 +224,19 @@ def _probe_windows_cameras(max_index: int = 4) -> list[dict]:
     return found
 
 
-def list_cameras() -> list[dict]:
-    """Detected webcams (V4L2 nodes). The 'fake' test pattern is always offered."""
+_WIN_CAMS: list | None = None      # last Windows probe; probing opens every camera, so it is not repeated on every screen refresh
+
+
+def list_cameras(rescan: bool = False, busy: bool = False) -> list[dict]:
+    """Detected webcams (V4L2 nodes). The 'fake' test pattern is always offered.
+    Windows: the probe opens each camera, which disturbs a camera that is in use, so it only runs
+    when asked (rescan) or the first time, and never while the booth holds a camera (busy)."""
+    global _WIN_CAMS
     out = [{"source": "fake", "label": "Test pattern (no camera)"}]
     if sys.platform == "win32":
-        return out + _probe_windows_cameras()
+        if rescan or (_WIN_CAMS is None and not busy):
+            _WIN_CAMS = _probe_windows_cameras()
+        return out + list(_WIN_CAMS or [])
     try:
         names = sorted(n for n in os.listdir("/dev") if n.startswith("video") and n[5:].isdigit())
     except OSError:
@@ -240,13 +278,37 @@ class Preview:
         self.lock = threading.Lock()
         self.last_use = 0.0
         self.error = ""
+        self.note = ""              # e.g. "using Webcam 2 because Webcam 1 did not open"
+        self.closed_at = 0.0
+
+    def _open_with_retry(self):
+        wait = 0.5 - (time.monotonic() - self.closed_at)
+        if wait > 0 and self.closed_at:
+            time.sleep(wait)        # Windows needs a moment before a released webcam can be opened again
+        last = None
+        for attempt in range(2):
+            try:
+                return self.opener(self.source), ""
+            except Exception as e:      # noqa: BLE001
+                last = e
+                time.sleep(0.4)
+        if self.source.startswith("index:") and sys.platform == "win32":
+            mine = int(self.source[6:])
+            for i in range(4):          # the camera number can change when USB devices come and go
+                if i == mine:
+                    continue
+                try:
+                    return self.opener(f"index:{i}"), f"using Webcam {i + 1} because Webcam {mine + 1} did not open"
+                except Exception:      # noqa: BLE001
+                    pass
+        raise last if last else CameraError("camera error")
 
     def _ensure(self):
         with self.lock:
             self.last_use = time.monotonic()
             if self.cam is None:
                 try:
-                    self.cam = self.opener(self.source)
+                    self.cam, self.note = self._open_with_retry()
                     self.error = ""
                 except Exception as e:      # noqa: BLE001
                     self.cam = None
@@ -271,6 +333,7 @@ class Preview:
                 except Exception:      # noqa: BLE001
                     pass
                 self.cam = None
+                self.closed_at = time.monotonic()
 
     def reap(self):
         """Close the camera if nobody used it for a while (saves CPU/heat)."""
