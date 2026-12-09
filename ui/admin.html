@@ -276,6 +276,40 @@ function show() {
 async function refresh() { A = await api("/api/admin/state"); }
 
 /* ---------- Booth type: Friendship Receipt, Event (photo strip) or both ---------- */
+function bgControls(st) {
+  const bg = A.backgrounds || {available: false, own: [], builtin: []};
+  const on = fChk("Let the customer change the background (the person is cut out of the camera picture)", st.event_bg);
+  const offSet = new Set(st.event_bg_off || []);
+  const tiles = [];
+  const tile = (id, name, own) => {
+    const box = h("input", {type: "checkbox", class: "sw", checked: !offSet.has(name), "aria-label": name});
+    const img = h("img", {alt: name, style: "width:80px;height:60px;object-fit:cover;background:#eef2f7;border-radius:8px"});
+    loadBlob("/api/admin/background/" + encodeURIComponent(id) + ".png").then(u => img.src = u).catch(() => {});
+    tiles.push({name, box});
+    return h("label", {style: "display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border:1px solid var(--line);border-radius:10px;width:104px;font-size:12px;text-align:center;cursor:pointer;position:relative"},
+      img, h("span", {}, name), box,
+      own ? h("button", {class: "x", type: "button", title: "Remove", onclick: ev => { ev.preventDefault(); run(async () => { A = await api("/api/admin/background/remove", {name}); bizDraft = null; show(); }, "Removed"); }}, "\u00d7") : "");
+  };
+  const grid = h("div", {style: "display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px"},
+    ...bg.builtin.map(n => tile("g:" + n, n, false)), ...bg.own.map(n => tile("o:" + n, n, true)));
+  const nameBox = fText("Name of your own background", "", {max: 24, ph: "e.g. Tarpaulin ng Event"});
+  const file = h("input", {type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true});
+  file.addEventListener("change", async () => {
+    const f = file.files[0]; file.value = ""; if (!f) return;
+    if (f.size > 2_400_000) return toast("Picture is too big (max 2.4 MB)", "bad");
+    const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(f); });
+    run(async () => { A = await api("/api/admin/background/add", {name: nameBox.get(), data_b64: b64}); bizDraft = null; show(); }, "Background added");
+  });
+  const el = h("div", {},
+    h("div", {class: "grp"}, "Background changer"),
+    bg.available ? "" : h("p", {class: "hint", style: "color:var(--bad)"}, "Not available on this PC: the webcam package (OpenCV) or the cut-out model file is missing, so customers will not see the Background button."),
+    on.el,
+    h("p", {class: "hint"}, "The customer taps Background, picks one (plain colors, gradients, patterns, or yours), and sees it live. It works best with a plain wall and good light. Nothing is saved. Check = customers can pick it."),
+    grid, nameBox.el,
+    h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { if (!nameBox.get()) return toast("Type a name first", "bad"); file.click(); }}, "Browse for picture…"), file));
+  return {el, on, off: () => tiles.filter(t => !t.box.checked).map(t => t.name)};
+}
+
 function eventCard() {
   const st = A.settings;
   const ed = fSel("What does this booth offer?", st.edition, [["friendship", "Friendship Receipt only (joke receipt with a photo)"],
@@ -284,6 +318,7 @@ function eventCard() {
   const tg = fText("Small line under the title (empty = the layout's own wording)", st.event_tagline, {max: 40, ph: ""});
   const ft = fText("Thank-you line at the bottom", st.event_footer, {max: 40, ph: "e.g. Salamat sa pagdalo!"});
   const off = new Set(st.event_templates_off || []);
+  const bgSection = bgControls(st);
   const tpls = (A.event_templates || []).map(t => ({t, c: fChk(t.name + " (" + t.frames + (t.frames === 1 ? " photo)" : " photos)"), !off.has(t.id))}));
   return card("Booth type and event strips",
     ed.el,
@@ -291,10 +326,12 @@ function eventCard() {
     nm.el, tg.el, ft.el,
     h("div", {class: "grp"}, "Layouts the customer can choose"),
     ...tpls.map(x => x.c.el),
+    bgSection.el,
     h("div", {class: "ctrl"}, h("button", {class: "primary", onclick: () => {
       const offNow = tpls.filter(x => !x.c.get()).map(x => x.t.id);
       if (offNow.length >= tpls.length) { toast("Keep at least one layout on", "bad"); return; }
-      saveSettings({edition: ed.get(), event_name: nm.get(), event_tagline: tg.get(), event_footer: ft.get(), event_templates_off: offNow});
+      saveSettings({edition: ed.get(), event_name: nm.get(), event_tagline: tg.get(), event_footer: ft.get(), event_templates_off: offNow,
+        event_bg: bgSection.on.get(), event_bg_off: bgSection.off()});
     }}, "Save")));
 }
 
@@ -372,7 +409,7 @@ function bizView() {
   if (A.has_logo) loadBlob("/api/admin/logo.png").then(u => logoImg.src = u).catch(() => {});
 
   const collect = () => ({business_name: name.get(), header_mode: mode.get(), promo_text: promoT.get(),
-    promo_url: promoU.get(), layout: layout.get(), photo_size: photoSize.get(), receipt_margin: margin.get(), receipt_font: rfont.get(), item_one_line: oneLine.get(), privacy_notice: privOn.get(), privacy_text: privBox.value.trim() === privDefault.trim() ? "" : privBox.value, stickers_enabled: soloComp.get(), sticker_max: stkMax.get(), sticker_off: stickerOff(), companion_builtin: compBuiltin.get(), theme: theme.get(), snap_mode: snap.get(), countdown: count.get(), retakes: retakes.get(),
+    promo_url: promoU.get(), layout: layout.get(), photo_size: photoSize.get(), receipt_margin: margin.get(), receipt_font: rfont.get(), item_one_line: oneLine.get(), privacy_notice: privOn.get(), privacy_text: privBox.value.trim() === privDefault.trim() ? "" : privBox.value, stickers_enabled: soloComp.get(), sticker_max: stkMax.get(), sticker_off: stickerOff(), companion_builtin: compBuiltin.get(), accessories_enabled: accOn.get(), theme: theme.get(), snap_mode: snap.get(), countdown: count.get(), retakes: retakes.get(),
     idle_seconds: idle.get(), rotate: Number(rot.get()),
     ...(A.platform === "win32" ? {win_fullscreen: winFs.get(), win_autostart: winAuto.get()} : {})});
   const soloComp = fChk("Floating stickers: customers place them on the live picture and swipe away the ones they do not want", A.settings.stickers_enabled);
@@ -390,7 +427,9 @@ function bizView() {
       own ? h("button", {class: "x", type: "button", title: "Remove", onclick: ev => { ev.preventDefault(); run(async () => { A = await api("/api/admin/settings", collect()); A = await api("/api/admin/companion/remove", {name}); bizDraft = null; show(); }, "Removed"); }}, "\u00d7") : "");
   };
   const grid = h("div", {style: "display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px"},
+    ...(A.companions.accessories || []).map(n => tile("a:" + n, n, false)),
     ...A.companions.builtin.map(n => tile("b:" + n, n, false)), ...A.companions.own.map(n => tile("o:" + n, n, true)));
+  const accOn = fChk("Dress-up stickers (hat, curly hair, band-aid, mustache ...) for both booth types", A.settings.accessories_enabled);
   const compBuiltin = fChk("Also use my built-in drawings (turn OFF to use only your own pictures)", A.settings.companion_builtin);
   const compName = fText("Name of your own sticker (shown on the receipt)", "", {max: 24, ph: "e.g. Mascot ng Tindahan"});
   const compFile = h("input", {type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true});
@@ -423,7 +462,7 @@ function bizView() {
       h("label", {class: "f"}, "What customers read (one paragraph per line). The built-in text follows your settings (digital copy, online jokes); if you write your own, keep it true for how your booth works."),
       privBox,
       h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { privBox.value = privDefault; }}, "Use the built-in text"))),
-    card("Stickers", soloComp.el, stkMax.el, compBuiltin.el,
+    card("Stickers", soloComp.el, stkMax.el, accOn.el, compBuiltin.el,
       h("p", {class: "hint"}, "Built-in companions are original drawings. Your own pictures should be your own artwork or mascot, or pictures you have the right to use (best: PNG with a see-through background). Photos of celebrities or cartoon characters you do not own can cause trouble when you sell or advertise the booth."),
       h("label", {class: "f"}, "Available stickers (check = customers can get it)"), grid,
       compName.el, h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { if (!compName.get()) return toast("Type a name first", "bad"); compFile.click(); }}, "Browse for picture…"), compFile)),

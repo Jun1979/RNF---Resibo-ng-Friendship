@@ -154,6 +154,19 @@ body.portrait .people{grid-template-columns:repeat(2,1fr)}
 #camWhy{font-size:.75em;opacity:.8}
 #addStk{position:absolute;right:2.5vmin;top:2.5vmin;z-index:4;padding:1.4vmin 3vmin;min-height:0;min-width:0;
   background:rgba(255,255,255,.94);color:var(--ink);box-shadow:none;font-size:clamp(14px,2.6vmin,24px)}
+#bgBtn{position:absolute;right:2.5vmin;top:10vmin;z-index:4;padding:1.4vmin 3vmin;min-height:0;min-width:0;
+  background:rgba(255,255,255,.94);color:var(--ink);box-shadow:none;font-size:clamp(14px,2.6vmin,24px)}
+#tray{position:absolute;inset:0;z-index:20;display:none;align-items:flex-end;justify-content:center;background:rgba(8,20,38,.5)}
+#tray.on{display:flex}
+#tray .sheet{background:#fff;color:var(--ink);width:100%;max-height:78%;border-radius:3vmin 3vmin 0 0;padding:2.4vmin 3vmin 2.8vmin;display:flex;flex-direction:column;gap:1.6vmin;align-items:stretch}
+#tray h3{margin:0;text-align:center;font-size:clamp(17px,3.2vmin,30px)}
+#tray .grp{margin:0;font-weight:700;font-size:clamp(13px,2.3vmin,21px);color:#5a6b82;text-align:left}
+#tray .items{display:flex;flex-wrap:wrap;gap:1.4vmin;justify-content:center;overflow:auto}
+#tray .it{display:flex;flex-direction:column;align-items:center;gap:.6vmin;padding:1vmin;border:.4vmin solid #d5dce6;border-radius:1.6vmin;background:#f4f7fb;
+  min-width:0;min-height:0;font-size:clamp(11px,2vmin,18px);color:var(--ink);width:14vmin}
+#tray .it img{height:11vmin;width:12vmin;object-fit:contain}
+#tray .it.cur{border-color:var(--blue,#2563eb);background:#e6efff}
+#tray .btn{align-self:center}
 #stkTip{position:absolute;left:2.5vmin;top:2.5vmin;right:30vmin;z-index:4;color:#fff;
   font-size:clamp(13px,2.3vmin,21px);font-weight:600;text-align:left;pointer-events:none}
 #flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:8;transition:opacity .35s}
@@ -290,6 +303,7 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
     <div id="stk"></div>
     <div id="stkTip"></div>
     <button class="btn" id="addStk" style="display:none">+ Sticker</button>
+    <button class="btn" id="bgBtn" style="display:none">Background</button>
     <div id="count"></div>
     <div id="shootTip">Smile! Look at the camera</div>
     <div class="aiNote" id="aiNoteShoot"></div>
@@ -305,6 +319,7 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
     <div class="side">
       <h2>Looks good?</h2>
       <button class="btn" id="printBtn">Print</button>
+      <button class="btn ghost" id="bgBtn2" style="display:none">Change background</button>
       <button class="btn ghost" id="retakeBtn">Retake <span id="retakeLeft"></span></button>
       <div class="aiNote" id="aiNoteReview"></div>
     </div>
@@ -339,6 +354,7 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
   <div class="bar"><span>Simulated receipt (no printer connected)</span><button class="btn" id="simClose">Close</button></div>
   <div class="scroll"><img id="simImg" alt="receipt"></div>
 </div>
+<div id="tray"><div class="sheet"><h3 id="trayTitle"></h3><div id="trayBody"></div><button class="btn" id="trayClose">Done</button></div></div>
 <div id="banner" role="alert"></div>
 <div id="flash"></div>
 <div id="wait"><h2>One moment...</h2></div>
@@ -630,6 +646,7 @@ let soloPick = false;              // solo confirmation is showing (server still
 
 function show(name){
   if (shown === name) return;
+  closeTray();
   document.querySelectorAll(".screen").forEach(e => e.classList.toggle("on", e.id === name));
   shown = name;
   const STEP = {notice:0, mode:1, template:1, people:1, solo:1, shoot:2, review:3, printing:4, done:4, copy:4}[name] || 0;
@@ -684,6 +701,7 @@ function render(){
   const price = S.require_coin ? Number(S.price) : 0;
   $("totalAmt").textContent = (isFinite(price) && price > 0) ? "\u20B1" + price.toFixed(2) : "PRICELESS";
   $("retakeBtn").style.display = S.retakes_left > 0 ? "" : "none";
+  $("bgBtn2").style.display = S.mode === "event" && S.bg_on && S.state === "review" ? "" : "none";
   $("retakeLeft").textContent = S.retakes_left > 1 ? "(" + S.retakes_left + ")" : "";
   $("copyBtn").style.display = S.copy_enabled ? "" : "none";
   $("copyBtn").textContent = S.copy_gif ? "Get a colored GIF of your photos on your phone" : "Get a colored copy on your phone";
@@ -757,7 +775,7 @@ function removeStk(s, vx, vy){
 function addSticker(item, cx, cy){
   const el = new Image();
   el.className = "stk"; el.draggable = false; el.alt = ""; el.src = "/api/kiosk/sticker/" + encodeURIComponent(item.id) + ".png";
-  const s = {id: item.id, el, cx, cy, h: 0.36};
+  const s = {id: item.id, el, cx, cy, h: item.h || 0.36};
   el.style.zIndex = ++stkTop;
   const ptr = new Map(); let hist = [];
   el.addEventListener("pointerdown", e => {
@@ -774,7 +792,7 @@ function addSticker(item, cx, cy){
     } else if (ptr.size === 2){
       const others = [...ptr.entries()].find(([id]) => id !== e.pointerId)[1];
       const d0 = Math.hypot(old[0] - others[0], old[1] - others[1]), d1 = Math.hypot(now[0] - others[0], now[1] - others[1]);
-      if (d0 > 8) s.h = Math.min(0.9, Math.max(0.12, s.h * d1 / d0));
+      if (d0 > 8) s.h = Math.min(0.9, Math.max(0.04, s.h * d1 / d0));
     }
     ptr.set(e.pointerId, now); layoutStk(s);
   });
@@ -795,7 +813,8 @@ function addSticker(item, cx, cy){
 function act2ping(){ api("/api/kiosk/ping", {}).catch(() => {}); }
 function updateStkUi(){
   const on = S && S.stickers_on && stkItems.length > 0;
-  $("addStk").style.display = on && !counting && stk.length < 6 ? "" : "none";
+  $("addStk").style.display = on && !counting && stk.length < (S.mode === "event" ? 12 : 6) ? "" : "none";
+  $("bgBtn").style.display = S && S.mode === "event" && S.bg_on && !counting ? "" : "none";
   $("stkTip").textContent = on && !counting ? "Drag a sticker where you want it. Swipe it away to remove it. Pinch with two fingers to resize." : "";
 }
 async function initShoot(){
@@ -806,16 +825,45 @@ async function initShoot(){
   stkItems = [];
   if (S.stickers_on){
     try { const j = await api("/api/kiosk/stickers"); stkItems = j.enabled ? j.items : []; } catch (e) { stkItems = []; }
-    const pool = stkItems.slice().sort(() => Math.random() - 0.5).slice(0, S.sticker_max == null ? 3 : S.sticker_max);
+    const pool = stkItems.filter(i => !i.acc).sort(() => Math.random() - 0.5).slice(0, S.sticker_max == null ? 3 : S.sticker_max);
     pool.forEach((it, i) => addSticker(it, pool.length === 1 ? 0.8 : 0.18 + 0.64 * i / (pool.length - 1) + (Math.random() - .5) * 0.06, 0.66 + (Math.random() - .5) * 0.08));
   }
   updateStkUi();
 }
+/* ---- tray: pick a sticker or a background (a big sheet from the bottom) ---- */
+function openTray(title, groups){
+  $("trayTitle").textContent = title;
+  $("trayBody").replaceChildren(...groups.flatMap(g => {
+    const out = [];
+    if (g.name){ const p = document.createElement("p"); p.className = "grp"; p.textContent = g.name; out.push(p); }
+    const box = document.createElement("div"); box.className = "items";
+    g.items.forEach(it => {
+      const b = document.createElement("button"); b.className = "it" + (it.cur ? " cur" : ""); b.type = "button";
+      const im = new Image(); im.src = it.src; im.alt = ""; im.draggable = false;
+      const t = document.createElement("span"); t.textContent = it.name;
+      b.append(im, t); b.onclick = () => { closeTray(); it.pick(); }; box.append(b);
+    });
+    out.push(box); return out;
+  }));
+  $("tray").classList.add("on"); act2ping();
+}
+function closeTray(){ $("tray").classList.remove("on"); }
+$("trayClose").onclick = closeTray;
 $("addStk").onclick = () => {
-  const have = new Set(stk.map(s => s.id)), free = stkItems.filter(i => !have.has(i.id));
-  const pickFrom = free.length ? free : stkItems; if (!pickFrom.length) return;
-  addSticker(pickFrom[Math.floor(Math.random() * pickFrom.length)], 0.5 + (Math.random() - .5) * 0.5, 0.6 + (Math.random() - .5) * 0.2);
+  if (!stkItems.length) return;
+  const mk = it => ({name: it.name, src: "/api/kiosk/sticker/" + encodeURIComponent(it.id) + ".png",
+    pick: () => addSticker(it, 0.5 + (Math.random() - .5) * 0.3, it.acc ? 0.45 + (Math.random() - .5) * 0.1 : 0.6 + (Math.random() - .5) * 0.2)});
+  const groups = [{name: "Dress up", items: stkItems.filter(i => i.acc).map(mk)}, {name: "Friends", items: stkItems.filter(i => !i.acc).map(mk)}].filter(g => g.items.length);
+  if (groups.length === 1) groups[0].name = "";
+  openTray("Pick a sticker", groups);
 };
+async function pickBackground(){
+  let j; try { j = await api("/api/kiosk/backgrounds"); } catch (e) { banner(e.message); return; }
+  if (!j.enabled) return;
+  openTray("Pick a background", [{name: "", items: j.items.map(it => ({name: it.name, src: "/api/kiosk/background/" + encodeURIComponent(it.id) + ".png", cur: it.id === j.current,
+    pick: () => act("background", {id: it.id})}))}]);
+}
+$("bgBtn").onclick = pickBackground; $("bgBtn2").onclick = pickBackground;
 function camWatch(){}
 $("backBtn").onclick = async () => { counting = false; clearTimeout(camT); await act("end"); };
 $("snapBtn").onclick = () => { $("snapBtn").style.display = "none"; startCountdown(); };
@@ -840,7 +888,7 @@ function evShoot(first){
   evKey = key; counting = false; clearTimeout(evT);
   const label = "Photo " + (S.frame_i + 1) + " of " + S.frames_total;
   $("shootTip").textContent = label + " - smile!"; $("shootTip").style.opacity = 1;
-  $("addStk").style.display = "none";
+  $("stk").classList.remove("locked"); updateStkUi();
   const manual = S.snap_mode === "tap" && S.frames_done === 0;          // only the first photo waits for a tap
   $("snapBtn").style.display = manual ? "" : "none";
   if (!manual) evT = setTimeout(() => { if (shown === "shoot" && S.state === "shoot") startCountdown(); }, S.frames_done === 0 ? 300 : 1800);
@@ -849,8 +897,8 @@ let evSig = "";
 function buildEvFrames(){
   if (S.mode !== "event") return;
   const box = $("evFrames");
-  if (box.dataset.sig === S.frame_ready.join(",") + "|" + S.retakes_left) return;
-  box.dataset.sig = S.frame_ready.join(",") + "|" + S.retakes_left;
+  if (box.dataset.sig === S.frame_ready.join(",") + "|" + S.retakes_left + "|" + S.bg) return;
+  box.dataset.sig = S.frame_ready.join(",") + "|" + S.retakes_left + "|" + S.bg;
   box.replaceChildren(...S.frame_ready.map((ok, i) => {
     const f = document.createElement("figure");
     const im = document.createElement("img"); im.src = "/api/kiosk/frame/" + i + ".jpg?t=" + Date.now(); im.alt = "Photo " + (i + 1);

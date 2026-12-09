@@ -16,6 +16,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
+import accessories
+
 S = 2                      # drawing scale (drawn big, shrunk for smooth edges)
 W, H = 240, 360
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .'!-]{0,23}$")
@@ -234,7 +236,7 @@ class Store:
         name = " ".join(str(name).split())
         if not NAME_RE.match(name):
             raise ValueError("name: letters, numbers and spaces only (max 24)")
-        if name in BUILTIN:
+        if name in BUILTIN or name in accessories.BUILTIN:
             raise ValueError("that name is already used by a built-in companion")
         if len(raw) > MAX_BYTES:
             raise ValueError("picture is too big (max 1.5 MB)")
@@ -278,21 +280,31 @@ class Store:
         return hit.copy()
 
 
-def enabled_items(store: Store | None, builtin: bool = True, off=()) -> list[tuple[str, str]]:
-    """[(id, name)] of stickers the customer may get. id = "b:<name>" (built-in) or "o:<name>" (owner's)."""
+def enabled_items(store: Store | None, builtin: bool = True, off=(), accessories_on: bool = False) -> list[tuple[str, str]]:
+    """[(id, name)] of stickers the customer may get. id = "b:<name>" (built-in companion), "a:<name>" (accessory:
+    hat, mustache ...) or "o:<name>" (owner's)."""
     off = {RENAMED.get(n, n) for n in off}
     items = [("b:" + n, n) for n in BUILTIN if builtin and n not in off]
     if store is not None:
         items += [("o:" + n, n) for n in store.names() if n not in off]
     if not items and builtin is False and store is not None and not store.names():
         items = [("b:" + n, n) for n in BUILTIN if n not in off]      # nothing of the owner's yet: do not show an empty tray
+    if accessories_on:
+        items += [("a:" + n, n) for n in accessories.BUILTIN if n not in off]
     return items
+
+
+def default_h(item_id: str) -> float:
+    kind, _, name = item_id.partition(":")
+    return accessories.DEFAULT_H.get(name, 0.36) if kind == "a" else 0.36
 
 
 def art_for(item_id: str, store: Store | None) -> Image.Image:
     kind, _, name = item_id.partition(":")
     if kind == "b" and name in BUILTIN:
         return draw_builtin(name)
+    if kind == "a" and name in accessories.BUILTIN:
+        return accessories.draw(name)
     if kind == "o" and store is not None and name in store.names():
         return store.load(name)
     raise LookupError("no such sticker")

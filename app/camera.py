@@ -359,13 +359,15 @@ class Preview:
             self.close()
             self.source = source
 
-    def mjpeg(self, fps=12, stop=lambda: False):
-        """Yield multipart JPEG chunks. Ends on error or when stop() is true."""
+    def mjpeg(self, fps=12, stop=lambda: False, transform=None):
+        """Yield multipart JPEG chunks. Ends on error or when stop() is true.
+        transform(img) -> img may change each picture (e.g. the Event background)."""
         period = 1.0 / fps
         while not stop():
             t = time.monotonic()
             try:
-                jpg = to_jpeg(self.frame())
+                img = self.frame()
+                jpg = to_jpeg(transform(img) if transform else img)
             except CameraError:
                 return
             yield (b"--rnfframe\r\nContent-Type: image/jpeg\r\nContent-Length: "

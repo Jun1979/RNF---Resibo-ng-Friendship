@@ -34,6 +34,8 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import booth as booth_mod  # noqa: E402
 import camera as camera_mod  # noqa: E402
+import accessories as accessories_mod  # noqa: E402
+import backdrops as backdrops_mod  # noqa: E402
 import companions as companions_mod  # noqa: E402
 import copy_share  # noqa: E402
 import humor as H  # noqa: E402
@@ -199,13 +201,13 @@ class App:
 
     def stickers_list(self) -> dict:
         s = self.settings.get()
-        items = companions_mod.enabled_items(self.booth.companions, s["companion_builtin"], s["sticker_off"])
+        items = companions_mod.enabled_items(self.booth.companions, s["companion_builtin"], s["sticker_off"], s["accessories_enabled"])
         return {"enabled": s["stickers_enabled"], "max": s["sticker_max"],
-                "items": [{"id": i, "name": n} for i, n in items]}
+                "items": [{"id": i, "name": n, "acc": i.startswith("a:"), "h": companions_mod.default_h(i)} for i, n in items]}
 
     def sticker_png(self, item_id: str) -> bytes:
         s = self.settings.get()
-        ok = {i for i, _ in companions_mod.enabled_items(self.booth.companions, s["companion_builtin"], s["sticker_off"])}
+        ok = {i for i, _ in companions_mod.enabled_items(self.booth.companions, s["companion_builtin"], s["sticker_off"], s["accessories_enabled"])}
         if item_id not in ok:
             raise LookupError("no such sticker")
         art = companions_mod.art_for(item_id, self.booth.companions)
@@ -239,6 +241,19 @@ class App:
             cache[tid] = buf.getvalue()
         return cache[tid]
 
+    def backgrounds_list(self) -> dict:
+        s = self.settings.get()
+        b = self.booth
+        return {"enabled": b.bg_enabled(s), "current": b.bg, "items": [{"id": i, "name": n} for i, n in b.bg_items(s)]}
+
+    def background_png(self, bg_id: str, admin: bool = False) -> bytes:
+        b = self.booth
+        if bg_id not in {i for i, _ in (backdrops_mod.items(b.backgrounds) if admin else b.bg_items())}:
+            raise LookupError("no such background")
+        buf = io.BytesIO()
+        backdrops_mod.thumb(bg_id, b.backgrounds).save(buf, "PNG")
+        return buf.getvalue()
+
     def kiosk_post(self, name: str, body: dict) -> dict:
         b = self.booth
         if name == "start":
@@ -253,6 +268,8 @@ class App:
             b.capture(body.get("stickers"))
         elif name == "retake":
             b.retake(body.get("index"))
+        elif name == "background":
+            b.set_background(body.get("id"))
         elif name == "print":
             b.print()
         elif name == "copy":
@@ -294,7 +311,10 @@ class App:
             "settings": s,
             "themes": list(themes_list()),
             "has_logo": self.settings.get_logo() is not None,
-            "companions": {"own": self.booth.companions.names(), "builtin": list(companions_mod.BUILTIN)},
+            "companions": {"own": self.booth.companions.names(), "builtin": list(companions_mod.BUILTIN),
+                           "accessories": list(accessories_mod.BUILTIN)},
+            "backgrounds": {"available": self.booth.segmenter.available(), "own": self.booth.backgrounds.names(),
+                            "builtin": list(backdrops_mod.BUILTIN)},
             "counters": self.booth.counters.snapshot(),
             "coin": {"credit": self.booth.coin.state()["credit"],
                      "total_pesos": self.booth.coin.total_pesos,
@@ -349,6 +369,18 @@ class App:
         if first:                     # the owner brought their own art: use only that (can be switched back on)
             self.settings.update({"companion_builtin": False})
             self.booth.apply_settings()
+        return self.admin_state()
+
+    def admin_background_add(self, body: dict) -> dict:
+        try:
+            raw = base64.b64decode(str(body.get("data_b64", "")), validate=True)
+        except Exception:      # noqa: BLE001
+            raise ValueError("could not read the file") from None
+        self.booth.backgrounds.add(str(body.get("name", "")), raw)
+        return self.admin_state()
+
+    def admin_background_remove(self, body: dict) -> dict:
+        self.booth.backgrounds.remove(str(body.get("name", "")))
         return self.admin_state()
 
     def admin_companion_remove(self, body: dict) -> dict:
@@ -489,6 +521,7 @@ class App:
 ADMIN_POST = {
     "settings": "admin_settings", "logo": "admin_logo", "logo/clear": "admin_logo_clear",
     "companion/add": "admin_companion_add", "companion/remove": "admin_companion_remove",
+    "background/add": "admin_background_add", "background/remove": "admin_background_remove",
     "printer/test": "admin_printer_test", "printer/receipt": "admin_receipt_test",
     "coin/simulate": "admin_coin_simulate", "coin/refund": "admin_coin_refund",
     "hotspot/apply": "admin_hotspot", "counters": "admin_counters_reset",
@@ -496,7 +529,7 @@ ADMIN_POST = {
 }
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
-KIOSK_POST = ("start", "mode", "template", "people", "capture", "retake", "print", "copy", "end", "ping")
+KIOSK_POST = ("start", "mode", "template", "people", "capture", "retake", "background", "print", "copy", "end", "ping")
 
 
 def make_handler(app: App, allowed_hosts: set):
@@ -592,6 +625,10 @@ def make_handler(app: App, allowed_hosts: set):
                     if ph is None:
                         raise LookupError("no photo")
                     return self._send(200, camera_mod.to_jpeg(ph, 80, 600), "image/jpeg")
+                if p == "/api/kiosk/backgrounds":
+                    return self._json(200, app.backgrounds_list())
+                if p.startswith("/api/kiosk/background/") and p.endswith(".png"):
+                    return self._send(200, app.background_png(unquote(p[len("/api/kiosk/background/"):-4])), "image/png")
                 if p == "/api/kiosk/stickers":
                     return self._json(200, app.stickers_list())
                 if p.startswith("/api/kiosk/sticker/") and p.endswith(".png"):
@@ -614,6 +651,8 @@ def make_handler(app: App, allowed_hosts: set):
                         art.thumbnail((240, 360), Image.LANCZOS)
                         buf = io.BytesIO(); art.save(buf, "PNG")
                         return self._send(200, buf.getvalue(), "image/png")
+                    if p.startswith("/api/admin/background/") and p.endswith(".png"):
+                        return self._send(200, app.background_png(unquote(p[len("/api/admin/background/"):-4]), admin=True), "image/png")
                     if p == "/api/admin/logo.png":
                         return self._send(200, app.admin_logo_png(), "image/png")
                     if p == "/api/admin/camera.jpg":
@@ -641,7 +680,7 @@ def make_handler(app: App, allowed_hosts: set):
             self.end_headers()
             self.close_connection = True
             try:
-                for chunk in app.booth.preview.mjpeg(stop=app.stop.is_set):
+                for chunk in app.booth.preview.mjpeg(stop=app.stop.is_set, transform=app.booth.live_frame):
                     self.wfile.write(chunk)
             except (BrokenPipeError, ConnectionResetError, OSError):
                 pass
@@ -657,7 +696,7 @@ def make_handler(app: App, allowed_hosts: set):
                 n = int(self.headers.get("Content-Length", "0"))
             except ValueError:
                 return self._json(400, {"error": "bad length"})
-            limit = MAX_LOGO_BODY if p in ("/api/admin/logo", "/api/admin/companion/add") else MAX_BODY
+            limit = MAX_LOGO_BODY if p in ("/api/admin/logo", "/api/admin/companion/add", "/api/admin/background/add") else MAX_BODY
             if n < 0 or n > limit:
                 self.close_connection = True
                 return self._json(413, {"error": "file too big"})

@@ -110,7 +110,7 @@ def test_three_frame_strip_one_snap_per_frame_then_print(env):
     b.capture()
     s = b.public_state()
     assert s["state"] == "review" and s["frames_done"] == 3 and s["frame_ready"] == [True] * 3
-    assert s["stickers_on"] is False and s["copy_gif"] is True
+    assert s["stickers_on"] is True and s["sticker_max"] == 0 and s["copy_gif"] is True
     assert b.frame_image(0) is not None and b.frame_image(3) is None
     b.print()
     assert b.public_state()["state"] == "done" and b.last_print_ok

@@ -41,6 +41,9 @@ DEFAULTS: dict = {
     "event_tagline": "",          # small line under the title (empty = the template's own wording)
     "event_footer": "",           # thank-you line at the bottom of the strip
     "event_templates_off": [],    # template ids the owner switched off
+    "event_bg": True,             # Event type: the customer may change the background (person cut-out)
+    "event_bg_off": [],           # background names the owner switched off
+    "accessories_enabled": True,  # hat, curly hair, band-aid, mustache ... stickers (both booth types)
     "layout": "short",
     "photo_size": "medium",       # photo width between the margins: small / medium / large
     "receipt_margin": 40,         # blank dots at each side of the receipt (8-96)
@@ -174,6 +177,10 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             if not isinstance(v, list) or len(v) > 30 or not all(isinstance(x, str) and 0 < len(x) <= 24 for x in v):
                 raise ValueError("event_templates_off: a list of template ids")
             out[key] = sorted(set(v))
+        elif key == "event_bg_off":
+            if not isinstance(v, list) or len(v) > 60 or not all(isinstance(x, str) and 0 < len(x) <= 24 for x in v):
+                raise ValueError("event_bg_off: a list of background names")
+            out[key] = sorted(set(v))
         elif key == "sticker_off":
             if not isinstance(v, list) or len(v) > 60 or not all(isinstance(x, str) and 0 < len(x) <= 24 for x in v):
                 raise ValueError("sticker_off: a list of sticker names")
@@ -184,7 +191,7 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             if v not in ("small", "normal", "large"):
                 raise ValueError("receipt_font: small, normal or large")
             out[key] = v
-        elif key in ("stickers_enabled", "companion_builtin", "win_fullscreen", "win_autostart"):
+        elif key in ("stickers_enabled", "companion_builtin", "accessories_enabled", "event_bg", "win_fullscreen", "win_autostart"):
             out[key] = _bool(v, key)
         elif key == "item_one_line":
             out[key] = _bool(v, key)

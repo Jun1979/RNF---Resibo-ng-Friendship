@@ -26,7 +26,7 @@ import threading
 import time
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageFilter, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import camera as camera_mod  # noqa: E402
@@ -35,9 +35,11 @@ import coin as coin_mod  # noqa: E402
 import copy_share  # noqa: E402
 import event as event_mod  # noqa: E402
 import humor as H  # noqa: E402
+import backdrops as backdrops_mod  # noqa: E402
 import printer as printer_mod  # noqa: E402
 import qr as qr_mod  # noqa: E402
 import receipt as R  # noqa: E402
+import segment as segment_mod  # noqa: E402
 import vision as vision_mod  # noqa: E402
 
 DONE_WIPE = 120
@@ -104,6 +106,8 @@ class Booth:
         self.lock = threading.RLock()
         self.counters = Counters(self.dir / "counters.json")
         self.companions = companions_mod.Store(self.dir / "companions")
+        self.backgrounds = backdrops_mod.Store(self.dir / "backgrounds")
+        self.segmenter = segment_mod.Segmenter()
         self.picker = H.Picker(self.dir / "history.json")
         self.copy = copy_store or copy_share.CopyStore()
         self.preview = camera_mod.Preview(settings.get()["camera"]["source"], camera_opener)
@@ -136,6 +140,10 @@ class Booth:
         self.mode = "friendship"        # friendship = joke receipt, event = photo strip with several frames
         self.template = None            # event mode: the chosen template (dict)
         self.frames = []                # event mode: one PIL picture per frame (None = not taken yet), RAM only
+        self.frames_raw = []            # event mode: the camera picture of each frame, so the background can be changed later
+        self.frames_stk = []            # event mode: the stickers placed on each frame
+        self.frames_alpha = []          # event mode: person cut-out of each frame (computed when a background is used)
+        self.bg = "none"                # event mode: chosen background id ("none" = the real one)
         self.strip_cache = None
         self.frame_i = 0                # event mode: which frame is being taken now
         self.companion = None           # name of the made-up companion stuck on a solo photo
@@ -252,9 +260,12 @@ class Booth:
                 "frames_done": sum(1 for f in self.frames if f is not None),
                 "frame_i": self.frame_i,
                 "frame_ready": [f is not None for f in self.frames],
+                "accessories": bool(s["accessories_enabled"]),
             }
             if self.mode == "event":
-                out["stickers_on"] = False
+                out["sticker_max"] = 0                 # event: nothing floats by itself, the customer adds what they want
+                out["bg_on"] = self.bg_enabled(s)
+                out["bg"] = self.bg
                 out["smart_roast"] = False
                 out["copy_gif"] = True                 # the digital copy of a strip is a colour GIF of its photos
             out["can_start"] = (not s["require_coin"]) or cs["credit"] >= s["price_pesos"]
@@ -306,6 +317,10 @@ class Booth:
                 raise BoothError("That layout is not available")
             self.template = tpl
             self.frames = [None] * tpl["frames"]
+            self.frames_raw = [None] * tpl["frames"]
+            self.frames_stk = [None] * tpl["frames"]
+            self.frames_alpha = [None] * tpl["frames"]
+            self.bg = "none"
             self.frame_i = 0
             self.state = "shoot"
             self._touch()
@@ -341,24 +356,14 @@ class Booth:
         flip_out = bool(s["mirror_output"])
         if flip_out:
             frame = ImageOps.mirror(frame)
-        if self.mode == "event":
-            return self._capture_frame(frame.convert("RGB"))
         flipped = flip_out != bool(s["mirror"])      # the customer placed stickers on the live view; the photo may face the other way
-        photo, names = frame.convert("RGB"), []
-        if s["stickers_enabled"] and isinstance(stickers, list):
-            allowed = {i for i, _ in companions_mod.enabled_items(self.companions, s["companion_builtin"], s["sticker_off"])}
-            placed = []
-            for st in stickers[:6]:
-                try:
-                    sid, cx, cy, hf = str(st["id"]), float(st["cx"]), float(st["cy"]), float(st["h"])
-                    if sid not in allowed or not all(map(math.isfinite, (cx, cy, hf))) or not (0 <= cx <= 1 and 0 <= cy <= 1):
-                        continue
-                    placed.append((companions_mod.art_for(sid, self.companions), (1 - cx) if flipped else cx, cy, min(0.9, max(0.08, hf))))
-                    names.append(sid.partition(":")[2])
-                except (KeyError, TypeError, ValueError, LookupError, OSError):
-                    continue
-            if placed:
-                photo = companions_mod.composite_many(photo, placed)
+        if self.mode == "event":
+            placed, _names = self._placed_stickers(stickers, s, flipped)
+            return self._capture_frame(frame.convert("RGB"), placed)
+        photo = frame.convert("RGB")
+        placed, names = self._placed_stickers(stickers, s, flipped)
+        if placed:
+            photo = companions_mod.composite_many(photo, placed)
         with self.lock:
             self.photo = photo
             self.companion = ", ".join(dict.fromkeys(names)) or None
@@ -368,14 +373,92 @@ class Booth:
             people = self.people
         self._start_vision(photo, people, s)
 
-    def _capture_frame(self, photo):
+    def _placed_stickers(self, stickers, s, flipped):
+        """What the customer left on the preview -> ([(art, cx, cy, h)], [companion names]). Bad entries are skipped."""
+        placed, names = [], []
+        if not (s["stickers_enabled"] and isinstance(stickers, list)):
+            return placed, names
+        allowed = {i for i, _ in companions_mod.enabled_items(self.companions, s["companion_builtin"], s["sticker_off"],
+                                                              s["accessories_enabled"])}
+        for st in stickers[:12 if self.mode == "event" else 6]:
+            try:
+                sid, cx, cy, hf = str(st["id"]), float(st["cx"]), float(st["cy"]), float(st["h"])
+                if sid not in allowed or not all(map(math.isfinite, (cx, cy, hf))) or not (0 <= cx <= 1 and 0 <= cy <= 1):
+                    continue
+                placed.append((companions_mod.art_for(sid, self.companions), (1 - cx) if flipped else cx, cy, min(0.9, max(0.04, hf))))
+                if not sid.startswith("a:"):            # hats and mustaches are not "company" on the receipt
+                    names.append(sid.partition(":")[2])
+            except (KeyError, TypeError, ValueError, LookupError, OSError):
+                continue
+        return placed, names
+
+    # -- event backgrounds ------------------------------------------------
+    def bg_enabled(self, s=None) -> bool:
+        s = s or self.settings.get()
+        return bool(s["event_bg"]) and self.segmenter.available()
+
+    def bg_items(self, s=None) -> list:
+        s = s or self.settings.get()
+        return backdrops_mod.items(self.backgrounds, s["event_bg_off"])
+
+    def _apply_bg(self, photo, alpha, bg_id=None):
+        """The person from `photo` on the chosen background."""
+        bg_id = bg_id or self.bg
+        if bg_id == "none" or alpha is None:
+            return photo
+        if bg_id == "blur":
+            back = photo.filter(ImageFilter.GaussianBlur(max(6, photo.width / 40)))
+        else:
+            back = backdrops_mod.render(bg_id, photo.size, self.backgrounds)
+        return segment_mod.composite(photo, alpha, back)
+
+    def _render_frame(self, i):
+        """Frame i = camera picture + background + stickers. Caller holds the lock."""
+        raw = self.frames_raw[i]
+        alpha = self.frames_alpha[i]
+        if self.bg != "none" and alpha is None:
+            alpha = self.frames_alpha[i] = self.segmenter.alpha(raw)
+        photo = self._apply_bg(raw, alpha)
+        placed = self.frames_stk[i] or []
+        return companions_mod.composite_many(photo, placed) if placed else photo
+
+    def set_background(self, bg_id):
+        """Event mode: the customer picked a background. Photos already taken are redone with it."""
+        s = self.settings.get()
+        with self.lock:
+            if self.mode != "event" or self.state not in ("shoot", "review") or not self.bg_enabled(s):
+                raise BoothError("Not now")
+            if str(bg_id) not in {i for i, _ in self.bg_items(s)}:
+                raise BoothError("That background is not available")
+            self.bg = str(bg_id)
+            for i, raw in enumerate(self.frames_raw):
+                if raw is not None:
+                    self.frames[i] = self._render_frame(i)
+            self.strip_cache = None
+            self._touch()
+
+    def live_frame(self, img):
+        """The live preview as the customer sees it: with the chosen background (event type only)."""
+        bg = self.bg
+        if bg == "none" or self.mode != "event" or self.state != "shoot":
+            return img
+        try:
+            return self._apply_bg(img, self.segmenter.alpha(img), bg)
+        except Exception:                                  # noqa: BLE001
+            return img                                     # a bad background never blanks the camera
+
+    def _capture_frame(self, photo, placed=()):
         """Event mode: keep this picture in its frame, then go on to the next empty frame (or the review)."""
         with self.lock:
             if self.state != "shoot" or not self.frames:
                 raise BoothError("Not now")
-            self.frames[self.frame_i] = photo
+            i = self.frame_i
+            self.frames_raw[i] = photo
+            self.frames_stk[i] = list(placed)
+            self.frames_alpha[i] = None
+            self.frames[i] = self._render_frame(i)
             self.strip_cache = None
-            nxt = next((i for i, f in enumerate(self.frames) if f is None), None)
+            nxt = next((j for j, f in enumerate(self.frames) if f is None), None)
             if nxt is None:
                 self.state = "review"
             else:
@@ -486,7 +569,7 @@ class Booth:
             if self.mode == "event":
                 if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(self.frames):
                     raise BoothError("Pick a photo to retake")
-                self.frames[index] = None
+                self.frames[index] = self.frames_raw[index] = self.frames_stk[index] = self.frames_alpha[index] = None
                 self.frame_i = index
                 self.strip_cache = None
                 self.state = "shoot"
@@ -656,7 +739,7 @@ class Booth:
             elif self.state == "done" and self.photo is not None and not s["copy_enabled"]:
                 self.photo = None                      # no copy wanted: drop photo right away
             elif self.state == "done" and self.mode == "event" and any(self.frames) and not s["copy_enabled"]:
-                self.frames = []                       # no copy wanted: wipe the pictures at once
+                self.frames, self.frames_raw, self.frames_stk, self.frames_alpha = [], [], [], []   # no copy wanted: wipe the pictures at once
                 self.strip_cache = None
         self.preview.reap()
         self.ai_online()                      # keeps the internet check fresh for the screens
