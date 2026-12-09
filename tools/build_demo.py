@@ -79,7 +79,7 @@ def build() -> str:
             'No printer and no photo upload.</p>')
     s = sub(s, '<button id="adminBtn" aria-label="Admin">Admin</button>', '<button id="adminBtn" aria-label="Demo">DEMO</button>')
     s = sub(s, '<div id="wait"><h2>One moment...</h2></div>', '<div id="wait"><h2>One moment...</h2></div>' + OVERLAY)
-    s = sub(s, '$("cam").src = "/camera.mjpg?t=" + Date.now(); }\n  else if ($("cam").getAttribute("src")){ $("cam").removeAttribute("src"); }',
+    s = sub(s, '$("cam").src = "/camera.mjpg?t=" + Date.now(); $("camProblem").classList.remove("on"); camWatch(); }\n  else if ($("cam").getAttribute("src")){ $("cam").removeAttribute("src"); }',
             'DEMO.camStart(); }\n  else { DEMO.camStop(); }')
     s = sub(s, '$("photo").src = "/api/kiosk/photo.jpg?t=" + Date.now();', '$("photo").src = DEMO.photoURL();')
     s = sub(s, '$("qrWifi").src = "/api/kiosk/qr.png?which=wifi&t=" + Date.now();', '$("qrWifi").src = DEMO.qr("wifi");')
