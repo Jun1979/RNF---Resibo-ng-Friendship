@@ -202,3 +202,6 @@ Business and content:
 ## Camera stability (Windows)
 - Likely causes found in the code (NOT yet confirmed on the real PC): (1) every admin refresh/save re-probed all camera numbers by opening them, which disturbs a camera already in use, so it vanished or went black; (2) webcams send black frames while waking up and the first frame was accepted; (3) no retry after a release, and no fallback when the camera number changes.
 - Fixes: the probe runs only on first use or on "Look for cameras again" (which releases the camera first), never while the booth holds it; start-up skips black wake-up frames and uses MJPG first, plain mode second; one retry with a short pause; on Windows falls back to another camera number and shows a note. Tested with fake OpenCV objects only, not a real webcam.
+
+## Mirror settings
+- Admin > Camera now has two switches: "Mirror the live view" (selfie-style preview, on by default) and "Also mirror the photo itself" (review picture, print, digital copy; OFF by default so signs and shirt text print readable). Before, one switch mirrored both, which printed reversed text. Stickers keep the spot the customer chose on the live view in either combination (tested).

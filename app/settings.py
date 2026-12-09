@@ -63,7 +63,8 @@ DEFAULTS: dict = {
     "item_one_line": False,       # off: long joke items wrap to 2-3 lines (on = shrink to one line)
     "paper_width": 576,           # 576 = 80 mm paper, 384 = 58 mm paper
     "theme": "",
-    "mirror": True,
+    "mirror": True,               # the live view is mirrored (like a selfie)
+    "mirror_output": False,       # the photo itself (review screen, print, digital copy) is mirrored too
     "countdown": 3,
     "rotate": 0,                  # screen rotation in the browser: 0, 90, 180, 270
     "retakes": 1,
@@ -203,7 +204,7 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             if v and v not in themes:
                 raise ValueError(f"theme: one of {list(themes)} or empty")
             out[key] = v
-        elif key in ("mirror", "require_coin", "copy_enabled"):
+        elif key in ("mirror", "mirror_output", "require_coin", "copy_enabled"):
             out[key] = _bool(v, key)
         elif key == "rotate":
             if isinstance(v, bool) or v not in (0, 90, 180, 270):

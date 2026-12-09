@@ -399,18 +399,19 @@ function cameraView() {
   const cur = A.settings.camera.source;
   const list = cams.some(c => c.source === cur) ? cams : [...cams, {source: cur, label: cur + " (not detected)"}];
   const sel = fSel("Camera", cur, list.map(c => [c.source, c.label]));
-  const mirror = fChk("Mirror the live view and the photo (like a selfie)", A.settings.mirror);
+  const mirror = fChk("Mirror the live view (like a selfie mirror)", A.settings.mirror);
+  const mirrorOut = fChk("Also mirror the photo itself (the review picture, the print and the digital copy). Leave OFF so signs and shirts print readable.", A.settings.mirror_output);
   const box = h("div", {id: "camBox"});
   const snap = async () => {
     const box = $("camBox"); if (!box) return;
     try { const u = await loadBlob("/api/admin/camera.jpg?t=" + Date.now()); box.replaceChildren(h("img", {src: u, alt: "Camera snapshot"})); }
     catch (e) { box.replaceChildren(h("p", {class: "bad"}, "Camera problem. Check the cable and pick the camera again.")); }
   };
-  return h("div", {}, card("Camera", sel.el, mirror.el,
+  return h("div", {}, card("Camera", sel.el, mirror.el, mirrorOut.el,
     A.camera_error ? h("p", {class: "bad"}, "Last error: " + A.camera_error) : "",
     A.camera_note ? h("p", {class: "hint"}, "Note: " + A.camera_note) : "",
     h("div", {class: "ctrl"},
-      h("button", {class: "primary", onclick: async () => { if (await saveSettings({camera: {source: sel.get()}, mirror: mirror.get()})) snap(); }}, "Save and test"),
+      h("button", {class: "primary", onclick: async () => { if (await saveSettings({camera: {source: sel.get()}, mirror: mirror.get(), mirror_output: mirrorOut.get()})) snap(); }}, "Save and test"),
       h("button", {class: "ghost", onclick: async () => { if (await run(async () => { A = await api("/api/admin/camera/rescan", {}); })) show(); }}, "Look for cameras again")),
     box), photoToneCard(), smartRoastCard());
 }

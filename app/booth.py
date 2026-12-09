@@ -258,8 +258,10 @@ class Booth:
             with self.lock:
                 self.error = "Camera problem. Please tell the owner."
             raise BoothError(self.error) from None
-        if s["mirror"]:
+        flip_out = bool(s["mirror_output"])
+        if flip_out:
             frame = ImageOps.mirror(frame)
+        flipped = flip_out != bool(s["mirror"])      # the customer placed stickers on the live view; the photo may face the other way
         photo, names = frame.convert("RGB"), []
         if s["stickers_enabled"] and isinstance(stickers, list):
             allowed = {i for i, _ in companions_mod.enabled_items(self.companions, s["companion_builtin"], s["sticker_off"])}
@@ -269,7 +271,7 @@ class Booth:
                     sid, cx, cy, hf = str(st["id"]), float(st["cx"]), float(st["cy"]), float(st["h"])
                     if sid not in allowed or not all(map(math.isfinite, (cx, cy, hf))) or not (0 <= cx <= 1 and 0 <= cy <= 1):
                         continue
-                    placed.append((companions_mod.art_for(sid, self.companions), cx, cy, min(0.9, max(0.08, hf))))
+                    placed.append((companions_mod.art_for(sid, self.companions), (1 - cx) if flipped else cx, cy, min(0.9, max(0.08, hf))))
                     names.append(sid.partition(":")[2])
                 except (KeyError, TypeError, ValueError, LookupError, OSError):
                     continue

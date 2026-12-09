@@ -234,10 +234,37 @@ def test_mirror_applied(env):
             im = Image.new("RGB", (64, 48), "white"); im.putpixel((0, 0), (255, 0, 0)); return im
     b.preview.close(); b.preview.opener = lambda s: One()
     b.start(); b.set_people(1); b.capture()
-    assert b.photo.getpixel((63, 0)) == (255, 0, 0)        # mirrored: red moved right
-    st.update({"mirror": False})
+    assert b.photo.getpixel((0, 0)) == (255, 0, 0)         # default: printed photo is NOT mirrored
+    st.update({"mirror_output": True})
     b.end(); b.start(); b.set_people(1); b.capture()
-    assert b.photo.getpixel((0, 0)) == (255, 0, 0)
+    assert b.photo.getpixel((63, 0)) == (255, 0, 0)        # mirrored output: red moved right
+    st.update({"mirror": False})                           # the live view setting does not touch the photo
+    b.end(); b.start(); b.set_people(1); b.capture()
+    assert b.photo.getpixel((63, 0)) == (255, 0, 0)
+
+
+def test_sticker_stays_where_the_customer_put_it(env):
+    """Live view mirrored, printed photo not: a sticker on the right of the view lands on the right of the person."""
+    from PIL import Image
+    b, st, clk, d = env
+    class Left(camera.FakeCamera):
+        def frame(self):
+            im = Image.new("RGB", (200, 100), "white")
+            for x in range(0, 20):
+                for y in range(100):
+                    im.putpixel((x, y), (0, 0, 255))        # blue bar at the camera's left edge
+            return im
+    b.preview.close(); b.preview.opener = lambda s: Left()
+    st.update({"mirror": True, "mirror_output": False})
+    seen = {}
+    import companions as C
+    orig = C.composite_many
+    C.composite_many = lambda photo, placed: (seen.setdefault("cx", [p[1] for p in placed]), photo)[1]
+    try:
+        b.start(); b.set_people(1); b.capture([{"id": "b:Your Angel", "cx": 0.9, "cy": 0.5, "h": 0.4}])
+    finally:
+        C.composite_many = orig
+    assert abs(seen["cx"][0] - 0.1) < 1e-9
 
 
 def test_async_print_thread(tmp_path):
