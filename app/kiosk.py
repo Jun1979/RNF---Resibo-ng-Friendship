@@ -43,6 +43,7 @@ import humor_api  # noqa: E402
 import printer as printer_mod  # noqa: E402
 import winstartup  # noqa: E402
 import qr as qr_mod  # noqa: E402
+import settings as settings_mod  # noqa: E402
 from settings import Auth, Settings, validate_patch  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -309,6 +310,7 @@ class App:
         s = self.settings.get()
         return {
             "settings": s,
+            "edition_locked": settings_mod.locked_edition(),
             "themes": list(themes_list()),
             "has_logo": self.settings.get_logo() is not None,
             "companions": {"own": self.booth.companions.names(), "builtin": list(companions_mod.BUILTIN),

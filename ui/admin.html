@@ -312,7 +312,9 @@ function bgControls(st) {
 
 function eventCard() {
   const st = A.settings;
-  const ed = fSel("What does this booth offer?", st.edition, [["friendship", "Friendship Receipt only (joke receipt with a photo)"],
+  const lockNames = {friendship: "Friendship Receipt only", event: "Event type only", both: "Both types"};
+  const ed = A.edition_locked ? {el: h("p", {class: "hint"}, "This copy was installed as: " + lockNames[A.edition_locked] + ". The type is fixed by the installer."), get: () => A.edition_locked}
+    : fSel("What does this booth offer?", st.edition, [["friendship", "Friendship Receipt only (joke receipt with a photo)"],
     ["event", "Event type only (photo strip with several frames)"], ["both", "Both: the customer chooses"]]);
   const nm = fText("Event name (printed on the strip; empty = business name)", st.event_name, {max: 40, ph: "e.g. Anna and Ben's wedding"});
   const tg = fText("Small line under the title (empty = the layout's own wording)", st.event_tagline, {max: 40, ph: ""});

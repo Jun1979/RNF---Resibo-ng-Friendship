@@ -41,6 +41,12 @@ if not exist ".venv-win\Scripts\python.exe" (
   )
 )
 
+rem  run_windows.bat setup  (used by Install_RNF.bat): only prepare the environment, do not start the booth
+if /i "%~1"=="setup" (
+  echo Setup finished.
+  exit /b 0
+)
+
 rem ---- stop an old booth that is still running (it would keep the old program in memory) ----
 powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { $p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; if ($p -and $p.ProcessName -like 'python*') { Write-Host ('Stopping the old booth (PID ' + $_.OwningProcess + ')...'); Stop-Process -Id $_.OwningProcess -Force } }" 2>nul
 rem  Optional: run_windows.bat event   (or friendship / both) sets the booth type before starting

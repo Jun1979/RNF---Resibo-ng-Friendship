@@ -55,6 +55,9 @@ def _open_window(url: str, profile: Path, fullscreen: bool = False):
 def apply_edition(data: Path, argv: list[str]) -> str | None:
     """Optional first argument: friendship, event or both. Sets which booth type this copy offers
     (the same choice is in Admin, so the argument is only a shortcut for building a unit for one buyer)."""
+    from settings import locked_edition
+    if locked_edition():                       # an installed single-type package: the lock decides, not the argument
+        return None
     if len(argv) > 1 and argv[1] in ("friendship", "event", "both"):
         from settings import Settings
         Settings(data).update({"edition": argv[1]})

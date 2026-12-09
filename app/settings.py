@@ -342,6 +342,19 @@ def _atomic_write(path: Path, data: bytes) -> None:
         raise
 
 
+LOCK = Path(__file__).resolve().parent.parent / "edition.lock"
+
+
+def locked_edition(path: Path | None = None) -> str | None:
+    """friendship / event / both when this copy was installed as a single-type package (file edition.lock next to
+    run_windows.bat), else None. The package builder (tools/make_package.py) writes it."""
+    try:
+        v = (path or LOCK).read_text(encoding="utf-8").strip().lower()
+    except OSError:
+        return None
+    return v if v in ("friendship", "event", "both") else None
+
+
 class Settings:
     """Settings file + logo, thread-safe."""
 
@@ -373,7 +386,11 @@ class Settings:
 
     def get(self) -> dict:
         with self.lock:
-            return json.loads(json.dumps(self.data))
+            d = json.loads(json.dumps(self.data))
+        lock = locked_edition()
+        if lock:
+            d["edition"] = lock          # a unit installed as "Friendship only" etc. cannot be switched from the screen
+        return d
 
     def update(self, patch: dict) -> dict:
         with self.lock:
