@@ -110,7 +110,7 @@ def test_three_frame_strip_one_snap_per_frame_then_print(env):
     b.capture()
     s = b.public_state()
     assert s["state"] == "review" and s["frames_done"] == 3 and s["frame_ready"] == [True] * 3
-    assert s["stickers_on"] is False and s["copy_enabled"] is False
+    assert s["stickers_on"] is False and s["copy_gif"] is True
     assert b.frame_image(0) is not None and b.frame_image(3) is None
     b.print()
     assert b.public_state()["state"] == "done" and b.last_print_ok
@@ -179,3 +179,93 @@ def test_run_windows_edition_argument(tmp_path):
     assert RW.apply_edition(tmp_path, ["x"]) is None and RW.apply_edition(tmp_path, ["x", "bogus"]) is None
     assert RW.apply_edition(tmp_path, ["x", "both"]) == "both"
     assert Settings(tmp_path).get()["edition"] == "both"
+
+
+# ------------------------------------------------------------- GIF copy of a strip
+def test_make_gif_is_animated_color_and_small():
+    import copy_share as C
+    from PIL import Image
+    ph = [R.demo_photo(), R.demo_photo().rotate(8), R.demo_photo().rotate(-8)]
+    g = C.make_gif(ph)
+    assert g[:4] == b"GIF8" and len(g) <= C.MAX_BYTES
+    im = Image.open(__import__("io").BytesIO(g))
+    assert im.n_frames == 3 and im.info.get("loop") == 0 and im.info.get("duration") == C.GIF_MS
+    assert max(im.size) <= C.GIF_SIDE
+    assert len(set(im.convert("RGB").getdata())) > 20                # colour, not black and white
+    with pytest.raises(ValueError):
+        C.make_gif([])
+    with pytest.raises(ValueError):
+        C.make_gif([None])
+
+
+def test_store_gif_counts_one_download_and_page_offers_it():
+    import copy_share as C
+    st = C.CopyStore(max_downloads=2)
+    tok = st.add(b"\xff\xd8jpg", gif=b"GIF89a....")
+    assert st.has_gif(tok) and st.get(tok, kind="jpg") == b"\xff\xd8jpg"
+    assert st.get(tok, kind="jpg") == b"\xff\xd8jpg"                  # still image: free while a GIF exists
+    assert st.get(tok, kind="gif") == b"GIF89a...."                    # download 1
+    assert st.get(tok, kind="gif") == b"GIF89a...."                    # download 2 -> link is spent
+    assert st.get(tok, kind="gif") is None
+    t2 = st.add(b"\xff\xd8jpg")
+    assert not st.has_gif(t2) and st.get(t2, kind="gif") is None
+    for bad in (b"", b"x" * (C.MAX_BYTES + 1)):
+        with pytest.raises(ValueError):
+            st.add(bad)
+    with pytest.raises(ValueError):
+        st.add(b"jpg", gif=b"not a gif")
+
+
+def test_copy_server_serves_the_gif_page():
+    import copy_share as C
+    import threading
+    import urllib.request
+    store = C.CopyStore()
+    gif = C.make_gif([R.demo_photo(), R.demo_photo()])
+    tok = store.add(C.soften(R.demo_photo()), gif=gif)
+    plain = store.add(C.soften(R.demo_photo()))
+    srv = C.create_copy_server(store, "127.0.0.1", 0)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        page = urllib.request.urlopen(f"{base}/c/{tok}").read().decode()
+        assert f"/c/{tok}.gif" in page and "Save GIF" in page
+        r = urllib.request.urlopen(f"{base}/c/{tok}.gif")
+        assert r.headers["Content-Type"] == "image/gif" and r.read() == gif
+        assert "Save GIF" not in urllib.request.urlopen(f"{base}/c/{plain}").read().decode()
+        with pytest.raises(urllib.error.HTTPError):
+            urllib.request.urlopen(f"{base}/c/{plain}.gif")
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_event_strip_digital_copy_is_a_gif(env):
+    b, st, d = env
+    st.update({"edition": "event", "copy_enabled": True, "printer": {**st.get()["printer"], "kind": "sim"}})
+    b.start()
+    b.set_template("strip3")
+    take_all(b, 3)
+    with pytest.raises(B.BoothError):
+        b.make_copy()                                  # not printed yet
+    b.print()
+    assert b.public_state()["copy_enabled"] and b.public_state()["copy_gif"]
+    tok = b.make_copy()
+    assert b.copy.has_gif(tok) and b.make_copy() == tok
+    from PIL import Image
+    assert Image.open(__import__("io").BytesIO(b.copy.get(tok, kind="gif"))).n_frames == 3
+    b.end()
+    assert not b.copy.exists(tok)                      # the link dies with the turn
+
+
+def test_event_pictures_are_wiped_after_printing_when_no_copy(env):
+    b, st, d = env
+    st.update({"edition": "event", "copy_enabled": False, "printer": {**st.get()["printer"], "kind": "sim"}})
+    b.start()
+    b.set_template("single")
+    b.capture()
+    b.print()
+    b.tick()
+    assert b.frame_image(0) is None
+    with pytest.raises(B.BoothError):
+        b.make_copy()

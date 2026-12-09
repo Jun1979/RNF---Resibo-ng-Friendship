@@ -255,8 +255,8 @@ class Booth:
             }
             if self.mode == "event":
                 out["stickers_on"] = False
-                out["copy_enabled"] = False
                 out["smart_roast"] = False
+                out["copy_gif"] = True                 # the digital copy of a strip is a colour GIF of its photos
             out["can_start"] = (not s["require_coin"]) or cs["credit"] >= s["price_pesos"]
             return out
 
@@ -592,12 +592,17 @@ class Booth:
         with self.lock:
             if not s["copy_enabled"]:
                 raise BoothError("Digital copy is off")
-            if self.state != "done" or self.photo is None:
+            event = self.mode == "event"
+            if self.state != "done" or (self.photo is None and not (event and any(self.frames))):
                 raise BoothError("Not now")
             if self.token and self.copy.exists(self.token):
                 return self.token
-            photo = self.photo.copy()
-        token = self.copy.add(copy_share.soften(photo))
+            photo = self.photo.copy() if self.photo is not None else None
+            frames = [f.copy() for f in self.frames if f is not None] if event else []
+        if frames:                                      # event strip: colour GIF of every photo + the first photo as a still
+            token = self.copy.add(copy_share.soften(frames[0]), gif=copy_share.make_gif(frames))
+        else:
+            token = self.copy.add(copy_share.soften(photo))
         with self.lock:
             self.token = token
             self.counters.bump("copies")
@@ -650,8 +655,8 @@ class Booth:
                 self.end()
             elif self.state == "done" and self.photo is not None and not s["copy_enabled"]:
                 self.photo = None                      # no copy wanted: drop photo right away
-            elif self.state == "done" and self.mode == "event" and any(self.frames):
-                self.frames = []                       # event strips have no digital copy: wipe the pictures at once
+            elif self.state == "done" and self.mode == "event" and any(self.frames) and not s["copy_enabled"]:
+                self.frames = []                       # no copy wanted: wipe the pictures at once
                 self.strip_cache = None
         self.preview.reap()
         self.ai_online()                      # keeps the internet check fresh for the screens

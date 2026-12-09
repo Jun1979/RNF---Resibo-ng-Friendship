@@ -287,7 +287,7 @@ function eventCard() {
   const tpls = (A.event_templates || []).map(t => ({t, c: fChk(t.name + " (" + t.frames + (t.frames === 1 ? " photo)" : " photos)"), !off.has(t.id))}));
   return card("Booth type and event strips",
     ed.el,
-    h("p", {class: "hint"}, "Event type: the customer picks a layout, and the booth takes one photo per frame, each with its own countdown. Each strip prints the event name, date, your logo and promo QR. No jokes and no digital copy in this type. Pictures are not saved."),
+    h("p", {class: "hint"}, "Event type: the customer picks a layout, and the booth takes one photo per frame, each with its own countdown. Each strip prints the event name, date, your logo and promo QR. No jokes in this type. If the digital copy is on (Digital copy tab), the customer can get a colored animated GIF of their photos on their phone. Pictures are not saved."),
     nm.el, tg.el, ft.el,
     h("div", {class: "grp"}, "Layouts the customer can choose"),
     ...tpls.map(x => x.c.el),
@@ -613,7 +613,7 @@ function coinView() {
 /* ---------- Digital copy ---------- */
 function copyView() {
   const s = A.settings;
-  const en = fChk("Offer a soft colored copy after printing (customer scans a QR)", s.copy_enabled);
+  const en = fChk("Offer a soft colored copy after printing (customer scans a QR). Photo strips get an animated GIF of all their photos.", s.copy_enabled);
   const ttl = fNum("Link lasts (minutes)", s.copy_ttl_minutes, 3, 30);
   const dl = fNum("Downloads allowed per link", s.copy_max_downloads, 1, 20);
   const ssid = fText("Booth Wi-Fi name", s.hotspot_ssid, {max: 32});

@@ -237,3 +237,9 @@ Business and content:
 
 ## Edition "both": first screen is the two choices (Dec 2026)
 - With edition = both, the idle screen no longer shows "Friendship Receipt / Tap to start". It shows the business name (or "Photo Booth") and two buttons: Friendship Receipt and Photo Strip. Tapping one starts the session (coin rule applies: buttons are disabled until enough credit), the privacy notice comes next, then the chosen type goes on (people screen or layout screen). "No thanks" returns to the first screen. The separate "What would you like?" screen is only a fallback. friendship-only and event-only keep their single start button. Checked in the browser (event path, friendship path, No thanks).
+
+## Colored GIF copy for event strips (Dec 2026)
+- Event mode now offers the digital copy too. When `copy_enabled` is on, after printing a strip the customer taps "Get a colored GIF of your photos on your phone". The booth builds an animated GIF from all frames of that one transaction (`copy_share.make_gif`: 480 px side, 700 ms per frame, 128 colors, shrinks until under the size cap, loops forever) and also keeps the first frame as a JPG.
+- The share page `/c/<token>` shows "Save GIF" and "Save first photo". `/c/<token>.gif` and `.jpg` are the only served paths. Only the main asset counts toward max downloads.
+- Frames stay in RAM only; they are wiped when the session ends (or right after printing when the copy is disabled). No text or stickers on the GIF.
+- Tested: test_event.py GIF tests, full suite 420 passed, browser run of the strip -> done -> copy screen. UNVERIFIED: GIF size/quality on a real phone over the booth Wi-Fi, real webcam.
