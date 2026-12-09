@@ -212,3 +212,64 @@ def test_keep_on_stops_the_idle_close():
     p.keep_on = False
     p.reap()
     assert p.cam is None
+
+
+# ---- DSLR / mirrorless through gphoto2 (a fake gphoto2 program stands in for the camera) ----
+def _fake_gphoto2(tmp_path, mode="stream"):
+    import io as _io
+    import stat
+    from PIL import Image as _I
+    buf = _io.BytesIO()
+    _I.new("RGB", (320, 240), (30, 120, 200)).save(buf, "JPEG")
+    (tmp_path / "frame.jpg").write_bytes(buf.getvalue())
+    script = tmp_path / "gphoto2"
+    script.write_text(f"""#!/usr/bin/env python3
+import sys, time
+mode = {mode!r}
+if "--auto-detect" in sys.argv:
+    print("Model                          Port")
+    print("----------------------------------------------------------")
+    if mode != "none":
+        print("Canon EOS 600D                 usb:001,004")
+    sys.exit(0)
+if mode == "dead":
+    sys.exit(1)
+jpg = open({str(tmp_path / 'frame.jpg')!r}, "rb").read()
+out = sys.stdout.buffer
+out.write(b"garbage")                      # a half frame before the first real one
+for _ in range(40):
+    out.write(jpg); out.flush(); time.sleep(0.05)
+""")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    return str(script)
+
+
+def test_gphoto_camera_streams_frames_and_stops(tmp_path):
+    cam = camera.GPhotoCamera("gphoto:auto", binary=_fake_gphoto2(tmp_path)).start()
+    try:
+        im = cam.frame()
+        assert im.size == (320, 240) and im.getpixel((10, 10))[2] > 150
+    finally:
+        cam.stop()
+    assert cam.proc is None
+
+
+def test_gphoto_camera_missing_program_or_dead_camera_gives_clear_error(tmp_path):
+    with pytest.raises(camera.CameraError, match="not installed"):
+        camera.GPhotoCamera("gphoto:auto", binary=str(tmp_path / "nope")).start()
+    with pytest.raises(camera.CameraError, match="no live view|stopped sending"):
+        camera.GPhotoCamera("gphoto:auto", binary=_fake_gphoto2(tmp_path, "dead")).start()
+
+
+def test_gphoto_detect_lists_one_camera_or_none(tmp_path):
+    found = camera.detect_gphoto(_fake_gphoto2(tmp_path))
+    assert found == [{"source": "gphoto:auto", "label": "Camera with gphoto2: Canon EOS 600D"}]
+    assert camera.detect_gphoto(_fake_gphoto2(tmp_path, "none")) == []
+    assert camera.detect_gphoto(str(tmp_path / "missing")) == []
+
+
+def test_settings_accept_gphoto_source():
+    import settings as S
+    assert S.validate_patch({"camera": {"source": "gphoto:auto"}}) == {"camera": {"source": "gphoto:auto"}}
+    with pytest.raises(ValueError):
+        S.validate_patch({"camera": {"source": "gphoto:../../x"}})

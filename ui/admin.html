@@ -540,21 +540,26 @@ function printerView() {
   if (win) kinds.push(["winspool", "Windows thermal receipt printer (ESC/POS)"],
     ["winpage", "Normal printer: inkjet/laser (prints a picture, for testing the look)"]);
   else kinds.push(["device", "USB printer"]);
-  kinds.push(["tcp", "Network printer (IP address)"]);
+  kinds.push(["tcp", "Network printer (IP address)"], ["photo", "Photo printer on photo paper (colour: Canon SELPHY, DNP, Mitsubishi, inkjet)"]);
   const kind = fSel("Printer connection", p.kind, kinds);
   const wps = A.devices.winprinters || [];
   const wdev = fSel("Windows printer", p.device, wps.length ? wps.map(d => [d.device, d.label]) : [["", "No Windows printer found"]]);
   const devs = A.devices.printers;
   const dev = fSel("USB printer", p.device, devs.length ? devs.map(d => [d.device, d.label]) : [["", "No USB printer detected"]]);
+  const pps = A.devices.photoprinters || [];
+  const pdev = fSel("Photo printer (installed in the system)", p.device, pps.length ? pps.map(d => [d.device, d.label]) : [["", "No installed printer found"]]);
+  const paper = fSel("Photo paper size", p.paper || "4x6", [["4x6", "4 x 6 inch"], ["5x7", "5 x 7 inch"], ["6x8", "6 x 8 inch"]]);
+  const twin = fChk("Print a photo strip twice on one sheet (cut down the middle for two strips)", p.twin !== false);
   const host = fText("Printer IP address", p.host, {max: 62, ph: "192.168.1.50"});
   const port = fNum("Port", p.port, 1, 65535);
   const cut = fChk("Cut the paper after each receipt", p.cut);
   const width = fSel("Paper roll", A.settings.paper_width, [[384, "58 mm roll"], [576, "80 mm roll"]]);
   const box = h("div", {});
-  const sync = () => box.replaceChildren(...(kind.get() === "device" ? [dev.el] : (kind.get() === "winspool" || kind.get() === "winpage") ? [wdev.el] : kind.get() === "tcp" ? [host.el, port.el] : []));
-  kind.sel.addEventListener("change", sync); sync();
+  const sync = () => box.replaceChildren(...(kind.get() === "device" ? [dev.el] : (kind.get() === "winspool" || kind.get() === "winpage") ? [wdev.el] : kind.get() === "tcp" ? [host.el, port.el] : kind.get() === "photo" ? [pdev.el, paper.el, twin.el, h("div", {class: "note"}, "Photo printers print the colour receipt look on photo paper. Install the printer in the system first (its own driver or CUPS), then pick it here. The roll and cut settings are not used.")] : []));
+  const hideRoll = () => { const ph = kind.get() === "photo"; width.el.hidden = ph; cut.el.hidden = ph; };
+  kind.sel.addEventListener("change", () => { sync(); hideRoll(); }); sync(); hideRoll();
   const save = () => saveSettings({paper_width: Number(width.get()), printer: {kind: kind.get(),
-    device: kind.get() === "device" ? dev.get() : (kind.get() === "winspool" || kind.get() === "winpage") ? wdev.get() : "", host: host.get(), port: port.get(), cut: cut.get()}});
+    device: kind.get() === "device" ? dev.get() : (kind.get() === "winspool" || kind.get() === "winpage") ? wdev.get() : kind.get() === "photo" ? pdev.get() : "", host: host.get(), port: port.get(), cut: cut.get(), paper: paper.get(), twin: twin.get()}});
   const test = path => run(async () => { await api(path, {}); }, "Sent to printer");
   return h("div", {},
     card("Printer", kind.el, box, width.el, cut.el,

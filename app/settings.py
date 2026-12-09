@@ -21,14 +21,14 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 PHOTO_SIZES = {"small": 0.62, "medium": 0.8, "large": 1.0}
-PRINTER_KINDS = ("sim", "device", "tcp", "winspool", "winpage")
+PRINTER_KINDS = ("sim", "device", "tcp", "winspool", "winpage", "photo")
 HEADER_MODES = ("auto", "business", "random")
 BAUDS = (9600, 19200, 38400, 57600, 115200)
 LOGO_MAX = (360, 140)
 LOGO_MAX_BYTES = 2_000_000
 
 _DEVICE_RE = re.compile(r"^/dev/(usb/lp\d{1,2}|ttyUSB\d{1,2}|ttyACM\d{1,2}|rfcomm\d{1,2})$")
-_CAMERA_RE = re.compile(r"^(fake|index:[0-9]|dev:/dev/video\d{1,2})$")
+_CAMERA_RE = re.compile(r"^(fake|gphoto:auto|index:[0-9]|dev:/dev/video\d{1,2})$")
 _HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,60}[A-Za-z0-9])?$")
 
 DEFAULTS: dict = {
@@ -320,11 +320,15 @@ def _printer(v) -> dict:
     host = _text(v.get("host", ""), "printer.host", 62)
     if kind == "device" and not _DEVICE_RE.match(dev):
         raise ValueError("printer.device: pick a detected printer from the list")
-    if kind in ("winspool", "winpage") and (not dev or not dev.isprintable() or dev != dev.strip()):
+    if kind in ("winspool", "winpage", "photo") and (not dev or not dev.isprintable() or dev != dev.strip()):
         raise ValueError("printer.device: pick a Windows printer from the list")
     if kind == "tcp" and not _HOST_RE.match(host):
         raise ValueError("printer.host: enter the printer's IP address")
-    return {"kind": kind, "device": dev if kind in ("device", "winspool", "winpage") else "",
+    paper = v.get("paper", "4x6")
+    if paper not in ("4x6", "5x7", "6x8"):
+        raise ValueError("printer.paper: 4x6, 5x7 or 6x8")
+    return {"kind": kind, "device": dev if kind in ("device", "winspool", "winpage", "photo") else "",
+            "paper": paper, "twin": _bool(v.get("twin", True), "printer.twin"),
             "host": host if kind == "tcp" else "",
             "port": _int(v.get("port", 9100), "printer.port", 1, 65535),
             "cut": _bool(v.get("cut", True), "printer.cut")}

@@ -297,3 +297,19 @@ Why: the Facebook competitor check (Receipts for Keeps, a Legazpi photobooth wit
 - Tests: `app/test_decor.py` (all fonts, all new templates at 384 and 576 dots, no overlaps, arch mask in colour copy, settings, preview API). Full suite: 482 passed. Admin checked in a browser with screenshots.
 - **Unverified**: how the script fonts and the tape/bunting hatching look on the real thermal printer (the simulation is black and white dots, but the real head can fill in fine hatching). Test print needed. Not built: flipbook mode (a different product idea, needs video and a larger printer or phone delivery) and owner-uploaded template backgrounds.
 - Competitor price points seen are per-event rentals. We sell units outright, so do not copy their price list as our price.
+
+## Photo printers and DSLR/mirrorless cameras (Dec 10, 2026)
+
+Owner question: a stiffer, photo-paper-like print, and support for the customer's own cameras later.
+
+**Printer options (checked/unchecked):**
+- Dye-sub photo printers (Canon SELPHY CP1500, DNP, Mitsubishi, HiTi) give real photo paper in colour. Lazada listed the SELPHY CP1500 at about P10,400 (discounted from P15,990, one seller, Dec 2026) and compatible ink+paper sets (108 sheets) from about P550 to P3,600 depending on seller and brand. Shopee could not be searched from here (no results); check Shopee by hand. Per-print cost is not verified: divide the set price by 108 for a rough number, and note that compatible sets vary in quality.
+- Inkjet tank printers (Epson L-series) on 4R photo paper: cheaper per print, but need regular use or the heads clog. Not checked.
+- Instax/ZINK: small, higher cost per print, does not fit the receipt layout. Not built.
+- Thermal label printer with cardstock tag roll (stiffer paper, still black and white) speaks TSPL/ZPL, not ESC/POS. NOT built.
+
+**Built (new printer kind `photo`):** the booth renders the same receipt or strip, puts the colour photos back (2x size, smooth text) and sends one picture to a printer installed in the system. Windows: PowerShell `win_print.ps1 -Fit`. Linux: CUPS `lp -d <name> -o fit-to-page`. Settings: printer, paper 4x6/5x7/6x8, "twin strip" (a tall strip prints twice on one sheet with a cut guide). Hidden admin > Printer. The photo is written to a temp file only for the print and deleted right after. Thermal stays the default.
+- **Unverified:** everything on real printers. CUPS/Windows drivers decide borderless and media size, so "fit-to-page" may leave white edges on a real SELPHY; may need a media option per driver. Print speed per sheet is not measured.
+
+**Camera sources:** new source `gphoto:auto` (Linux, `gphoto2 --capture-movie` live view as the preview and capture picture) listed in the admin when `gphoto2` sees a camera. Tested only with a fake gphoto2 program. Live view is smaller than the camera's real photos. Full-resolution capture (`--capture-image-and-download`) and Windows (digiCamControl) are NOT built. Cameras with an HDMI-to-USB capture card or "webcam mode" already work as a normal webcam, no code needed.
+- Tests: test_printer.py (photo page, twin strip, OS command, temp file deleted, booth colour page), test_camera.py (fake gphoto2). Photo printer admin screen checked in a browser.

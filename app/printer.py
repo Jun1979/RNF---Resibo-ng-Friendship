@@ -209,8 +209,95 @@ class TcpPrinter:
             raise PrinterError(f"cannot reach printer {self.host}:{self.port}: {e}") from None
 
 
+PAPERS = {"4x6": (1200, 1800), "5x7": (1500, 2100), "6x8": (1800, 2400)}   # photo paper in dots at 300 dpi (portrait)
+DEFAULT_PAPER = "4x6"
+
+
+def compose_photo_page(img: Image.Image, paper: str = DEFAULT_PAPER, twin: bool = True) -> Image.Image:
+    """Put a (colour) receipt or strip on a photo-paper page, centred on white, as large as fits.
+    A tall photo strip (at least 1.8x taller than wide) is printed twice side by side when `twin` is on:
+    the customer gets two strips from one sheet, the classic photobooth way (cut down the middle)."""
+    pw, ph = PAPERS.get(paper, PAPERS[DEFAULT_PAPER])
+    margin = round(pw * 0.04)
+    img = img.convert("RGB")
+    copies = 2 if (twin and img.height / img.width >= 1.8) else 1
+    cell_w = (pw - 2 * margin) // copies
+    scale = min(cell_w / img.width, (ph - 2 * margin) / img.height)
+    w, h = max(1, round(img.width * scale)), max(1, round(img.height * scale))
+    small = img.resize((w, h), Image.LANCZOS)
+    page = Image.new("RGB", (pw, ph), (255, 255, 255))
+    y = (ph - h) // 2
+    for k in range(copies):
+        x = margin + k * cell_w + (cell_w - w) // 2
+        page.paste(small, (x, y))
+    if copies == 2:                                     # thin cut guide in the middle
+        from PIL import ImageDraw
+        d = ImageDraw.Draw(page)
+        for yy in range(margin, ph - margin, 24):
+            d.line([(pw // 2, yy), (pw // 2, yy + 10)], fill=(190, 190, 190), width=2)
+    return page
+
+
+class PhotoPrinter:
+    """A normal photo printer (dye-sub such as Canon SELPHY, DNP, Mitsubishi, HiTi; or an inkjet) used through the
+    operating system: Windows spooler via PowerShell, Linux/Mac via CUPS `lp`. It gets a colour picture, not ESC/POS.
+    UNVERIFIED on real hardware: the paper size and borderless settings depend on the printer's driver."""
+    kind = "photo"
+    wants_image = True
+    SCRIPT = Path(__file__).resolve().parent / "win_print.ps1"
+
+    def __init__(self, name: str, paper: str = DEFAULT_PAPER, twin: bool = True):
+        self.name, self.paper, self.twin = name, paper, twin
+
+    def command(self, path: str) -> list[str]:
+        if sys.platform == "win32":
+            return ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(self.SCRIPT),
+                    "-Printer", self.name, "-Image", path, "-Fit"]
+        return ["lp", "-d", self.name, "-o", "fit-to-page", path]
+
+    def _run(self, cmd: list[str]):
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=120,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except FileNotFoundError:
+            raise PrinterError("the print command was not found (install CUPS: lp)") from None
+        except subprocess.TimeoutExpired:
+            raise PrinterError("the printer took too long") from None
+        if r.returncode != 0:
+            raise PrinterError("printing failed: " + ((r.stderr or r.stdout).strip()[:160] or "unknown error"))
+
+    def send_image(self, img: Image.Image):
+        page = compose_photo_page(img, self.paper, self.twin)
+        fd, path = tempfile.mkstemp(suffix=".png", prefix="rnf_")
+        os.close(fd)
+        try:
+            page.save(path, "PNG", dpi=(300, 300))
+            self._run(self.command(path))
+        finally:
+            try:
+                os.remove(path)                 # the customer's picture never stays on disk
+            except OSError:
+                pass
+
+    def send(self, data: bytes):
+        raise PrinterError("this is a photo printer: it prints a picture, not ESC/POS data")
+
+
+def list_cups_printers() -> list[dict]:
+    """Printers known to CUPS (Linux/Mac); empty when CUPS is not installed."""
+    if sys.platform == "win32":
+        return []
+    try:
+        r = subprocess.run(["lpstat", "-e"], capture_output=True, text=True, timeout=8)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return [{"device": n.strip(), "label": n.strip()} for n in r.stdout.splitlines() if n.strip()]
+
+
 def make_printer(cfg: dict):
     k = cfg.get("kind", "sim")
+    if k == "photo":
+        return PhotoPrinter(cfg["device"], cfg.get("paper", DEFAULT_PAPER), bool(cfg.get("twin", True)))
     if k == "sim":
         return SimPrinter()
     if k == "device":
@@ -225,6 +312,9 @@ def make_printer(cfg: dict):
 
 
 def print_image(printer, img: Image.Image, width: int, cut: bool = True):
+    if getattr(printer, "wants_image", False):          # photo printer: a picture goes out, not ESC/POS bytes
+        printer.send_image(img)
+        return
     printer.send(encode(img, width, cut))
 
 

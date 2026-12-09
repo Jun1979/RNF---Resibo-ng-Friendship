@@ -4,6 +4,7 @@ Sources (settings "camera.source"):
   fake              animated test pattern (no hardware; used in tests / demo)
   index:N           OpenCV device index N
   dev:/dev/videoN   OpenCV V4L2 device
+  gphoto:auto       DSLR / mirrorless camera through the gphoto2 program (Linux). Live view only for now.
   file:<path>       video file (testing only; not selectable from the admin)
 
 A background thread keeps the newest frame, so the live preview and the
@@ -208,10 +209,113 @@ class OpenCVCamera:
         return Image.fromarray(cv2.cvtColor(fr, cv2.COLOR_BGR2RGB))
 
 
+class GPhotoCamera:
+    """A DSLR or mirrorless camera through `gphoto2 --capture-movie --stdout` (the camera's live view as an MJPEG stream).
+    UNVERIFIED on a real camera: live view support, picture size and whether the camera stays awake depend on the model
+    (see gphoto.org/proj/libgphoto2/support.php). Live-view pictures are smaller than the camera's full photos."""
+    kind = "gphoto"
+    MAX_BUFFER = 8_000_000
+
+    def __init__(self, source: str = "gphoto:auto", binary: str = "gphoto2"):
+        self.source, self.binary = source, binary
+        self.proc = None
+        self.thread = None
+        self.lock = threading.Lock()
+        self.latest = None
+        self.error = ""
+        self.stop_flag = threading.Event()
+
+    def start(self):
+        import subprocess
+        try:
+            self.proc = subprocess.Popen([self.binary, "--stdout", "--capture-movie"], stdout=subprocess.PIPE,
+                                         stderr=subprocess.DEVNULL)
+        except FileNotFoundError:
+            raise CameraError("gphoto2 is not installed (sudo apt install gphoto2)") from None
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
+        deadline = time.monotonic() + 8
+        while self.latest is None and time.monotonic() < deadline and not self.error:
+            time.sleep(0.05)
+        if self.latest is None:
+            self.stop()
+            raise CameraError(self.error or "the camera gave no live view (is it on, connected and not mounted as a drive?)")
+        return self
+
+    def _loop(self):
+        buf = bytearray()
+        out = self.proc.stdout
+        while not self.stop_flag.is_set():
+            chunk = out.read1(65536) if hasattr(out, "read1") else out.read(65536)
+            if not chunk:
+                if not self.stop_flag.is_set():
+                    self.error = "camera stopped sending pictures (unplugged or asleep?)"
+                return
+            buf += chunk
+            while True:
+                a = buf.find(b"\xff\xd8")
+                if a < 0:
+                    buf.clear()
+                    break
+                b = buf.find(b"\xff\xd9", a + 2)
+                if b < 0:
+                    del buf[:a]
+                    if len(buf) > self.MAX_BUFFER:
+                        buf.clear()
+                    break
+                jpg = bytes(buf[a:b + 2])
+                del buf[:b + 2]
+                try:
+                    im = Image.open(io.BytesIO(jpg))
+                    im.load()
+                except Exception:      # noqa: BLE001  (a half frame at the start of the stream)
+                    continue
+                with self.lock:
+                    self.latest = im.convert("RGB")
+
+    def stop(self):
+        self.stop_flag.set()
+        if self.proc is not None:
+            try:
+                self.proc.terminate()
+                self.proc.wait(timeout=3)
+            except Exception:      # noqa: BLE001
+                try:
+                    self.proc.kill()
+                except Exception:      # noqa: BLE001
+                    pass
+            self.proc = None
+
+    def frame(self) -> Image.Image:
+        if self.error:
+            raise CameraError(self.error)
+        with self.lock:
+            fr = self.latest
+        if fr is None:
+            raise CameraError("no frame yet")
+        return fr.copy()
+
+
+def detect_gphoto(binary: str = "gphoto2") -> list[dict]:
+    """Cameras gphoto2 can see (Linux). Empty when gphoto2 is missing or nothing is connected."""
+    import subprocess
+    try:
+        r = subprocess.run([binary, "--auto-detect"], capture_output=True, text=True, timeout=8)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    rows = [ln for ln in r.stdout.splitlines()[2:] if ln.strip()]       # first two lines are the table header
+    if not rows:
+        return []
+    name = " ".join(rows[0].split("usb:")[0].split()) or "camera"
+    return [{"source": "gphoto:auto", "label": f"Camera with gphoto2: {name}"}]
+
+
 def open_camera(source: str):
     """Create + start a camera for a settings source string."""
     if source == "fake":
         return FakeCamera().start()
+    if source.startswith("gphoto:"):
+        return GPhotoCamera(source).start()
     return OpenCVCamera(source).start()
 
 
@@ -265,6 +369,8 @@ def list_cameras(rescan: bool = False, busy: bool = False) -> list[dict]:
         except OSError:
             pass
         out.append({"source": f"dev:/dev/{n}", "label": label})
+    if not busy:
+        out += detect_gphoto()
     return out
 
 

@@ -648,7 +648,12 @@ class Booth:
                 slots = []
                 img = R.render(r, photo, s["layout"], s["paper_width"], self.brand(), look=self.look(),
                                companion=companion if s["print_sticker_names"] else None, slots=slots)
-            printer_mod.print_image(self.printer, img, s["paper_width"], s["printer"]["cut"])
+            if getattr(self.printer, "wants_image", False):
+                # Photo printer: the receipt look in full colour, twice the size so the text stays sharp.
+                pics = list(strip[1]) if strip is not None else [photo]
+                self.printer.send_image(copy_share.color_receipt(img, slots, pics, scale=2))
+            else:
+                printer_mod.print_image(self.printer, img, s["paper_width"], s["printer"]["cut"])
             if s["printer"]["kind"] == "sim":       # no paper: show the receipt on screen instead
                 buf = io.BytesIO()
                 img.convert("1").save(buf, "PNG")

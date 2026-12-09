@@ -80,16 +80,21 @@ def _tile_color(photo: Image.Image, w: int, h: int, mode: str) -> Image.Image:
     return _soft(ImageOps.fit(rgb, (w, h), Image.LANCZOS, centering=(0.5, 0.4)))
 
 
-def color_receipt(printed: Image.Image, slots: list, photos: list, shift: int = 0) -> Image.Image:
+def color_receipt(printed: Image.Image, slots: list, photos: list, shift: int = 0, scale: int = 1) -> Image.Image:
     """The printed receipt/strip (1-bit) with the colour photos put back where the dots were.
     `shift` rotates which picture each frame shows (used for the animated version)."""
     base = printed.convert("RGB")
+    if scale > 1:                                          # photo-paper print: bigger canvas, smooth text edges
+        base = base.resize((base.width * scale, base.height * scale), Image.LANCZOS)
     usable = [p for p in photos if p is not None]
     if not usable:
         return base
     for slot in slots:
         x, y, w, h, idx, mode = slot[:6]
         mask = slot[6] if len(slot) > 6 else None          # e.g. the arch window: the corners stay printed
+        if scale > 1:
+            x, y, w, h = x * scale, y * scale, w * scale, h * scale
+            mask = mask.resize((w, h), Image.LANCZOS) if mask is not None else None
         photo = usable[(idx + shift) % len(usable)]
         base.paste(_tile_color(photo, w, h, mode), (x, y), mask)
     return base

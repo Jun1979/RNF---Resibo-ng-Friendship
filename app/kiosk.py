@@ -300,6 +300,8 @@ class App:
         cur = self.settings.get()["camera"]["source"]
         if cur.startswith("index:") and not any(c["source"] == cur for c in lst):
             lst = lst + [{"source": cur, "label": f"Webcam {int(cur[6:]) + 1}"}]     # in use, so not probed again
+        if cur.startswith("gphoto:") and not any(c["source"] == cur for c in lst):
+            lst = lst + [{"source": cur, "label": "Camera with gphoto2"}]
         return lst
 
     def admin_camera_rescan(self, body: dict) -> dict:
@@ -326,7 +328,8 @@ class App:
             "devices": {"printers": printer_mod.list_devices(),
                         "serial": printer_mod.list_serial_devices(),
                         "cameras": self._cameras(),
-                        "winprinters": printer_mod.list_windows_printers()},
+                        "winprinters": printer_mod.list_windows_printers(),
+                        "photoprinters": printer_mod.list_windows_printers() or printer_mod.list_cups_printers()},
             "event_templates": [{"id": t["id"], "name": t["name"], "frames": t["frames"]} for t in __import__("event").TEMPLATES],
             "platform": sys.platform,
             "lan_ips": lan_ips(),
