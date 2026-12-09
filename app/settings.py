@@ -49,6 +49,7 @@ DEFAULTS: dict = {
     "photo_size": "medium",       # photo width between the margins: small / medium / large
     "receipt_margin": 40,         # blank dots at each side of the receipt (8-96)
     "receipt_face": "dejavu",     # dejavu / liberation
+    "title_font": "mono",         # business name / event title: mono (receipt font) or a script font (decor.TITLE_FONTS)
     "receipt_scale": 100,         # fine size, percent (70..150)
     "receipt_font": "small",      # small / normal / large
     "stickers_enabled": True,     # floating stickers the customer can place on the live preview
@@ -203,6 +204,11 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
         elif key == "receipt_face":
             if v not in ("dejavu", "liberation"):
                 raise ValueError("receipt_face: dejavu or liberation")
+            out[key] = v
+        elif key == "title_font":
+            import decor
+            if v not in decor.TITLE_FONTS:
+                raise ValueError("title_font: " + ", ".join(decor.TITLE_FONTS))
             out[key] = v
         elif key == "receipt_scale":
             out[key] = _int(v, key, 70, 150)

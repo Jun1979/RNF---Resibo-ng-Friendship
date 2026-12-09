@@ -58,3 +58,9 @@ Its art-specific assets (fortune text, mascot, voice clips, artist QR) must not 
 - License: Apache License 2.0. The full text is in `app/models/LICENSE-mediapipe-Apache-2.0.txt`.
 - Modification: the model was converted from TFLite to ONNX (same weights, float16 stored as float32) with `tools/convert_selfie_seg.py`, so it runs with OpenCV `cv2.dnn`. The result is `app/models/selfie_seg.onnx`, used by the Event background changer. Checked against the original: largest output difference 0.00005.
 - Keep this notice and the license file when the model is shipped.
+
+## Handwriting and script fonts (bundled, optional title fonts)
+
+- Files: `app/fonts/Pacifico-Regular.ttf`, `GreatVibes-Regular.ttf`, `Cookie-Regular.ttf`, `Courgette-Regular.ttf`, `Kalam-Regular.ttf`, `Handlee-Regular.ttf`, `PatrickHand-Regular.ttf`. License texts in `app/fonts/licenses/OFL-*.txt`.
+- Source: Google Fonts (https://fonts.google.com). All are SIL Open Font License 1.1: free to use, embed and redistribute inside a product that is sold; the fonts may not be sold on their own. Keep the license files with the fonts.
+- Used for the receipt title / business name and the event template titles (chosen in the hidden admin screen).

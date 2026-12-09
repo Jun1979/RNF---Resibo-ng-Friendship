@@ -161,7 +161,25 @@ class Api:
             if size not in R.FONT_FACTORS:
                 raise ValueError("font must be small, normal or large")
             look = dataclasses.replace(look or R.Look(), font=size)
-        img = R.render(r, _demo_photo(), layout, width, brand, look=look)
+        tfont = q.get("tfont", [""])[0]
+        if tfont:
+            import decor
+            if tfont not in decor.TITLE_FONTS:
+                raise ValueError("unknown title font")
+            look = dataclasses.replace(look or R.Look(), title_font=tfont)
+        tpl_id = q.get("tpl", [""])[0]
+        if tpl_id:                                           # an event template with the same look settings
+            import event as EV
+            try:
+                tpl = EV.get(tpl_id)
+            except KeyError:
+                raise ValueError("unknown template") from None
+            name = (q.get("name", [""])[0] or "Your Event")[:32]
+            img = EV.render_strip(tpl, [_demo_photo()] * tpl["frames"], dt.datetime.now(), name=name,
+                                  tagline="Salamat sa pagpunta!", footer="", width=width, brand=brand,
+                                  look=look or R.Look())
+        else:
+            img = R.render(r, _demo_photo(), layout, width, brand, look=look)
         buf = io.BytesIO()
         img.save(buf, "PNG")
         return buf.getvalue()

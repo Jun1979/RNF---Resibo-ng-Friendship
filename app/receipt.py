@@ -413,6 +413,7 @@ class Look:
     font: str = "normal"              # small / normal / large
     face: str = DEFAULT_FACE          # see FACES
     pct: int = 100                    # fine size, 70..150 percent on top of `font`
+    title_font: str = "mono"          # business name / event title: "mono" (receipt font) or a script font id (decor.TITLE_FONTS)
     photo_scale: float = 0.62         # photo width as a share of the space between the margins
     one_line_items: bool = False      # shrink or cut an item name so name + price fit on one line
     tune: PhotoTune = field(default_factory=PhotoTune)
@@ -422,6 +423,7 @@ class Look:
         sizes = {"small": 0.62, "medium": 0.8, "large": 1.0}
         return Look(margin=s.get("receipt_margin"), font=s.get("receipt_font", "normal"),
                     face=s.get("receipt_face", DEFAULT_FACE), pct=int(s.get("receipt_scale", 100)),
+                    title_font=str(s.get("title_font", "mono")),
                     photo_scale=sizes.get(s.get("photo_size", "small"), 0.62),
                     one_line_items=bool(s.get("item_one_line", False)),
                     tune=PhotoTune.from_settings(s))
@@ -468,6 +470,17 @@ class _Page:
             x = (self.w - font.getlength(line)) / 2
             self.d.text((x, self.y), line, font=font, fill=0)
             self.y += self.lh(font)
+
+    def title(self, text: str, font, scale: float = 1.0) -> None:
+        """The big name line. In the owner's script/handwriting font when one is chosen, otherwise the receipt font."""
+        if self.look.title_font != "mono":
+            import decor
+            img = decor.script(text, self.look.title_font, self.avail, int(self._size * 2.3 * scale))
+            if img is not None:
+                self.img.paste(img, ((self.w - img.width) // 2, self.y))
+                self.y += img.height + 2
+                return
+        self.center(text, font)
 
     def left_right(self, left: str, right: str, font) -> None:
         self.d.text((self.pad, self.y), left, font=font, fill=0)
@@ -592,7 +605,10 @@ def render(r: Receipt, photo: Image.Image, layout: str = "short",
         p.logo(brand.logo)
     name = r.store.upper()
     starred = f"* {name} *"
-    p.center(starred if len(starred) <= p.cols(p.fh) else name, p.fh)
+    if p.look.title_font != "mono":
+        p.title(r.store, p.fh)          # script fonts read best in normal capitals, no stars
+    else:
+        p.center(starred if len(starred) <= p.cols(p.fh) else name, p.fh)
     if full:
         p.gap(4)
         p.rule()

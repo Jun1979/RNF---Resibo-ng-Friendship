@@ -16,6 +16,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import decor  # noqa: E402
 import receipt as R  # noqa: E402
 
 # id, name shown to the customer, frames, columns, frame height/width, style
@@ -36,9 +37,21 @@ TEMPLATES: list[dict] = [
      "rects": [(0.0, 0.0, 0.6, 1.0), (0.62, 0.0, 0.38, 0.49), (0.62, 0.51, 0.38, 0.49)]},
     {"id": "gazette", "name": "Gazette", "frames": 1, "cols": 1, "ratio": 0.75, "style": "gazette"},
     {"id": "wanted", "name": "Wanted", "frames": 1, "cols": 1, "ratio": 1.0, "style": "wanted"},
+    # aesthetic set (drawn decorations, script titles)
+    {"id": "bunting4", "name": "Party bunting 2x2", "frames": 4, "cols": 2, "ratio": 1.0, "style": "bunting"},
+    {"id": "ribbon2", "name": "Ribbon duo", "frames": 2, "cols": 1, "ratio": 0.8, "style": "ribbon"},
+    {"id": "elegant3", "name": "Elegant strip 3", "frames": 3, "cols": 1, "ratio": 0.72, "style": "elegant"},
+    {"id": "scrap3", "name": "Scrapbook 3", "frames": 3, "cols": 1, "ratio": 0.8, "style": "scrap"},
+    {"id": "arch1", "name": "Arch window", "frames": 1, "cols": 1, "ratio": 1.25, "style": "arch"},
 ]
 BY_ID = {t["id"]: t for t in TEMPLATES}
 GAP = 12
+DECOR_STYLES = ("bunting", "ribbon", "elegant", "scrap", "arch")
+DECOR_GAP = 30           # room for the double frame lines between pictures
+
+
+def _gap(tpl: dict) -> int:
+    return DECOR_GAP if tpl["style"] in DECOR_STYLES else GAP
 
 
 def available(off=()) -> list[dict]:
@@ -81,7 +94,11 @@ def _frame_size(tpl: dict, p: "R._Page") -> tuple[int, int]:
     if "rects" in tpl:
         return p.avail, int(p.avail * tpl["area"])
     cols = tpl["cols"]
-    if cols == 1:
+    if tpl["style"] in DECOR_STYLES:
+        room = p.avail - 2 * 14
+        fw = (int(room * (0.72 if tpl["style"] in ("scrap", "arch") else 0.9)) // 8) * 8 if cols == 1 \
+            else ((room - DECOR_GAP * (cols - 1)) // cols // 8) * 8
+    elif cols == 1:
         fw = (int(p.avail * (0.82 if tpl["style"] in ("film", "polaroid") else 0.9)) // 8) * 8
     else:
         fw = ((p.avail - GAP * (cols - 1)) // cols // 8) * 8
@@ -108,21 +125,36 @@ def _place(p: "R._Page", tpl: dict, photos: list, fw: int, fh: int, *, frame_out
         p.y += fh + GAP
         return
     cols, n = tpl["cols"], tpl["frames"]
+    gap = _gap(tpl)
     for row_start in range(0, n, cols):
         row = list(range(row_start, min(n, row_start + cols)))
-        total = len(row) * fw + (len(row) - 1) * GAP
+        total = len(row) * fw + (len(row) - 1) * gap
         x0 = (p.w - total) // 2 + x_shift
         for k, i in enumerate(row):
-            x = x0 + k * (fw + GAP)
+            x = x0 + k * (fw + gap)
             p.img.paste(_tile(photos[i] if i < len(photos) else None, fw, fh, p.look.tune), (x, p.y))
             p.slots.append((x, p.y, fw, fh, i, "fit"))
             if frame_outline:
                 p.d.rectangle([x - 2, p.y - 2, x + fw + 1, p.y + fh + 1], outline=0, width=2)
-        p.y += fh + GAP
+        p.y += fh + gap
 
 
 def _big(p: "R._Page", text: str, scale: float):
     return ImageFont.truetype(R._find_fonts(p.look.face)[1], int(p._size * scale))
+
+
+def _name_line(p: "R._Page", text: str, scale: float = 1.0) -> None:
+    """The event name big, in the chosen script font (or the receipt font when none is chosen)."""
+    if p.look.title_font != "mono":
+        p.title(text, p.fh, scale)
+    else:
+        p.center(text.upper(), p.fh)
+
+
+def _script_or_none(p: "R._Page", text: str, scale: float = 2.4):
+    """Script picture of `text`; falls back to the receipt's own script font (Pacifico) so the style never looks bare."""
+    fid = p.look.title_font if p.look.title_font != "mono" else "pacifico"
+    return decor.script(text, fid, p.avail - 40, int(p._size * scale))
 
 
 def _when_text(when: dt.datetime) -> str:
@@ -180,7 +212,7 @@ def render_strip(tpl: dict, photos: list, when: dt.datetime, *, name: str = "", 
         _footer(p, when, name, footer, brand)
     elif style == "film":
         if name:
-            p.center(name.upper(), p.fh)
+            _name_line(p, name)
         if tagline:
             p.center(tagline, p.fi)
         p.gap(8)
@@ -214,9 +246,77 @@ def render_strip(tpl: dict, photos: list, when: dt.datetime, *, name: str = "", 
         if tagline and name:
             p.center(tagline, p.fi)
         _footer(p, when, name, footer, brand)
+    elif style in ("bunting", "ribbon", "elegant"):
+        title = (name or {"bunting": "Happy Day", "ribbon": "Good Times", "elegant": "Our Moments"}[style]).strip()
+        img = _script_or_none(p, title)
+        if style == "bunting":
+            p.y += decor.bunting(p.d, p.w, p.pad, p.y)
+            if img is not None:
+                p.img.paste(img, ((p.w - img.width) // 2, p.y))
+                p.y += img.height
+        elif style == "ribbon":
+            p.y += 4
+            p.y += decor.ribbon(p.img, p.d, p.w, p.y, img)
+        else:
+            decor.heart(p.d, p.w / 2, p.y + 10, 8)
+            p.y += 26
+            if img is not None:
+                p.img.paste(img, ((p.w - img.width) // 2, p.y))
+                p.y += img.height
+        if tagline:
+            p.center(tagline, p.fi)
+        p.y += decor.sparkle_rule(p.d, p.w, p.pad, p.y + 2, "heart" if style == "elegant" else "star") + 12
+        start = len(p.slots)
+        _place(p, tpl, photos, fw, fh, frame_outline=False)
+        for x, y, w, h, *_ in p.slots[start:]:
+            decor.double_frame(p.d, x, y, w, h, radius=12 if style == "bunting" else 0)
+        _footer(p, when, name, footer, brand)
+    elif style == "scrap":
+        title = (name or "Scrapbook").strip()
+        img = _script_or_none(p, title)
+        if img is not None:
+            p.img.paste(img, ((p.w - img.width) // 2, p.y))
+            p.y += img.height
+        if tagline:
+            p.center(tagline, p.fi)
+        p.gap(16)
+        for i in range(tpl["frames"]):
+            card_w, card_h = fw + 24, fh + 24 + 34
+            shift = (-1) ** i * 18
+            x0 = (p.w - card_w) // 2 + shift
+            p.d.rectangle([x0, p.y, x0 + card_w, p.y + card_h], outline=0, width=3)
+            px, py = x0 + 12, p.y + 12
+            p.img.paste(_tile(photos[i] if i < len(photos) else None, fw, fh, p.look.tune), (px, py))
+            p.slots.append((px, py, fw, fh, i, "fit"))
+            p.d.rectangle([px - 2, py - 2, px + fw + 1, py + fh + 1], outline=0, width=1)
+            decor.tape(p.img, x0 + card_w // 2, p.y + 2, -7 if i % 2 == 0 else 7)
+            decor.star(p.d, x0 + card_w - 22, p.y + fh + 36, 8 if i % 2 == 0 else 6)
+            decor.heart(p.d, x0 + 22, p.y + fh + 38, 7)
+            p.y += card_h + 18
+        _footer(p, when, name, footer, brand)
+    elif style == "arch":
+        title = (name or "Memories").strip()
+        img = _script_or_none(p, title)
+        if img is not None:
+            p.img.paste(img, ((p.w - img.width) // 2, p.y))
+            p.y += img.height
+        if tagline:
+            p.center(tagline, p.fi)
+        p.gap(14)
+        x, y = (p.w - fw) // 2, p.y + 12
+        mask = decor.arch_mask(fw, fh)
+        p.img.paste(_tile(photos[0] if photos else None, fw, fh, p.look.tune), (x, y), mask)
+        decor.arch_outline(p.d, x, y, fw, fh, 3, 3)
+        decor.arch_outline(p.d, x, y, fw, fh, 11, 1)
+        p.slots.append((x, y, fw, fh, 0, "fit", mask))
+        for sx, sy, r in ((x - 24, y + fh // 3, 9), (x + fw + 24, y + fh // 2, 7), (x + fw + 20, y + fh // 4, 5)):
+            decor.star(p.d, sx, sy, r)
+        p.y = y + fh + 26
+        p.y += decor.sparkle_rule(p.d, p.w, p.pad, p.y, "heart") + 6
+        _footer(p, when, name, footer, brand)
     else:                                                          # classic
         if name:
-            p.center(name.upper(), p.fh)
+            _name_line(p, name)
         if tagline:
             p.center(tagline, p.fi)
         p.rule()

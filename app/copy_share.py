@@ -87,9 +87,11 @@ def color_receipt(printed: Image.Image, slots: list, photos: list, shift: int = 
     usable = [p for p in photos if p is not None]
     if not usable:
         return base
-    for x, y, w, h, idx, mode in slots:
+    for slot in slots:
+        x, y, w, h, idx, mode = slot[:6]
+        mask = slot[6] if len(slot) > 6 else None          # e.g. the arch window: the corners stay printed
         photo = usable[(idx + shift) % len(usable)]
-        base.paste(_tile_color(photo, w, h, mode), (x, y))
+        base.paste(_tile_color(photo, w, h, mode), (x, y), mask)
     return base
 
 

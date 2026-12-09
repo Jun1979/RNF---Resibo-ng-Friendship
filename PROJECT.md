@@ -284,3 +284,16 @@ Business and content:
 - Stickers can be turned: twist with two fingers (together with pinch resize), drag the round turn handle that shows above the sticker touched last (mouse or finger, snaps to upright and quarter turns), or Shift + mouse wheel. Plain wheel still resizes.
 - The server turns the sticker the same way when it composes the photo (`rot` clockwise degrees in `companions._stick`); the value is sent as `r` per sticker and is mirrored with the picture when the camera is mirrored. Old clients without `r` still work.
 - Verified in a browser (handle drag, Shift+wheel, captured photo). Two-finger twist is NOT tested on a real touchscreen.
+
+## Aesthetic event templates and handwriting title fonts (Dec 10, 2026)
+
+Why: the Facebook competitor check (Receipts for Keeps, a Legazpi photobooth with a price list, a flipbook booth) showed customers pick booths that look pretty and themed. Owner asked for event templates and art/handwriting fonts that look aesthetic.
+
+- **5 new event templates** (all drawn by code in `app/decor.py`, no copyrighted characters): Party bunting 2x2, Ribbon duo, Elegant strip 3, Scrapbook 3 (cards with washi tape), Arch window. Each has a script title, sparkle/heart rule and double-line frames. Event templates can still be switched on or off per event in the hidden admin screen.
+- **Title font setting** (`title_font`, hidden admin > Business > Receipt look): Receipt font (default), Pacifico, Great Vibes, Cookie, Courgette, Kalam, Handlee, Patrick Hand. It changes the business name on the receipt and the event title on strips. Live preview in the admin, with a "Preview as" list so each event template can be seen with the chosen font before saving.
+- Script text is drawn 3x bigger, shrunk, then thresholded, so curves stay smooth in pure black and white. Thin fonts get extra stroke (Great Vibes, Cookie, Kalam, Handlee, Patrick Hand).
+- Colour copy: slots may now carry a mask (7th value) so the arch keeps its white corners in the colour receipt and GIF.
+- Fonts are SIL OFL 1.1, bundled in `app/fonts` with licenses in `app/fonts/licenses` (see THIRD_PARTY.md). Sacramento, Allura and Parisienne were tested and left out: strokes too thin for the thermal head.
+- Tests: `app/test_decor.py` (all fonts, all new templates at 384 and 576 dots, no overlaps, arch mask in colour copy, settings, preview API). Full suite: 482 passed. Admin checked in a browser with screenshots.
+- **Unverified**: how the script fonts and the tape/bunting hatching look on the real thermal printer (the simulation is black and white dots, but the real head can fill in fine hatching). Test print needed. Not built: flipbook mode (a different product idea, needs video and a larger printer or phone delivery) and owner-uploaded template backgrounds.
+- Competitor price points seen are per-event rentals. We sell units outright, so do not copy their price list as our price.
