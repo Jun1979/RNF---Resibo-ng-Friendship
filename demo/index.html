@@ -742,24 +742,7 @@ $("addStk").onclick = () => {
   const pickFrom = free.length ? free : stkItems; if (!pickFrom.length) return;
   addSticker(pickFrom[Math.floor(Math.random() * pickFrom.length)], 0.5 + (Math.random() - .5) * 0.5, 0.6 + (Math.random() - .5) * 0.2);
 };
-/* ---- camera watch: if no picture arrives, say so, keep retrying, and let the owner reach admin ---- */
-let camT = null;
-function camWatch(){
-  clearTimeout(camT);
-  const check = () => {
-    if (shown !== "shoot") return;
-    const c = $("cam"), ok = c.naturalWidth > 0;
-    $("camProblem").classList.toggle("on", !ok);
-    if (!ok){
-      $("camWhy").textContent = (S && S.camera_error) ? S.camera_error : "Waiting for the camera...";
-      c.src = "/camera.mjpg?t=" + Date.now();
-      camT = setTimeout(check, 3000);
-    }
-  };
-  camT = setTimeout(check, 2500);
-}
-$("camRetry").onclick = () => { $("cam").src = "/camera.mjpg?t=" + Date.now(); camWatch(); };
-$("camAdmin").onclick = () => { location.href = "/admin"; };
+function camWatch(){}
 $("backBtn").onclick = async () => { counting = false; clearTimeout(camT); await act("end"); };
 $("snapBtn").onclick = () => { $("snapBtn").style.display = "none"; startCountdown(); };
 

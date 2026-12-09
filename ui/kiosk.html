@@ -479,6 +479,7 @@ $("addStk").onclick = () => {
   const pickFrom = free.length ? free : stkItems; if (!pickFrom.length) return;
   addSticker(pickFrom[Math.floor(Math.random() * pickFrom.length)], 0.5 + (Math.random() - .5) * 0.5, 0.6 + (Math.random() - .5) * 0.2);
 };
+/*CAMWATCH*/
 /* ---- camera watch: if no picture arrives, say so, keep retrying, and let the owner reach admin ---- */
 let camT = null;
 function camWatch(){
@@ -497,6 +498,7 @@ function camWatch(){
 }
 $("camRetry").onclick = () => { $("cam").src = "/camera.mjpg?t=" + Date.now(); camWatch(); };
 $("camAdmin").onclick = () => { location.href = "/admin"; };
+/*ENDCAMWATCH*/
 $("backBtn").onclick = async () => { counting = false; clearTimeout(camT); await act("end"); };
 $("snapBtn").onclick = () => { $("snapBtn").style.display = "none"; startCountdown(); };
 

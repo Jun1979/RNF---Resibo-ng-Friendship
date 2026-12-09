@@ -81,6 +81,7 @@ def build() -> str:
     s = sub(s, '<div id="wait"><h2>One moment...</h2></div>', '<div id="wait"><h2>One moment...</h2></div>' + OVERLAY)
     s = sub(s, '$("cam").src = "/camera.mjpg?t=" + Date.now(); $("camProblem").classList.remove("on"); camWatch(); }\n  else if ($("cam").getAttribute("src")){ $("cam").removeAttribute("src"); }',
             'DEMO.camStart(); }\n  else { DEMO.camStop(); }')
+    s = re.sub(r"/\*CAMWATCH\*/.*?/\*ENDCAMWATCH\*/", "function camWatch(){}", s, count=1, flags=re.S)
     s = sub(s, '$("photo").src = "/api/kiosk/photo.jpg?t=" + Date.now();', '$("photo").src = DEMO.photoURL();')
     s = sub(s, '$("qrWifi").src = "/api/kiosk/qr.png?which=wifi&t=" + Date.now();', '$("qrWifi").src = DEMO.qr("wifi");')
     s = sub(s, '$("qrUrl").src = "/api/kiosk/qr.png?which=url&t=" + Date.now();', '$("qrUrl").src = DEMO.qr("url");')
