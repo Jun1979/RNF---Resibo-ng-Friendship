@@ -275,6 +275,48 @@ function show() {
 }
 async function refresh() { A = await api("/api/admin/state"); }
 
+/* ---------- Smart roast credit meter (shown first, like a prepaid load / electric bill) ---------- */
+function peso(x) { return "\u20b1" + (Math.round(x * 100) / 100).toLocaleString("en-PH", {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
+function meterCard() {
+  const v = A.vision || {}, m = v.meter;
+  if (!m) return "";
+  const labels = Object.fromEntries((v.providers || []).map(p => [p[0], p[1]]));
+  const pct = m.set ? Math.max(0, Math.min(100, Math.round(m.left_php / m.topup_php * 100))) : 0;
+  const low = m.set && pct <= 20, empty = m.set && m.left_php <= 0;
+  const colour = empty || low ? "var(--bad)" : "var(--ok)";
+  const amt = h("input", {type: "text", inputmode: "decimal", placeholder: "e.g. 100", style: "max-width:140px"});
+  const rate = h("input", {type: "text", inputmode: "decimal", value: String(m.usd_php), style: "max-width:100px"});
+  const priceInputs = {};
+  const rows = ["anthropic", "openai", "deepseek"].map(p => {
+    const a = h("input", {type: "text", inputmode: "decimal", value: String(m.prices[p][0]), style: "max-width:90px"});
+    const b = h("input", {type: "text", inputmode: "decimal", value: String(m.prices[p][1]), style: "max-width:90px"});
+    priceInputs[p] = [a, b];
+    const t = (m.tokens || {})[p] || [0, 0];
+    return h("tr", {}, h("td", {}, labels[p] || p), h("td", {}, t[0] + " in / " + t[1] + " out"), h("td", {}, a), h("td", {}, b));
+  });
+  const num = (el, what) => { const x = parseFloat(String(el.value).replace(",", ".")); if (!(x >= 0)) throw new Error(what + ": type a number"); return x; };
+  return card("Smart roast balance (estimate)",
+    h("div", {style: "text-align:center;padding:6px 0"},
+      h("div", {class: "hint"}, m.set ? "Remaining credit for the online jokes" : "No credit loaded yet"),
+      h("div", {style: "font-size:44px;font-weight:800;color:" + colour}, m.set ? peso(Math.max(0, m.left_php)) : "\u2014"),
+      m.set ? h("div", {style: "height:14px;border-radius:8px;background:var(--chip);overflow:hidden;max-width:420px;margin:6px auto"},
+        h("div", {style: "height:100%;width:" + pct + "%;background:" + colour})) : "",
+      m.set ? h("div", {class: "hint"}, "Used " + peso(m.spent_php) + " of " + peso(m.topup_php) + " | about " + m.checks_left.toLocaleString() + " online checks left" + (m.since ? " | since " + m.since : ""))
+            : h("div", {class: "hint"}, "Type how much credit you loaded into the AI service, then press Load credit.")),
+    empty ? h("p", {class: "bad"}, "The estimated credit is used up. Load more credit in the AI service, or it may start refusing checks (receipts then print with the normal jokes).") :
+      low ? h("p", {class: "bad"}, "Credit is running low. Load more soon.") : "",
+    h("div", {class: "ctrl"}, amt, h("button", {class: "primary", onclick: () => run(async () => {
+        A = await api("/api/admin/vision/meter", {topup_php: num(amt, "Amount")}); show(); }, "Credit loaded; the counter starts again from zero")}, "Load credit (new bill)")),
+    h("p", {class: "hint"}, "This is only an estimate from token counts and the prices below. The AI service's own dashboard is the real balance. Loading credit here does not charge anything; it only restarts this counter."),
+    h("details", {}, h("summary", {}, "Prices and exchange rate (edit when the service changes its prices)"),
+      h("div", {class: "ctrl"}, h("label", {}, "Pesos per US dollar "), rate),
+      h("table", {style: "width:100%;font-size:14px"}, h("tr", {}, h("th", {}, "Service"), h("th", {}, "Tokens used"), h("th", {}, "USD / 1M in"), h("th", {}, "USD / 1M out")), ...rows),
+      h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => run(async () => {
+        const prices = {}; for (const p in priceInputs) prices[p] = [num(priceInputs[p][0], "Price"), num(priceInputs[p][1], "Price")];
+        A = await api("/api/admin/vision/meter", {usd_php: num(rate, "Exchange rate"), prices}); show(); }, "Saved")}, "Save prices")),
+      h("p", {class: "hint"}, "Starting prices (checked Dec 2026, USD per 1M tokens): Claude Haiku 5.5 0.10 in / 0.50 out; GPT-5 mini 0.25 / 2.00; DeepSeek Flash 0.44 / 1.32 at peak hours (half off-peak). The exchange rate is a placeholder: set today's rate.")));
+}
+
 /* ---------- Business ---------- */
 let bizDraft = null;       // unsaved text kept while the logo changes
 function bizView() {
@@ -343,6 +385,7 @@ function bizView() {
   const winAuto = fChk("Start the booth automatically when Windows starts", A.settings.win_autostart);
   const save = async () => { if (await saveSettings(collect())) bizDraft = null; };
   return h("div", {},
+    meterCard(),
     card("Shop details", name.el, mode.el,
       h("label", {class: "f"}, "Logo (printed at the top of every receipt)"),
       h("div", {class: "logoBox"}, logoImg, h("button", {class: "ghost", onclick: () => file.click()}, "Browse for logo…"),

@@ -115,6 +115,7 @@ class Booth:
         self.hw_errors = {"coin": "", "printer": ""}
         self.vision_key = vision_mod.KeyStore(self.dir / "vision_key.json")
         self.vision_limit = vision_mod.DailyLimit(self.dir / "vision_usage.json")
+        self.vision_meter = vision_mod.Meter(self.dir / "vision_meter.json")
         self.vision_base_url = None      # tests point this at a local fake server
         self.vision_log = collections.deque(maxlen=20)   # recent online checks (time, ok, seconds, lines, error); memory only
         self.net_probe = self._tcp_probe               # tests replace this; (host) -> bool
@@ -396,6 +397,7 @@ class Booth:
     def note_tokens(self, res) -> None:
         self.vision_tokens[0] += res.tokens_in
         self.vision_tokens[1] += res.tokens_out
+        self.vision_meter.add(self.settings.get()["vision_provider"], res.tokens_in, res.tokens_out)
 
     def _log_vision(self, ok, vision, lines, error, res=None):
         """Owner-only record of the last online checks (kept in memory; no photo is kept)."""

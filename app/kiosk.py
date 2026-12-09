@@ -300,7 +300,8 @@ class App:
                        "last_error": self.booth.vision_error,
                        "log": list(self.booth.vision_log),
                        "tokens_in": self.booth.vision_tokens[0], "tokens_out": self.booth.vision_tokens[1],
-                       "default_prompt": __import__("vision").DEFAULT_STYLE},
+                       "default_prompt": __import__("vision").DEFAULT_STYLE,
+                       "meter": self.booth.vision_meter.snapshot(self.settings.get()["vision_provider"])},
             "privacy_default": self.booth.privacy_paragraphs({**self.settings.get(), "privacy_text": ""}),
         }
 
@@ -396,6 +397,15 @@ class App:
             self.settings.update({"smart_roast": False})
         return self.admin_state()
 
+    def admin_vision_meter(self, body: dict) -> dict:
+        """Load credit (resets the used amount) and/or change the exchange rate and per-million-token prices."""
+        m = self.booth.vision_meter
+        if "usd_php" in body or "prices" in body:
+            m.set_rates(body.get("usd_php"), body.get("prices"))
+        if "topup_php" in body:
+            m.topup(body["topup_php"])
+        return self.admin_state()
+
     def admin_vision_test(self, body: dict) -> dict:
         """Try the online check on the built-in sample picture (no customer photo involved)."""
         import receipt as R
@@ -466,7 +476,7 @@ ADMIN_POST = {
     "printer/test": "admin_printer_test", "printer/receipt": "admin_receipt_test",
     "coin/simulate": "admin_coin_simulate", "coin/refund": "admin_coin_refund",
     "hotspot/apply": "admin_hotspot", "counters": "admin_counters_reset",
-    "photo/preview": "admin_photo_preview", "camera/rescan": "admin_camera_rescan", "vision/key": "admin_vision_key", "vision/test": "admin_vision_test",
+    "photo/preview": "admin_photo_preview", "camera/rescan": "admin_camera_rescan", "vision/key": "admin_vision_key", "vision/meter": "admin_vision_meter", "vision/test": "admin_vision_test",
 }
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}

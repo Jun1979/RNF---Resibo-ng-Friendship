@@ -479,3 +479,44 @@ def test_default_prompt_asks_for_roasts_not_descriptions():
     assert "ROAST" in p and "Temu" in p and "not a description" in p
     assert "NEVER mention or guess: age, gender" in p
     assert "Never mean" in p
+
+
+def test_meter_counts_cost_in_pesos_and_topup_resets(tmp_path):
+    m = V.Meter(tmp_path / "m.json")
+    assert m.snapshot("deepseek")["set"] is False
+    m.set_rates(usd_php=60)
+    m.topup(100)
+    m.add("deepseek", 1_000_000, 1_000_000)                  # 0.44 + 1.32 = 1.76 USD at 60 = 105.6 pesos
+    s = m.snapshot("deepseek")
+    assert s["spent_php"] == pytest.approx(105.6) and s["left_php"] == pytest.approx(-5.6) and s["checks_left"] == 0
+    assert V.Meter(tmp_path / "m.json").snapshot("deepseek")["spent_php"] == pytest.approx(105.6)   # survives restart
+    m.topup(200)
+    s = m.snapshot("deepseek")
+    assert s["spent_php"] == 0 and s["left_php"] == 200 and s["checks"] == 0 and s["tokens"] == {}
+    m.add("anthropic", 1000, 400)                            # 0.0001 + 0.0002 = 0.0003 USD = 0.018 pesos
+    s = m.snapshot("anthropic")
+    assert s["spent_php"] == pytest.approx(0.018) and s["checks"] == 1 and s["checks_left"] > 1000
+    for bad in ({"usd_php": 0}, {"prices": {"openai": [-1, 2]}}, {"prices": {"nope": [1, 2]}}, {"prices": {"openai": [1]}}):
+        with pytest.raises(ValueError):
+            m.set_rates(**bad)
+    with pytest.raises(ValueError):
+        m.topup(-5)
+
+
+def test_meter_ignores_a_damaged_file_and_failed_checks(tmp_path):
+    (tmp_path / "m.json").write_text('{"topup_php": "x", "prices": {"openai": ["a"]}, "tokens": 5}')
+    m = V.Meter(tmp_path / "m.json")
+    assert m.snapshot("openai")["prices"]["openai"] == V.DEFAULT_PRICES["openai"]
+    m.add("openai", 0, 0)                                    # a check that never reached the service costs nothing
+    assert m.snapshot("openai")["checks"] == 0
+
+
+def test_booth_bills_each_check_to_the_meter(bench):
+    b, st, fake, d, seen = bench
+    st.update({"smart_roast": True, "vision_provider": "mock"})
+    b.vision_meter.topup(50)
+    res = V.Result(lines=["x" * 20], tokens_in=968, tokens_out=400)
+    st.update({"vision_provider": "deepseek"})
+    b.note_tokens(res)
+    s = b.vision_meter.snapshot("deepseek")
+    assert s["tokens"]["deepseek"] == [968, 400] and 0 < s["spent_php"] < 0.1 and b.vision_tokens == [968, 400]

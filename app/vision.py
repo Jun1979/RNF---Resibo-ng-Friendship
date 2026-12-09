@@ -200,7 +200,7 @@ def call_openai_compatible(jpeg: bytes, people: int | None, key: str, model: str
     if provider == "openai":
         payload["max_completion_tokens"] = 1200       # GPT-5 style models count their thinking tokens too
     else:
-        payload["max_tokens"] = 400
+        payload["max_tokens"] = 1200       # DeepSeek may think first; 400 cut the answer off before any line was written
     req = urllib.request.Request(
         base_url.rstrip("/") + "/chat/completions" if provider == "deepseek" else base_url.rstrip("/") + "/v1/chat/completions",
         data=json.dumps(payload).encode("utf-8"), method="POST",
@@ -302,6 +302,100 @@ def _atomic_write(path: Path, data: dict) -> None:
         except OSError:
             pass
         raise
+
+
+# USD per 1M tokens (input, output). Estimates from the providers' public price pages checked Dec 2026; the owner can edit them
+# in Admin because providers change prices. DeepSeek is listed at its peak-hour rate (off-peak is half).
+DEFAULT_PRICES = {"anthropic": [0.10, 0.50], "openai": [0.25, 2.00], "deepseek": [0.44, 1.32], "mock": [0.0, 0.0]}
+DEFAULT_USD_PHP = 58.0         # placeholder exchange rate: the owner should set the real one
+
+
+class Meter:
+    """A prepaid-load style meter for the online jokes, in pesos. The owner says how much credit was loaded (top-up); every
+    online check subtracts its estimated cost (tokens x price x exchange rate). Only an estimate: the AI service's own
+    dashboard is the real bill. Saved to a file so a restart does not lose it."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self.lock = threading.Lock()
+        self.d = {"topup_php": 0.0, "spent_usd": 0.0, "usd_php": DEFAULT_USD_PHP, "since": "",
+                  "checks": 0, "tokens": {}, "prices": {k: list(v) for k, v in DEFAULT_PRICES.items()}}
+        try:
+            raw = json.loads(self.path.read_text(encoding="utf-8"))
+            for k in ("topup_php", "spent_usd", "usd_php"):
+                if isinstance(raw.get(k), (int, float)) and not isinstance(raw.get(k), bool) and raw[k] >= 0:
+                    self.d[k] = float(raw[k])
+            if isinstance(raw.get("since"), str):
+                self.d["since"] = raw["since"][:20]
+            if isinstance(raw.get("checks"), int) and raw["checks"] >= 0:
+                self.d["checks"] = raw["checks"]
+            for p, t in (raw.get("tokens") or {}).items():
+                if p in DEFAULT_PRICES and isinstance(t, list) and len(t) == 2 and all(isinstance(x, int) and x >= 0 for x in t):
+                    self.d["tokens"][p] = t
+            for p, pr in (raw.get("prices") or {}).items():
+                if p in DEFAULT_PRICES and isinstance(pr, list) and len(pr) == 2 and all(isinstance(x, (int, float)) and x >= 0 for x in pr):
+                    self.d["prices"][p] = [float(pr[0]), float(pr[1])]
+        except (OSError, ValueError, AttributeError):
+            pass
+        if self.d["usd_php"] <= 0:
+            self.d["usd_php"] = DEFAULT_USD_PHP
+
+    def _save(self):
+        _atomic_write(self.path, self.d)
+
+    def add(self, provider: str, tin: int, tout: int) -> None:
+        if provider not in DEFAULT_PRICES or (tin <= 0 and tout <= 0):
+            return
+        with self.lock:
+            pin, pout = self.d["prices"][provider]
+            self.d["spent_usd"] += (tin * pin + tout * pout) / 1_000_000
+            t = self.d["tokens"].setdefault(provider, [0, 0])
+            t[0] += int(tin)
+            t[1] += int(tout)
+            self.d["checks"] += 1
+            self._save()
+
+    def topup(self, php: float) -> None:
+        """New load: the credit becomes `php` and the used amount starts again from zero."""
+        php = float(php)
+        if not (0 <= php <= 1_000_000):
+            raise ValueError("Amount must be 0 to 1,000,000 pesos")
+        with self.lock:
+            self.d.update({"topup_php": php, "spent_usd": 0.0, "checks": 0, "tokens": {},
+                           "since": dt.date.today().isoformat()})
+            self._save()
+
+    def set_rates(self, usd_php=None, prices=None) -> None:
+        with self.lock:
+            if usd_php is not None:
+                x = float(usd_php)
+                if not (1 <= x <= 1000):
+                    raise ValueError("Exchange rate must be between 1 and 1000 pesos per US dollar")
+                self.d["usd_php"] = x
+            for p, pr in (prices or {}).items():
+                if p not in DEFAULT_PRICES or p == "mock" or not isinstance(pr, (list, tuple)) or len(pr) != 2:
+                    raise ValueError("Bad price table")
+                a, b = float(pr[0]), float(pr[1])
+                if not (0 <= a <= 1000 and 0 <= b <= 1000):
+                    raise ValueError("Price must be 0 to 1000 US dollars per million tokens")
+                self.d["prices"][p] = [a, b]
+            self._save()
+
+    def snapshot(self, provider: str) -> dict:
+        with self.lock:
+            d = json.loads(json.dumps(self.d))
+        rate = d["usd_php"]
+        spent = d["spent_usd"] * rate
+        left = d["topup_php"] - spent
+        pin, pout = d["prices"].get(provider, [0.0, 0.0])
+        avg = (spent / d["checks"]) if d["checks"] else None
+        if avg is None:                                             # first guess before any check: ~1000 in, ~300 out
+            avg = (1000 * pin + 300 * pout) / 1_000_000 * rate
+        return {"topup_php": d["topup_php"], "spent_php": round(spent, 4), "left_php": round(left, 4),
+                "usd_php": rate, "since": d["since"], "checks": d["checks"], "prices": d["prices"],
+                "tokens": d["tokens"], "avg_php": round(avg, 5),
+                "checks_left": int(left / avg) if (avg > 0 and left > 0) else 0,
+                "set": d["topup_php"] > 0}
 
 
 class KeyStore:
