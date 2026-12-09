@@ -391,7 +391,7 @@ class Booth:
                 if sid not in allowed or not all(map(math.isfinite, (cx, cy, hf))) or not (0 <= cx <= 1 and 0 <= cy <= 1):
                     continue
                 placed.append((companions_mod.art_for(sid, self.companions), (1 - cx) if flipped else cx, cy, min(0.9, max(0.04, hf))))
-                if not sid.startswith("a:"):            # hats and mustaches are not "company" on the receipt
+                if not sid.startswith("a:") and not (sid.startswith("o:") and sid[2:] in s["sticker_dress"]):   # hats and mustaches are not "company"
                     names.append(sid.partition(":")[2])
             except (KeyError, TypeError, ValueError, LookupError, OSError):
                 continue

@@ -315,3 +315,26 @@ def test_featuring_line_only_when_owner_turns_it_on(tmp_path, monkeypatch, on):
 def test_own_sticker_limit_is_60():
     import companions as C2
     assert C2.MAX_CUSTOM == 60
+
+
+# ---- own stickers can be marked "Dress up" ------------------------------------
+def test_own_dress_up_sticker_goes_to_dress_group_and_not_on_receipt(tmp_path, monkeypatch):
+    import kiosk as K
+    import companions as C2
+    app = K.App(tmp_path)
+    try:
+        buf = io.BytesIO()
+        Image.new("RGBA", (60, 60), (200, 30, 30, 255)).save(buf, "PNG")
+        app.booth.companions.add("horn", buf.getvalue())
+        app.booth.companions.add("pal", buf.getvalue())
+        app.settings.update({"sticker_dress": ["horn"]})
+        items = {i["id"]: i for i in app.stickers_list()["items"]}
+        assert items["o:horn"]["acc"] is True and items["o:horn"]["h"] < 0.36
+        assert items["o:pal"]["acc"] is False
+        placed, names = app.booth._placed_stickers([{"id": "o:horn", "cx": .5, "cy": .5, "h": .3},
+                                                    {"id": "o:pal", "cx": .5, "cy": .5, "h": .3}], app.settings.get(), False)
+        assert names == ["pal"] and len(placed) == 2
+        with pytest.raises(ValueError):
+            app.settings.update({"sticker_dress": "horn"})
+    finally:
+        app.close()

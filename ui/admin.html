@@ -304,8 +304,14 @@ function bgControls(st) {
     const img = h("img", {alt: name, style: "width:80px;height:60px;object-fit:cover;background:#eef2f7;border-radius:8px"});
     loadBlob("/api/admin/background/" + encodeURIComponent(id) + ".png").then(u => img.src = u).catch(() => {});
     tiles.push({name, box});
+    let dress = "";
+    if (own) {
+      const db = h("input", {type: "checkbox", "aria-label": name + " is a dress-up", checked: dressSet.has(name), onclick: ev => ev.stopPropagation()});
+      dressBoxes.push({name, box: db});
+      dress = h("span", {style: "display:flex;gap:4px;align-items:center;font-size:11px", onclick: ev => ev.stopPropagation()}, db, "Dress up");
+    }
     return h("label", {style: "display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border:1px solid var(--line);border-radius:10px;width:104px;font-size:12px;text-align:center;cursor:pointer;position:relative"},
-      img, h("span", {}, name), box,
+      img, h("span", {}, name), box, dress,
       own ? h("button", {class: "x", type: "button", title: "Remove", onclick: ev => { ev.preventDefault(); run(async () => { A = await api("/api/admin/background/remove", {name}); bizDraft = null; show(); }, "Removed"); }}, "\u00d7") : "");
   };
   const grid = h("div", {style: "display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px"},
@@ -455,13 +461,14 @@ function bizView() {
   if (A.has_logo) loadBlob("/api/admin/logo.png").then(u => logoImg.src = u).catch(() => {});
 
   const collect = () => ({business_name: name.get(), header_mode: mode.get(), promo_text: promoT.get(),
-    promo_url: promoU.get(), layout: layout.get(), photo_size: photoSize.get(), receipt_margin: margin.get(), receipt_font: rfont.get(), receipt_face: rface.get(), receipt_scale: rscale.get(), item_one_line: oneLine.get(), privacy_notice: privOn.get(), privacy_text: privBox.value.trim() === privDefault.trim() ? "" : privBox.value, stickers_enabled: soloComp.get(), sticker_max: stkMax.get(), sticker_off: stickerOff(), companion_builtin: compBuiltin.get(), accessories_enabled: accOn.get(), print_sticker_names: stkNames.get(), theme: theme.get(), snap_mode: snap.get(), countdown: count.get(), retakes: retakes.get(),
+    promo_url: promoU.get(), layout: layout.get(), photo_size: photoSize.get(), receipt_margin: margin.get(), receipt_font: rfont.get(), receipt_face: rface.get(), receipt_scale: rscale.get(), item_one_line: oneLine.get(), privacy_notice: privOn.get(), privacy_text: privBox.value.trim() === privDefault.trim() ? "" : privBox.value, stickers_enabled: soloComp.get(), sticker_max: stkMax.get(), sticker_off: stickerOff(), sticker_dress: stickerDress(), companion_builtin: compBuiltin.get(), accessories_enabled: accOn.get(), print_sticker_names: stkNames.get(), theme: theme.get(), snap_mode: snap.get(), countdown: count.get(), retakes: retakes.get(),
     idle_seconds: idle.get(), rotate: Number(rot.get()),
     ...(A.platform === "win32" ? {win_fullscreen: winFs.get(), win_autostart: winAuto.get()} : {})});
   const soloComp = fChk("Floating stickers: customers place them on the live picture and swipe away the ones they do not want", A.settings.stickers_enabled);
   const stkMax = fNum("How many stickers float at the start (0 = none, customers add their own)", s.sticker_max, 0, 6);
   const offSet = new Set(A.settings.sticker_off || []);
-  const tiles = [];
+  const tiles = [], dressSet = new Set(A.settings.sticker_dress || []), dressBoxes = [];
+  const stickerDress = () => dressBoxes.filter(t => t.box.checked).map(t => t.name);
   const stickerOff = () => tiles.filter(t => !t.box.checked).map(t => t.name);
   const tile = (id, name, own) => {
     const box = h("input", {type: "checkbox", class: "sw", checked: !offSet.has(name), "aria-label": name});

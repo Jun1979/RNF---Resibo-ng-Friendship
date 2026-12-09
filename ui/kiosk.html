@@ -569,6 +569,10 @@ function addSticker(item, cx, cy){
     if (fast || out) removeStk(s, vx, vy); else { s.cx = Math.min(0.98, Math.max(0.02, s.cx)); s.cy = Math.min(0.98, Math.max(0.02, s.cy)); layoutStk(s); }
   };
   el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
+  el.addEventListener("wheel", e => {                       // mouse: roll the wheel over a sticker to resize it
+    e.preventDefault();
+    s.h = Math.min(0.9, Math.max(0.04, s.h * (e.deltaY < 0 ? 1.1 : 1 / 1.1))); layoutStk(s);
+  }, {passive: false});
   stk.push(s); $("stk").append(el); layoutStk(s); updateStkUi();
 }
 function act2ping(){ api("/api/kiosk/ping", {}).catch(() => {}); }
@@ -576,7 +580,7 @@ function updateStkUi(){
   const on = S && S.stickers_on && stkItems.length > 0;
   $("addStk").style.display = on && !counting && stk.length < (S.mode === "event" ? 12 : 6) ? "" : "none";
   $("bgBtn").style.display = S && S.mode === "event" && S.bg_on && !counting ? "" : "none";
-  $("stkTip").textContent = on && !counting ? "Drag a sticker where you want it. Swipe it away to remove it. Pinch with two fingers to resize." : "";
+  $("stkTip").textContent = on && !counting ? "Drag a sticker where you want it. Swipe it away to remove it. Pinch with two fingers (or roll the mouse wheel) to resize." : "";
 }
 async function initShoot(){
   counting = false; stk.forEach(s => s.el.remove()); stk = []; $("stk").classList.remove("locked");

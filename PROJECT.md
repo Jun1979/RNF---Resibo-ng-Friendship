@@ -275,3 +275,7 @@ Business and content:
 ## Own sticker limit 60, no "Featuring" line by default (Dec 2026)
 - Own stickers: limit raised from 12 to 60.
 - The receipt no longer prints "Featuring: <sticker names>" under the photo (accessories like horns or a salakot are not companions). New switch in Business > Stickers ("Print a Featuring line...", setting `print_sticker_names`, default off) brings it back. Stickers still appear on the photo itself.
+
+## Own stickers can be "Dress up"; mouse-wheel resize (Dec 2026)
+- Business > Stickers: each of the owner's own stickers has a "Dress up" checkbox (`sticker_dress`). Marked ones show in the "Dress up" group of the tray (with the hats), start smaller (0.28), are not floated at the start and are never named on the receipt.
+- Stickers: drag moves, pinch with two fingers resizes, swipe away removes. There is NO rotation. For mouse users (no touchscreen) rolling the wheel over a sticker resizes it (new). Pinch itself is still untested on a real touchscreen.

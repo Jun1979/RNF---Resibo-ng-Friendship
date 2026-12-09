@@ -53,6 +53,7 @@ DEFAULTS: dict = {
     "receipt_font": "small",      # small / normal / large
     "stickers_enabled": True,     # floating stickers the customer can place on the live preview
     "sticker_max": 3,             # how many stickers float at the start (1-6)
+    "sticker_dress": [],          # names of the owner's own stickers that belong in the "Dress up" group (hats, glasses ...)
     "sticker_off": [],            # names of stickers the owner switched off
     "snap_mode": "tap",           # tap = customer taps SNAP (time to place stickers), auto = countdown starts by itself
     "companion_builtin": True,    # include the built-in drawings (turn off to use only the owner's own pictures)
@@ -188,6 +189,10 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
         elif key == "event_bg_off":
             if not isinstance(v, list) or len(v) > 60 or not all(isinstance(x, str) and 0 < len(x) <= 24 for x in v):
                 raise ValueError("event_bg_off: a list of background names")
+            out[key] = sorted(set(v))
+        elif key == "sticker_dress":
+            if not isinstance(v, list) or len(v) > 80 or not all(isinstance(x, str) and 0 < len(x) <= 24 for x in v):
+                raise ValueError("sticker_dress: a list of sticker names")
             out[key] = sorted(set(v))
         elif key == "sticker_off":
             if not isinstance(v, list) or len(v) > 60 or not all(isinstance(x, str) and 0 < len(x) <= 24 for x in v):

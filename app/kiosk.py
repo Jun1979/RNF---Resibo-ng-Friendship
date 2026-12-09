@@ -203,8 +203,10 @@ class App:
     def stickers_list(self) -> dict:
         s = self.settings.get()
         items = companions_mod.enabled_items(self.booth.companions, s["companion_builtin"], s["sticker_off"], s["accessories_enabled"])
+        dress = set(s["sticker_dress"])
         return {"enabled": s["stickers_enabled"], "max": s["sticker_max"],
-                "items": [{"id": i, "name": n, "acc": i.startswith("a:"), "h": companions_mod.default_h(i)} for i, n in items]}
+                "items": [{"id": i, "name": n, "acc": i.startswith("a:") or (i.startswith("o:") and n in dress),
+                           "h": companions_mod.default_h(i) if not (i.startswith("o:") and n in dress) else 0.28} for i, n in items]}
 
     def sticker_png(self, item_id: str) -> bytes:
         s = self.settings.get()
