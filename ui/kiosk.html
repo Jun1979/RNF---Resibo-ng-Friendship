@@ -122,6 +122,10 @@ body.portrait .people{grid-template-columns:repeat(2,1fr)}
   min-width:0;min-height:0;padding:0;border-radius:50%;background:#fff;color:var(--ink);
   box-shadow:0 0 0 1vmin rgba(255,255,255,.4);font-size:clamp(16px,3.4vmin,30px)}
 #snapBtn:active{transform:translateX(-50%) scale(.94);background:var(--counter)}
+#notice{gap:2.2vmin}
+#noticeText{max-width:min(86vmin,92%);text-align:left;display:flex;flex-direction:column;gap:1.4vmin;font-size:clamp(14px,2.7vmin,24px);line-height:1.35;color:var(--ink)}
+#noticeText p{margin:0;padding-left:2.4vmin;border-left:.7vmin solid var(--yellow)}
+#notice .row{display:flex;gap:2vmin;flex-wrap:wrap;justify-content:center}
 #backBtn{position:absolute;left:2.5vmin;bottom:3.4vmin;z-index:7;padding:1.4vmin 3vmin;min-height:0;min-width:0;font-size:clamp(14px,2.6vmin,24px)}
 #camProblem{position:absolute;inset:0;z-index:6;display:none;align-items:center;justify-content:center;background:rgba(8,20,38,.78);color:#fff;text-align:center}
 #camProblem.on{display:flex}
@@ -199,6 +203,15 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
       <button class="btn" id="startBtn">Tap to start</button>
     </div>
     <button id="adminBtn" aria-label="Admin">Admin</button>
+  </section>
+
+  <section class="screen col" id="notice">
+    <h2>Before we start</h2>
+    <div id="noticeText"></div>
+    <div class="row">
+      <button class="btn" id="noticeYes">I agree, continue</button>
+      <button class="btn ghost" id="noticeNo">No thanks</button>
+    </div>
   </section>
 
   <section class="screen col hasSteps" id="people">
@@ -302,13 +315,14 @@ function fit(){
 }
 function setRot(r){ r = [0, 90, 180, 270].includes(r) ? r : 0; if (r !== ROT || !$("stage").style.width){ ROT = r; fit(); } }
 addEventListener("resize", fit);
+let consented = false;             // the customer agreed to the privacy notice this turn
 let soloPick = false;              // solo confirmation is showing (server still in "people")
 
 function show(name){
   if (shown === name) return;
   document.querySelectorAll(".screen").forEach(e => e.classList.toggle("on", e.id === name));
   shown = name;
-  const STEP = {people:1, solo:1, shoot:2, review:3, printing:4, done:4, copy:4}[name] || 0;
+  const STEP = {notice:0, people:1, solo:1, shoot:2, review:3, printing:4, done:4, copy:4}[name] || 0;
   document.body.dataset.step = STEP;
   document.querySelectorAll("#steps li").forEach((li, i) => { li.classList.toggle("done", i + 1 < STEP); li.classList.toggle("cur", i + 1 === STEP); });
   if (name === "shoot"){ $("cam").classList.toggle("mirror", !!(S && S.mirror)); $("cam").src = "/camera.mjpg?t=" + Date.now(); $("camProblem").classList.remove("on"); camWatch(); }
@@ -369,8 +383,14 @@ function render(){
   if (S.error) banner(S.error);
 
   switch (S.state){
-    case "idle": soloPick = false; show("idle"); counting = false; clearTimeout(autoEnd); autoEnd = null; break;
-    case "people": show(soloPick ? "solo" : "people"); break;
+    case "idle": consented = false; soloPick = false; show("idle"); counting = false; clearTimeout(autoEnd); autoEnd = null; break;
+    case "people":
+      if (S.privacy_on && !consented){
+        const box = $("noticeText"), sig = JSON.stringify(S.privacy);
+        if (box.dataset.sig !== sig){ box.dataset.sig = sig; box.replaceChildren(...S.privacy.map(t => { const p = document.createElement("p"); p.textContent = t; return p; })); }
+        show("notice");
+      } else show(soloPick ? "solo" : "people");
+      break;
     case "shoot": {
       const first = shown !== "shoot";
       show("shoot");
@@ -527,7 +547,9 @@ async function poll(){
 }
 
 // --- buttons
-$("startBtn").onclick = () => act("start");
+$("startBtn").onclick = () => { consented = false; act("start"); };
+$("noticeYes").onclick = () => { consented = true; render(); };
+$("noticeNo").onclick = () => { consented = false; act("end"); };
 document.querySelectorAll("#people .btn").forEach(b => b.onclick = () => {
   const kind = b.dataset.kind;
   if (kind === "solo") { soloPick = true; show("solo"); } else act("people", {kind});

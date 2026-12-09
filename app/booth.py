@@ -113,7 +113,7 @@ class Booth:
         self.hw_errors = {"coin": "", "printer": ""}
         self.vision_key = vision_mod.KeyStore(self.dir / "vision_key.json")
         self.vision_limit = vision_mod.DailyLimit(self.dir / "vision_usage.json")
-        self.vision_base_url = vision_mod.API_URL      # tests point this at a local fake server
+        self.vision_base_url = None      # tests point this at a local fake server
         self.vision_log = collections.deque(maxlen=20)   # recent online checks (time, ok, seconds, lines, error); memory only
         self.vision_tokens = [0, 0]                    # online-check tokens used since the booth started (in, out)
         self.vision_error = ""                         # last online-check problem, shown to the owner only
@@ -167,6 +167,22 @@ class Booth:
                 self.coin = coin_mod.FakeCoin()
                 self.coin.give_back(keep)
 
+    def privacy_paragraphs(self, s=None) -> list:
+        """The notice shown after Tap to start: the owner's text, or a built-in one that matches what this booth really does."""
+        s = s or self.settings.get()
+        if s["privacy_text"]:
+            return s["privacy_text"].split("\n")
+        out = ["What we collect: one photo of you, taken when you press Snap. The live camera view is not recorded.",
+               "How it is used: it is printed on your receipt. Nothing is collected before you tap Start.",
+               "Saved? No. This booth does not keep your photo. It is wiped when your turn ends."]
+        if s["copy_enabled"]:
+            out.append(f"Digital copy: only if you choose it, your photo is kept for {s['copy_ttl_minutes']} minutes so you can download it with the QR code, then it is deleted.")
+        if self._vision_ready(s):
+            label = vision_mod.PROVIDER_LABEL.get(s["vision_provider"], "an AI service")
+            out.append(f"Receipt jokes: your photo is sent over the internet to {label} so it can write jokes about it. This booth does not save it. The service handles it under its own terms.")
+        out.append("Children should ask a parent or guardian before using the booth.")
+        return out
+
     def look(self) -> R.Look:
         return R.Look.from_settings(self.settings.get())
 
@@ -191,6 +207,8 @@ class Booth:
                 "snap_mode": s["snap_mode"],
                 "stickers_on": s["stickers_enabled"],
                 "sticker_max": s["sticker_max"],
+                "privacy_on": bool(s["privacy_notice"]),
+                "privacy": self.privacy_paragraphs(s) if s["privacy_notice"] else [],
                 "camera_error": self.preview.error,
                 "rotate": s["rotate"],
                 "mirror": s["mirror"],
@@ -287,14 +305,14 @@ class Booth:
         self._start_vision(photo, people, s)
 
     def _vision_ready(self, s) -> bool:
-        return bool(s.get("smart_roast")) and (s["vision_provider"] == "mock" or self.vision_key.has_key())
+        return bool(s.get("smart_roast")) and (s["vision_provider"] == "mock" or self.vision_key.has_key(s["vision_provider"]))
 
     def _start_vision(self, photo, people, s):
         """Begin the online photo check while the customer looks at the review screen."""
         handle = None
         if self._vision_ready(s) and self.vision_limit.take(s["vision_daily_limit"]):
             handle = {"done": threading.Event(), "result": None, "t0": time.monotonic()}
-            args = dict(people=people, provider=s["vision_provider"], key=self.vision_key.get(),
+            args = dict(people=people, provider=s["vision_provider"], key=self.vision_key.get(s["vision_provider"]),
                         model=s["vision_model"], timeout=float(s["vision_timeout"]),
                         base_url=self.vision_base_url, prompt=s["vision_prompt"])
             tile = photo.copy()

@@ -30,7 +30,19 @@ from PIL import Image
 API_URL = "https://api.anthropic.com"
 API_VERSION = "2023-06-01"
 DEFAULT_MODEL = "claude-haiku-5-5"
-PROVIDERS = ("anthropic", "mock")
+PROVIDERS = ("anthropic", "openai", "deepseek", "mock")
+PROVIDER_LABEL = {"anthropic": "Claude (Anthropic)", "openai": "GPT (OpenAI)", "deepseek": "DeepSeek", "mock": "Test (no internet)"}
+PROVIDER_MODEL = {"anthropic": DEFAULT_MODEL, "openai": "gpt-5-mini", "deepseek": "deepseek-flash", "mock": "mock"}
+PROVIDER_URL = {"anthropic": API_URL, "openai": "https://api.openai.com", "deepseek": "https://api.deepseek.com"}
+
+
+def effective_model(provider: str, model: str) -> str:
+    """A model name from another provider (e.g. 'claude-...' left over after switching to GPT) falls back to the provider's default."""
+    model = (model or "").strip()
+    if not model or (provider != "anthropic" and model.startswith("claude")) \
+            or (provider == "anthropic" and not model.startswith("claude")):
+        return PROVIDER_MODEL.get(provider, model)
+    return model
 MAX_LINES = 3
 MIN_LEN, MAX_LEN = 12, 72
 MAX_SIDE = 512                      # the photo is shrunk before it leaves the machine
@@ -168,6 +180,49 @@ def call_anthropic(jpeg: bytes, people: int | None, key: str, model: str,
         raise VisionError("unreadable reply") from None
 
 
+def call_openai_compatible(jpeg: bytes, people: int | None, key: str, model: str, timeout: float,
+                           base_url: str, system: str, provider: str):
+    """OpenAI and DeepSeek share the Chat Completions format. Returns (reply text, (prompt tokens, completion tokens))."""
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")}},
+                {"type": "text", "text": f"Number of people the customers said are in the photo: "
+                                         f"{people if people else 'unknown'}. Write the receipt lines now."}]}],
+    }
+    if provider == "openai":
+        payload["max_completion_tokens"] = 1200       # GPT-5 style models count their thinking tokens too
+    else:
+        payload["max_tokens"] = 400
+    req = urllib.request.Request(
+        base_url.rstrip("/") + "/chat/completions" if provider == "deepseek" else base_url.rstrip("/") + "/v1/chat/completions",
+        data=json.dumps(payload).encode("utf-8"), method="POST",
+        headers={"Authorization": "Bearer " + key, "content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read(MAX_REPLY_BYTES + 1)
+    except urllib.error.HTTPError as e:
+        hint = {400: "the service refused the request (is the model name right and does it accept pictures?)",
+                401: "the API key was refused", 402: "no credit left", 403: "the API key has no access",
+                404: "model or address not found", 429: "too many requests or no credit"}.get(e.code, "")
+        raise VisionError(f"service answered {e.code}" + (f" ({hint})" if hint else "")) from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise VisionError("no internet or the service did not answer in time") from None
+    if len(raw) > MAX_REPLY_BYTES:
+        raise VisionError("reply too large")
+    try:
+        data = json.loads(raw.decode("utf-8"))
+        msg = data["choices"][0]["message"]["content"]
+        if isinstance(msg, list):
+            msg = "".join(p.get("text", "") for p in msg if isinstance(p, dict))
+        u = data.get("usage") or {}
+        return str(msg or ""), (int(u.get("prompt_tokens", 0) or 0), int(u.get("completion_tokens", 0) or 0))
+    except (ValueError, AttributeError, TypeError, KeyError, IndexError):
+        raise VisionError("unreadable reply") from None
+
+
 def call_mock(jpeg: bytes, people: int | None, *a, **k):
     """Offline stand-in for tests and the demo: fixed, harmless lines."""
     return json.dumps({"items": [
@@ -187,7 +242,7 @@ class Result:
 
 def analyze(photo: Image.Image, *, people: int | None, provider: str, key: str,
             model: str = DEFAULT_MODEL, timeout: float = 8.0,
-            base_url: str = API_URL, prompt: str = "") -> Result:
+            base_url: str | None = None, prompt: str = "") -> Result:
     """Never raises. Empty lines + an error text when anything goes wrong."""
     used = (0, 0)
     try:
@@ -197,7 +252,13 @@ def analyze(photo: Image.Image, *, people: int | None, provider: str, key: str,
         elif provider == "anthropic":
             if not key:
                 raise VisionError("no API key saved")
-            text, used = call_anthropic(jpeg, people, key, model, timeout, base_url, build_prompt(prompt))
+            text, used = call_anthropic(jpeg, people, key, effective_model(provider, model), timeout,
+                                        base_url or API_URL, build_prompt(prompt))
+        elif provider in ("openai", "deepseek"):
+            if not key:
+                raise VisionError("no API key saved")
+            text, used = call_openai_compatible(jpeg, people, key, effective_model(provider, model), timeout,
+                                                base_url or PROVIDER_URL[provider], build_prompt(prompt), provider)
         else:
             raise VisionError("unknown provider")
         lines, sent = _parse(text)
@@ -239,37 +300,58 @@ def _atomic_write(path: Path, data: dict) -> None:
 
 
 class KeyStore:
-    """API key on its own file. get() is for the server only; the browser only learns has_key."""
+    """API keys on their own file, one per provider. get() is for the server only; the browser only learns has_key.
+    File: {"key": <Claude key>, "keys": {"openai": ..., "deepseek": ...}} (the old one-key file still works)."""
 
     def __init__(self, path):
         self.path = Path(path)
 
-    def get(self) -> str:
+    def _read(self) -> dict:
         try:
-            k = json.loads(self.path.read_text(encoding="utf-8")).get("key", "")
-            return k if isinstance(k, str) else ""
-        except (OSError, ValueError, AttributeError):
-            return ""
+            d = json.loads(self.path.read_text(encoding="utf-8"))
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
 
-    def has_key(self) -> bool:
-        return bool(self.get())
+    def get(self, provider: str = "anthropic") -> str:
+        d = self._read()
+        k = d.get("key", "") if provider == "anthropic" else (d.get("keys") or {}).get(provider, "")
+        return k if isinstance(k, str) else ""
 
-    def set(self, key: str) -> None:
+    def has_key(self, provider: str = "anthropic") -> bool:
+        return bool(self.get(provider))
+
+    def set(self, key: str, provider: str = "anthropic") -> None:
         if not isinstance(key, str):
             raise ValueError("key must be text")
+        if provider not in ("anthropic", "openai", "deepseek"):
+            raise ValueError("unknown provider")
         key = key.strip()
         if not key:
-            self.clear()
+            self.clear(provider)
             return
         if not (20 <= len(key) <= 300) or not re.fullmatch(r"[A-Za-z0-9_\-]+", key):
             raise ValueError("That does not look like an API key (letters, digits, - and _ only).")
-        _atomic_write(self.path, {"key": key})
+        d = self._read()
+        if provider == "anthropic":
+            d["key"] = key
+        else:
+            d.setdefault("keys", {})[provider] = key
+        _atomic_write(self.path, d)
 
-    def clear(self) -> None:
-        try:
-            self.path.unlink()
-        except FileNotFoundError:
-            pass
+    def clear(self, provider: str = "anthropic") -> None:
+        d = self._read()
+        if provider == "anthropic":
+            d.pop("key", None)
+        else:
+            (d.get("keys") or {}).pop(provider, None)
+        if d.get("key") or any((d.get("keys") or {}).values()):
+            _atomic_write(self.path, d)
+        else:
+            try:
+                self.path.unlink()
+            except FileNotFoundError:
+                pass
 
 
 class DailyLimit:

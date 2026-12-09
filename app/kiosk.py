@@ -292,18 +292,22 @@ class App:
             "lan_ips": lan_ips(),
             "copy_server": {"error": self.copy_runner.error},
             "camera_error": self.booth.preview.error, "camera_note": self.booth.preview.note,
-            "vision": {"has_key": self.booth.vision_key.has_key(),
+            "vision": {"has_key": self.booth.vision_key.has_key(self.settings.get()["vision_provider"]),
+                       "has_keys": {p: self.booth.vision_key.has_key(p) for p in ("anthropic", "openai", "deepseek")},
+                       "providers": [[p, __import__("vision").PROVIDER_LABEL[p], __import__("vision").PROVIDER_MODEL[p]]
+                                     for p in ("anthropic", "openai", "deepseek")],
                        "calls_today": self.booth.vision_limit.today(),
                        "last_error": self.booth.vision_error,
                        "log": list(self.booth.vision_log),
                        "tokens_in": self.booth.vision_tokens[0], "tokens_out": self.booth.vision_tokens[1],
                        "default_prompt": __import__("vision").DEFAULT_STYLE},
+            "privacy_default": self.booth.privacy_paragraphs({**self.settings.get(), "privacy_text": ""}),
         }
 
     def admin_settings(self, body: dict) -> dict:
-        if body.get("smart_roast") is True and not self.booth.vision_key.has_key() \
-                and body.get("vision_provider", self.settings.get()["vision_provider"]) != "mock":
-            raise ValueError("Save the API key first, then turn Smart roast on")
+        prov = body.get("vision_provider", self.settings.get()["vision_provider"])
+        if body.get("smart_roast") is True and prov != "mock" and not self.booth.vision_key.has_key(prov):
+            raise ValueError("Save the API key for the chosen service first, then turn Smart roast on")
         self.settings.update(body)
         self.booth.apply_settings()
         if "win_autostart" in body and sys.platform == "win32":
@@ -386,8 +390,9 @@ class App:
 
     def admin_vision_key(self, body: dict) -> dict:
         """Save (or with an empty key, remove) the online-analysis key. The key is never sent back."""
-        self.booth.vision_key.set(body.get("key", ""))
-        if not self.booth.vision_key.has_key():
+        prov = body.get("provider") or self.settings.get()["vision_provider"]
+        self.booth.vision_key.set(body.get("key", ""), prov)
+        if prov == self.settings.get()["vision_provider"] and not self.booth.vision_key.has_key(prov):
             self.settings.update({"smart_roast": False})
         return self.admin_state()
 
@@ -396,12 +401,12 @@ class App:
         import receipt as R
         import vision as V
         s = self.settings.get()
-        if s["vision_provider"] != "mock" and not self.booth.vision_key.has_key():
-            raise ValueError("Save the API key first")
+        if s["vision_provider"] != "mock" and not self.booth.vision_key.has_key(s["vision_provider"]):
+            raise ValueError("Save the API key for the chosen service first")
         if not self.booth.vision_limit.take(s["vision_daily_limit"]):
             raise ValueError("Daily limit reached")
         res = V.analyze(R.demo_photo(), people=2, provider=s["vision_provider"],
-                        key=self.booth.vision_key.get(), model=s["vision_model"],
+                        key=self.booth.vision_key.get(s["vision_provider"]), model=s["vision_model"],
                         timeout=float(s["vision_timeout"]) + 4, base_url=self.booth.vision_base_url,
                         prompt=s["vision_prompt"])
         self.booth.vision_error = res.error if not res.lines else ""

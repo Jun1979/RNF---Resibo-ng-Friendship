@@ -54,8 +54,8 @@ DEFAULTS: dict = {
     "vision_daily_limit": 300,    # most online checks per day (0 = no limit)
     "vision_prompt": "",          # owner's own style text for the online check; empty = the built-in text (safety rules are always added)
     "vision_mark": False,         # testing aid: print "*" before each smart-roast item so the owner can see which ones are online
-    "photo_brightness": 0,        # -50..50
-    "photo_contrast": 0,          # -50..50
+    "photo_brightness": 20,       # -50..50 (20 and -10 tested on the real printer: dark webcams print too dark otherwise)
+    "photo_contrast": -10,        # -50..50
     "photo_local": 100,           # 0..100 local contrast (0 = off)
     "photo_sharpen": 70,          # 0..100
     "photo_lift": True,           # auto-brighten dark photos
@@ -63,6 +63,8 @@ DEFAULTS: dict = {
     "item_one_line": False,       # off: long joke items wrap to 2-3 lines (on = shrink to one line)
     "paper_width": 576,           # 576 = 80 mm paper, 384 = 58 mm paper
     "theme": "",
+    "privacy_notice": True,       # show "what this booth collects" after Tap to start; the customer must agree to continue
+    "privacy_text": "",           # owner's own notice (one paragraph per line); empty = the built-in text
     "mirror": True,               # the live view is mirrored (like a selfie)
     "mirror_output": False,       # the photo itself (review screen, print, digital copy) is mirrored too
     "countdown": 3,
@@ -179,13 +181,25 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
                 raise ValueError("photo_dither: floyd, atkinson, ordered or threshold")
             out[key] = v
         elif key == "vision_provider":
-            if v not in ("anthropic", "mock"):
-                raise ValueError("vision_provider: anthropic")
+            if v not in ("anthropic", "openai", "deepseek", "mock"):
+                raise ValueError("vision_provider: anthropic, openai or deepseek")
             out[key] = v
         elif key == "vision_model":
-            out[key] = _text(v, key, 60, allow_empty=False)
-            if not re.fullmatch(r"[A-Za-z0-9._:\-]+", out[key]):
+            out[key] = _text(v, key, 60, allow_empty=True)       # empty = the provider's default model
+            if out[key] and not re.fullmatch(r"[A-Za-z0-9._:\-]+", out[key]):
                 raise ValueError("vision_model: letters, digits and . _ : - only")
+        elif key == "privacy_notice":
+            out[key] = _bool(v, key)
+        elif key == "privacy_text":
+            if not isinstance(v, str):
+                raise ValueError("privacy_text: must be text")
+            paras = [" ".join(p.split()) for p in v.replace("\r", "").split("\n")]
+            v2 = "\n".join(p for p in paras if p)
+            if any(ord(c) < 32 and c != "\n" for c in v2):
+                raise ValueError("privacy_text: control characters not allowed")
+            if len(v2) > 1500:
+                raise ValueError("privacy_text: too long (max 1500)")
+            out[key] = v2
         elif key == "vision_prompt":
             out[key] = _text(v, key, 1500)
         elif key == "vision_timeout":

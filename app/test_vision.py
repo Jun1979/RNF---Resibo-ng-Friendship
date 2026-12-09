@@ -356,3 +356,99 @@ def test_booth_counts_tokens(bench):
     session(b)
     assert b.vision_tokens == [0, 0] or b.vision_tokens[0] >= 0
     assert fake.calls[0]["body"]["system"].startswith("Joke about colours")
+
+
+def _chat_reply(lines, pt=300, ct=40):
+    return json.dumps({"choices": [{"message": {"role": "assistant", "content": json.dumps({"items": lines})}}],
+                       "usage": {"prompt_tokens": pt, "completion_tokens": ct}})
+
+
+@pytest.mark.parametrize("provider,path,model,tok_key", [
+    ("openai", "/v1/chat/completions", "gpt-5-mini", "max_completion_tokens"),
+    ("deepseek", "/chat/completions", "deepseek-flash", "max_tokens"),
+])
+def test_openai_style_providers(fake, provider, path, model, tok_key):
+    fake.reply = _chat_reply(["Ilaw na parang pang-teleserye", "Pose na may sariling theme song"])
+    res = V.analyze(photo(), people=2, provider=provider, key=KEY, model="claude-haiku-5-5",
+                    timeout=5, base_url=fake.url, prompt="Joke about colours")
+    c = fake.calls[0]
+    assert c["path"] == path and c["headers"]["Authorization"] == "Bearer " + KEY
+    assert c["body"]["model"] == model                       # a leftover Claude model name falls back to the default
+    assert tok_key in c["body"]
+    sys_msg, user = c["body"]["messages"]
+    assert sys_msg["role"] == "system" and sys_msg["content"].startswith("Joke about colours")
+    assert "NEVER mention or guess" in sys_msg["content"]
+    img = user["content"][0]["image_url"]["url"]
+    assert img.startswith("data:image/jpeg;base64,") and len(img) < 200_000
+    assert len(res.lines) == 2 and (res.tokens_in, res.tokens_out) == (300, 40)
+
+
+def test_owner_model_name_is_kept(fake):
+    fake.reply = _chat_reply(["Ilaw na parang pang-teleserye"])
+    V.analyze(photo(), people=1, provider="openai", key=KEY, model="gpt-5.4-mini", timeout=5, base_url=fake.url)
+    assert fake.calls[0]["body"]["model"] == "gpt-5.4-mini"
+
+
+@pytest.mark.parametrize("status,word", [(401, "refused"), (402, "credit"), (400, "model name")])
+def test_openai_style_errors_are_explained(fake, status, word):
+    fake.status = status
+    r = V.analyze(photo(), people=1, provider="deepseek", key=KEY, timeout=5, base_url=fake.url)
+    assert not r.lines and word in r.error and KEY not in r.error
+
+
+def test_openai_style_bad_reply_is_empty_not_a_crash(fake):
+    fake.reply = json.dumps({"choices": []})
+    r = V.analyze(photo(), people=1, provider="openai", key=KEY, timeout=5, base_url=fake.url)
+    assert not r.lines and r.error
+
+
+def test_one_key_per_service_and_old_file_still_works(tmp_path):
+    p = tmp_path / "vision_key.json"
+    p.write_text(json.dumps({"key": KEY}))                    # file written by an earlier version
+    ks = V.KeyStore(p)
+    assert ks.get() == KEY and not ks.has_key("openai")
+    ks.set("sk-" + "o" * 30, "openai"); ks.set("sk-" + "d" * 30, "deepseek")
+    assert ks.get("openai").endswith("o" * 30) and ks.get("deepseek").endswith("d" * 30) and ks.get() == KEY
+    ks.clear("openai")
+    assert not ks.has_key("openai") and ks.has_key("deepseek") and ks.has_key()
+    if os.name == "posix":
+        assert oct(p.stat().st_mode & 0o777) == "0o600"
+    with pytest.raises(ValueError):
+        ks.set(KEY, "evil")
+
+
+def test_booth_uses_the_chosen_services_key(bench):
+    b, st, fake, d, seen = bench
+    b.vision_key.set("sk-" + "o" * 30, "openai")
+    fake.reply = _chat_reply(["Ilaw na parang pang-teleserye", "Pose na may sariling theme song"])
+    st.update({"smart_roast": True, "vision_provider": "openai", "vision_model": ""})
+    session(b)
+    assert fake.calls[0]["headers"]["Authorization"] == "Bearer sk-" + "o" * 30
+    assert fake.calls[0]["body"]["model"] == "gpt-5-mini" and seen["lead"]
+
+
+def test_privacy_notice_text_follows_the_settings(bench):
+    b, st, fake, d, seen = bench
+    base = b.public_state()
+    assert base["privacy_on"] and any("does not keep your photo" in t for t in base["privacy"])
+    assert not any("internet" in t for t in base["privacy"]) and not any("QR" in t for t in base["privacy"])
+    b.vision_key.set(KEY)
+    st.update({"smart_roast": True, "copy_enabled": True, "copy_ttl_minutes": 7})
+    txt = " ".join(b.public_state()["privacy"])
+    assert "sent over the internet to Claude" in txt and "7 minutes" in txt
+    st.update({"vision_provider": "deepseek"})
+    b.vision_key.set("sk-" + "d" * 30, "deepseek")
+    assert "DeepSeek" in " ".join(b.public_state()["privacy"])
+    st.update({"privacy_text": "Line one\n\n  Line   two  "})
+    assert b.public_state()["privacy"] == ["Line one", "Line two"]
+    st.update({"privacy_notice": False})
+    s = b.public_state()
+    assert s["privacy_on"] is False and s["privacy"] == []
+
+
+def test_privacy_settings_validate(tmp_path):
+    st = Settings(tmp_path)
+    assert st.get()["privacy_notice"] is True and st.get()["privacy_text"] == ""
+    for bad in ({"privacy_text": "x" * 1501}, {"privacy_text": 5}, {"privacy_notice": "yes"}):
+        with pytest.raises(ValueError):
+            st.update(bad)

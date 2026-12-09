@@ -205,3 +205,9 @@ Business and content:
 
 ## Mirror settings
 - Admin > Camera now has two switches: "Mirror the live view" (selfie-style preview, on by default) and "Also mirror the photo itself" (review picture, print, digital copy; OFF by default so signs and shirt text print readable). Before, one switch mirrored both, which printed reversed text. Stickers keep the spot the customer chose on the live view in either combination (tested).
+
+## AI service choice, privacy notice, tuned photo defaults
+- Photo tone defaults are now brightness 20 and contrast -10 (local contrast 100, sharpness 70), the values the owner tuned on the real printer; dark webcams printed too dark before.
+- Smart roast service is selectable in Admin > Camera: Claude (Anthropic), GPT (OpenAI) or DeepSeek, each with its own saved key and an editable model name (empty = default: claude-haiku-5-5, gpt-5-mini, deepseek-flash). OpenAI and DeepSeek use the Chat Completions format with the photo as a base64 image. A model name left over from another service falls back to the default. "Save and test with the sample picture" saves first.
+- Checked in the vendors' docs (web search, Dec 2026): DeepSeek now accepts images on deepseek-flash through api.deepseek.com; OpenAI chat models accept base64 images. NOT verified with real keys: model names, per-call cost, answer quality, speed. Older DeepSeek models were text-only; if DeepSeek answers 400, the model name is the first thing to check.
+- Privacy notice: after Tap to start the customer must tap "I agree, continue" (or "No thanks", which ends the turn and refunds coin credit). The built-in text follows the real settings (photo taken at Snap, not stored, digital copy minutes, online jokes service name, children). The owner can turn it off or write their own in Admin > Business > Privacy notice. This is a plain notice, not legal advice: check Philippine Data Privacy Act obligations for your use before selling.

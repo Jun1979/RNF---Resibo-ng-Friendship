@@ -258,8 +258,8 @@ def tile_height(photo: Image.Image, w: int) -> int:
 @dataclass(frozen=True)
 class PhotoTune:
     """Owner's photo controls. The defaults print exactly like before the controls existed."""
-    brightness: int = 0        # -50..50
-    contrast: int = 0          # -50..50 (extra, on top of the automatic stretch)
+    brightness: int = 20       # -50..50 (default tuned on the real printer)
+    contrast: int = -10        # -50..50 (extra, on top of the automatic stretch)
     local: int = 100           # 0..100 local contrast (CLAHE); 0 = off
     sharpen: int = 70          # 0..100 (UnsharpMask percent)
     lift: bool = True          # automatically brighten dark photos
