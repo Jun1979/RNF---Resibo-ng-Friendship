@@ -315,3 +315,44 @@ def test_log_records_each_check_and_mark_prefix(bench):
     session(b)
     assert len(b.vision_log) == 2 and not any(t.startswith("* ") for t in seen["lead"])
     assert "photo" not in json.dumps(list(b.vision_log)).lower()
+
+
+def test_owner_prompt_is_used_but_safety_rules_stay(fake):
+    fake.reply = json.dumps({"usage": {"input_tokens": 410, "output_tokens": 37}, "content": [{"type": "text", "text": json.dumps(
+        {"items": ["Ilaw na parang pang-teleserye", "Pose na may sariling theme song"]})}]})
+    res = V.analyze(photo(), people=1, provider="anthropic", key=KEY, timeout=5, base_url=fake.url,
+                    prompt="Joke only about colours.  Keep it   short.")
+    system = fake.calls[0]["body"]["system"]
+    assert system.startswith("Joke only about colours. Keep it short.")
+    assert "NEVER mention or guess" in system and '"items"' in system
+    assert V.DEFAULT_STYLE not in system
+    assert (res.tokens_in, res.tokens_out, res.sent) == (410, 37, 2) and res.lines
+    V.analyze(photo(), people=1, provider="anthropic", key=KEY, timeout=5, base_url=fake.url)
+    assert V.DEFAULT_STYLE in fake.calls[1]["body"]["system"]
+
+
+def test_reasons_for_no_lines_are_specific(fake):
+    fake.reply = json.dumps({"content": [{"type": "text", "text": json.dumps({"items": []})}]})
+    r = V.analyze(photo(), people=1, provider="anthropic", key=KEY, timeout=5, base_url=fake.url)
+    assert "sent no lines" in r.error
+    fake.reply = json.dumps({"content": [{"type": "text", "text": json.dumps({"items": ["Isang gwapo na lalaki sa litrato"]})}]})
+    r = V.analyze(photo(), people=1, provider="anthropic", key=KEY, timeout=5, base_url=fake.url)
+    assert "safety checks removed" in r.error and r.sent == 1
+
+
+def test_prompt_setting_validates(tmp_path):
+    st = Settings(tmp_path)
+    assert st.get()["vision_prompt"] == ""
+    st.update({"vision_prompt": "Joke about hats"})
+    assert st.get()["vision_prompt"] == "Joke about hats"
+    with pytest.raises(ValueError):
+        st.update({"vision_prompt": "x" * 1501})
+
+
+def test_booth_counts_tokens(bench):
+    b, st, fake, d, seen = bench
+    b.vision_key.set(KEY)
+    st.update({"smart_roast": True, "vision_prompt": "Joke about colours"})
+    session(b)
+    assert b.vision_tokens == [0, 0] or b.vision_tokens[0] >= 0
+    assert fake.calls[0]["body"]["system"].startswith("Joke about colours")

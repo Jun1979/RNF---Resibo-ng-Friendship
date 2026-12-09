@@ -52,6 +52,7 @@ DEFAULTS: dict = {
     "vision_model": "claude-haiku-5-5",
     "vision_timeout": 8,          # seconds the receipt waits for the online answer before printing without it
     "vision_daily_limit": 300,    # most online checks per day (0 = no limit)
+    "vision_prompt": "",          # owner's own style text for the online check; empty = the built-in text (safety rules are always added)
     "vision_mark": False,         # testing aid: print "*" before each smart-roast item so the owner can see which ones are online
     "photo_brightness": 0,        # -50..50
     "photo_contrast": 0,          # -50..50
@@ -184,6 +185,8 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             out[key] = _text(v, key, 60, allow_empty=False)
             if not re.fullmatch(r"[A-Za-z0-9._:\-]+", out[key]):
                 raise ValueError("vision_model: letters, digits and . _ : - only")
+        elif key == "vision_prompt":
+            out[key] = _text(v, key, 1500)
         elif key == "vision_timeout":
             out[key] = _int(v, key, 3, 20)
         elif key == "vision_daily_limit":

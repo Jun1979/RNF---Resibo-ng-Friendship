@@ -282,7 +282,9 @@ class App:
             "vision": {"has_key": self.booth.vision_key.has_key(),
                        "calls_today": self.booth.vision_limit.today(),
                        "last_error": self.booth.vision_error,
-                       "log": list(self.booth.vision_log)},
+                       "log": list(self.booth.vision_log),
+                       "tokens_in": self.booth.vision_tokens[0], "tokens_out": self.booth.vision_tokens[1],
+                       "default_prompt": __import__("vision").DEFAULT_STYLE},
         }
 
     def admin_settings(self, body: dict) -> dict:
@@ -387,9 +389,11 @@ class App:
             raise ValueError("Daily limit reached")
         res = V.analyze(R.demo_photo(), people=2, provider=s["vision_provider"],
                         key=self.booth.vision_key.get(), model=s["vision_model"],
-                        timeout=float(s["vision_timeout"]) + 4, base_url=self.booth.vision_base_url)
+                        timeout=float(s["vision_timeout"]) + 4, base_url=self.booth.vision_base_url,
+                        prompt=s["vision_prompt"])
         self.booth.vision_error = res.error if not res.lines else ""
-        return {"lines": res.lines, "error": res.error}
+        self.booth.note_tokens(res)
+        return {"lines": res.lines, "error": res.error, "tokens_in": res.tokens_in, "tokens_out": res.tokens_out}
 
     def admin_photo_preview(self, body: dict) -> dict:
         """The photo as it will print with the values on screen (not saved). Uses the live camera, else the sample picture."""

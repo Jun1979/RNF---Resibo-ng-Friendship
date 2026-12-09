@@ -454,6 +454,9 @@ function smartRoastCard() {
     ph: v.has_key ? "A key is saved. Paste a new one to replace it." : "Paste the key here"});
   const wait = fNum("Wait for the online answer (seconds)", st.vision_timeout, 3, 20);
   const limit = fNum("Most online checks per day (0 = no limit)", st.vision_daily_limit, 0, 100000);
+  const dflt = v.default_prompt || "";
+  const prompt = h("textarea", {rows: 8, maxlength: 1500, style: "width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px"});
+  prompt.value = st.vision_prompt || dflt;
   const mark = fChk("Testing: print a * before each smart-roast item so you can see which lines came from the online check", st.vision_mark);
   const out = h("div", {id: "roastOut"});
   return card("Smart roast (online)",
@@ -463,20 +466,23 @@ function smartRoastCard() {
     h("div", {class: "ctrl"},
       h("button", {class: "ghost", hidden: !v.has_key, onclick: () => run(async () => { A = await api("/api/admin/vision/key", {key: ""}); show(); }, "Key removed")}, "Remove saved key")),
     wait.el, limit.el, mark.el,
-    h("p", {class: "hint"}, "Online checks today: " + v.calls_today),
+    h("label", {class: "f"}, "What the AI is asked to do (your own words; max 1500 letters). Rules about not judging looks, age, race, religion and so on are always added and cannot be removed."),
+    prompt,
+    h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { prompt.value = dflt; }}, "Use the built-in text")),
+    h("p", {class: "hint"}, "Online checks today: " + v.calls_today + " | Tokens used since the booth started: " + (v.tokens_in || 0) + " in, " + (v.tokens_out || 0) + " out"),
     v.last_error ? h("p", {class: "bad"}, "Last problem: " + v.last_error) : "",
     h("div", {class: "grp"}, "Recent online checks (kept until the booth restarts; no photos)"),
-    (v.log && v.log.length) ? h("ul", {}, v.log.map(e => h("li", {}, `${e.at} | ${e.ok ? "worked" : "FAILED"} | ${e.seconds}s | ` + (e.ok ? e.lines.join(" / ") : e.error)))) : h("p", {class: "hint"}, "No checks yet. After a customer prints, the result shows here."),
+    (v.log && v.log.length) ? h("ul", {}, v.log.map(e => h("li", {}, `${e.at} | ${e.ok ? "worked" : "FAILED"} | ${e.seconds}s | ${e.tin || 0} in/${e.tout || 0} out | ` + (e.ok ? e.lines.join(" / ") : e.error)))) : h("p", {class: "hint"}, "No checks yet. After a customer prints, the result shows here."),
     h("div", {class: "ctrl"},
       h("button", {class: "primary", onclick: () => run(async () => {
         if (key.get().trim()) A = await api("/api/admin/vision/key", {key: key.get().trim()});
-        A = await api("/api/admin/settings", {smart_roast: on.get(), vision_timeout: wait.get(), vision_daily_limit: limit.get(), vision_mark: mark.get()});
+        A = await api("/api/admin/settings", {smart_roast: on.get(), vision_timeout: wait.get(), vision_daily_limit: limit.get(), vision_mark: mark.get(), vision_prompt: prompt.value.trim() === dflt.trim() ? "" : prompt.value});
         show();
       }, "Saved")}, "Save"),
       h("button", {class: "ghost", onclick: () => run(async () => {
         out.replaceChildren(h("p", {class: "hint"}, "Asking the online service..."));
         const r = await api("/api/admin/vision/test", {});
-        out.replaceChildren(r.lines.length ? h("ul", {}, r.lines.map(t => h("li", {}, t))) : h("p", {class: "bad"}, "No lines: " + (r.error || "nothing came back")));
+        out.replaceChildren(r.lines.length ? h("ul", {}, r.lines.map(t => h("li", {}, t))) : h("p", {class: "bad"}, "No lines: " + (r.error || "nothing came back")), h("p", {class: "hint"}, "Tokens: " + (r.tokens_in || 0) + " in, " + (r.tokens_out || 0) + " out"));
         A = await api("/api/admin/state");
       })}, "Test with the sample picture")),
     out);

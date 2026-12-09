@@ -36,15 +36,29 @@ MIN_LEN, MAX_LEN = 12, 72
 MAX_SIDE = 512                      # the photo is shrunk before it leaves the machine
 MAX_REPLY_BYTES = 200_000
 
-SYSTEM_PROMPT = """You write jokes for a friendly Philippine "Friendship Receipt" photo booth. You get one photo of customers. Write up to 3 short lines that read like items bought on a sari-sari store receipt. Base each line on something clearly visible and harmless: clothing colours and types, caps or hats, bags, drinks or food, props, how many people there are and how they stand or pose, a facial expression like smiling or laughing, the place, the lighting, objects behind them.
+DEFAULT_STYLE = (
+    'You write jokes for a friendly Philippine "Friendship Receipt" photo booth. You get one photo of customers. '
+    'Write 3 short lines that read like items bought on a sari-sari store receipt. Joke about anything clearly visible '
+    'and harmless: clothing, caps, glasses, bags, drinks or food, props, how many people there are and how they stand '
+    'or pose, a facial expression like smiling or a serious face, the place, the lighting (even when it is dim or dark), '
+    'objects behind them, the camera angle, the mood of the shot. A funny photo is a good photo: when the picture is '
+    'plain or dim, joke about the lighting, the pose or the background and still write the lines. Return an empty list '
+    'only when the picture is completely black or unreadable.')
 
-Rules:
+# Always added after the owner's text, so editing the style can never remove these guards.
+FIXED_RULES = """Rules:
 - Tone: playful and kind. At most a light tease. Never mean.
 - Language: mostly English with a few Tagalog words (about 80% English, 20% Tagalog). Simple words.
 - Each line is 25 to 70 characters. No emojis, no hashtags, no quotation marks, no brand names, no text read from clothes or signs.
 - NEVER mention or guess: age, gender, race, skin, body shape, weight, attractiveness, hair loss, disability, health, pregnancy, religion, politics, relationships, or who anyone is. Do not compliment or judge how anyone looks. Do not name anyone.
-- If the photo is unclear, dark, empty or has nothing safe to joke about, return an empty list.
 - Reply with JSON only, nothing else: {"items": ["line 1", "line 2", "line 3"]}"""
+
+
+def build_prompt(style: str = "") -> str:
+    return (" ".join(str(style).split()) or DEFAULT_STYLE) + "\n\n" + FIXED_RULES
+
+
+SYSTEM_PROMPT = build_prompt()
 
 # Second safety net after the prompt. Not exhaustive: the prompt is the main guard.
 _BLOCK = re.compile(
@@ -66,18 +80,23 @@ class VisionError(Exception):
 # --------------------------------------------------------------------------
 def parse_observations(text: str) -> list[str]:
     """Take the model's reply, return up to 3 safe receipt lines (maybe none)."""
+    return _parse(text)[0]
+
+
+def _parse(text: str) -> tuple[list[str], int]:
+    """(safe lines, how many lines the model sent). The difference = removed by the checks."""
     if not isinstance(text, str):
-        return []
+        return [], 0
     m = re.search(r"\{.*\}", text, re.S)
     if not m:
-        return []
+        return [], 0
     try:
         data = json.loads(m.group(0))
     except ValueError:
-        return []
+        return [], 0
     raw = data.get("items") if isinstance(data, dict) else None
     if not isinstance(raw, list):
-        return []
+        return [], 0
     out: list[str] = []
     seen: set[str] = set()
     for it in raw:
@@ -97,7 +116,7 @@ def parse_observations(text: str) -> list[str]:
         out.append(s)
         if len(out) == MAX_LINES:
             break
-    return out
+    return out, len(raw)
 
 
 # --------------------------------------------------------------------------
@@ -113,11 +132,12 @@ def prep_jpeg(photo: Image.Image) -> bytes:
 
 
 def call_anthropic(jpeg: bytes, people: int | None, key: str, model: str,
-                   timeout: float, base_url: str = API_URL) -> str:
+                   timeout: float, base_url: str = API_URL, system: str = SYSTEM_PROMPT):
+    """Returns (reply text, (input tokens, output tokens))."""
     body = json.dumps({
         "model": model,
         "max_tokens": 400,
-        "system": SYSTEM_PROMPT,
+        "system": system,
         "messages": [{"role": "user", "content": [
             {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                          "data": base64.b64encode(jpeg).decode("ascii")}},
@@ -141,41 +161,53 @@ def call_anthropic(jpeg: bytes, people: int | None, key: str, model: str,
         raise VisionError("reply too large")
     try:
         data = json.loads(raw.decode("utf-8"))
-        return "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
+        u = data.get("usage") or {}
+        used = (int(u.get("input_tokens", 0) or 0), int(u.get("output_tokens", 0) or 0))
+        return "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text"), used
     except (ValueError, AttributeError, TypeError):
         raise VisionError("unreadable reply") from None
 
 
-def call_mock(jpeg: bytes, people: int | None, *a, **k) -> str:
+def call_mock(jpeg: bytes, people: int | None, *a, **k):
     """Offline stand-in for tests and the demo: fixed, harmless lines."""
     return json.dumps({"items": [
         "Kulay ng damit na pang-main character",
         "Pose na parang may sariling theme song",
-        "Background na pang-postcard (libre)"]})
+        "Background na pang-postcard (libre)"]}), (0, 0)
 
 
 @dataclass
 class Result:
     lines: list[str] = field(default_factory=list)
     error: str = ""
+    tokens_in: int = 0           # what the service reported for this check (0 when unknown)
+    tokens_out: int = 0
+    sent: int = 0                # lines the model sent before our safety checks
 
 
 def analyze(photo: Image.Image, *, people: int | None, provider: str, key: str,
             model: str = DEFAULT_MODEL, timeout: float = 8.0,
-            base_url: str = API_URL) -> Result:
+            base_url: str = API_URL, prompt: str = "") -> Result:
     """Never raises. Empty lines + an error text when anything goes wrong."""
+    used = (0, 0)
     try:
         jpeg = prep_jpeg(photo)
         if provider == "mock":
-            text = call_mock(jpeg, people)
+            text, used = call_mock(jpeg, people)
         elif provider == "anthropic":
             if not key:
                 raise VisionError("no API key saved")
-            text = call_anthropic(jpeg, people, key, model, timeout, base_url)
+            text, used = call_anthropic(jpeg, people, key, model, timeout, base_url, build_prompt(prompt))
         else:
             raise VisionError("unknown provider")
-        lines = parse_observations(text)
-        return Result(lines, "" if lines else "nothing safe to joke about in this photo")
+        lines, sent = _parse(text)
+        if lines:
+            why = ""
+        elif sent == 0:
+            why = "the AI answered but sent no lines (it found nothing to joke about, or the reply was unreadable)"
+        else:
+            why = f"the AI sent {sent} line(s) but the safety checks removed them all"
+        return Result(lines, why, used[0], used[1], sent)
     except VisionError as e:
         return Result([], str(e))
     except Exception as e:      # noqa: BLE001 - the receipt must still print

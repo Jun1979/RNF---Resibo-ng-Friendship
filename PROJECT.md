@@ -192,3 +192,9 @@ Business and content:
 - Admin > Camera > Smart roast: "Recent online checks" lists the last 20 checks (time, worked/FAILED, seconds, the lines or the error). Kept in memory only, no photos. Optional testing switch "print a * before each smart-roast item" so the owner sees which receipt lines came from the online check (turn off for customers).
 - Admin > Camera > Photo tone: brightness, contrast, local contrast, sharpness, auto-brighten, and dithering (Floyd-Steinberg, Atkinson, Ordered, Plain B/W), with a Preview (live camera, else sample), Save and Back to normal. Defaults print exactly like before (tested).
 - Not verified: how each dither looks on the real printer paper. Try Atkinson/Ordered on the Xprinter and pick by eye.
+
+## Smart roast: editable prompt, token counter, clearer reasons
+- First real online check worked (answer in about 3 s) but returned no lines: the old prompt told the AI to return nothing for dark or plain photos. The built-in style text is now looser (joke about lighting, pose, background; empty only if the picture is black/unreadable).
+- Admin > Camera > Smart roast has an editable "What the AI is asked to do" box (+ "Use the built-in text"). The safety rules (no age, gender, race, looks, religion...), tone/language/length and the JSON format are always appended after it, and the word filter still runs, so editing cannot remove them.
+- Token counter: per check and total since the booth started (in/out, as reported by the service). Tokens are billed even when no line comes back. Cost per token not verified here.
+- "No lines" now says why: the AI sent nothing, or the safety checks removed the lines it sent.

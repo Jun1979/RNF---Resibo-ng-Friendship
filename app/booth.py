@@ -115,6 +115,7 @@ class Booth:
         self.vision_limit = vision_mod.DailyLimit(self.dir / "vision_usage.json")
         self.vision_base_url = vision_mod.API_URL      # tests point this at a local fake server
         self.vision_log = collections.deque(maxlen=20)   # recent online checks (time, ok, seconds, lines, error); memory only
+        self.vision_tokens = [0, 0]                    # online-check tokens used since the booth started (in, out)
         self.vision_error = ""                         # last online-check problem, shown to the owner only
         self._vision = None
         self._reset()
@@ -293,7 +294,7 @@ class Booth:
             handle = {"done": threading.Event(), "result": None, "t0": time.monotonic()}
             args = dict(people=people, provider=s["vision_provider"], key=self.vision_key.get(),
                         model=s["vision_model"], timeout=float(s["vision_timeout"]),
-                        base_url=self.vision_base_url)
+                        base_url=self.vision_base_url, prompt=s["vision_prompt"])
             tile = photo.copy()
 
             def work():
@@ -318,18 +319,24 @@ class Booth:
         res = vision["result"]
         self.vision_error = res.error if not res.lines else ""
         self.counters.bump("vision_ok" if res.lines else "vision_fail")
-        self._log_vision(bool(res.lines), vision, list(res.lines), res.error or ("" if res.lines else "nothing came back"))
+        self.note_tokens(res)
+        self._log_vision(bool(res.lines), vision, list(res.lines), res.error or ("" if res.lines else "nothing came back"), res)
         return list(res.lines)
 
     @staticmethod
     def _mark(lines, s):
         return [("* " + t) for t in lines] if s.get("vision_mark") else list(lines)
 
-    def _log_vision(self, ok, vision, lines, error):
+    def note_tokens(self, res) -> None:
+        self.vision_tokens[0] += res.tokens_in
+        self.vision_tokens[1] += res.tokens_out
+
+    def _log_vision(self, ok, vision, lines, error, res=None):
         """Owner-only record of the last online checks (kept in memory; no photo is kept)."""
         self.vision_log.appendleft({"at": dt.datetime.now().strftime("%d %b %H:%M:%S"), "ok": bool(ok),
                                     "seconds": round(time.monotonic() - vision["t0"], 1),
-                                    "lines": [str(x) for x in lines][:3], "error": str(error or "")[:200]})
+                                    "lines": [str(x) for x in lines][:3], "error": str(error or "")[:200],
+                                    "tin": getattr(res, "tokens_in", 0), "tout": getattr(res, "tokens_out", 0)})
 
     def retake(self):
         """Go back to the live preview (counted when the next photo is taken)."""
