@@ -94,6 +94,8 @@ body:not([data-step="0"]):not([data-step="2"]) #steps{display:flex}
 .modes .btn{background:var(--paper);color:var(--ink);box-shadow:inset 0 0 0 .4vmin var(--line);font-size:clamp(24px,6vmin,52px);font-weight:800;line-height:1.05}
 .modes .btn:active{background:var(--blue);color:#fff;box-shadow:none} .modes .btn:active small{color:#dbe6ff}
 body.portrait .modes{flex-direction:column}
+.strip .modes{flex-direction:column;gap:1.6vmin;max-width:100%}
+.strip .modes .btn{min-height:14vmin}
 .tpls{display:flex;gap:2.4vmin;overflow-x:auto;max-width:100%;padding:1vmin 1vmin 2vmin;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
 .tpl{flex:none;scroll-snap-align:center;background:#fff;border:.5vmin solid var(--line,#d3dce8);border-radius:2vmin;padding:1.4vmin;
   display:flex;flex-direction:column;align-items:center;gap:.8vmin;font:inherit;color:var(--ink,#10213d);cursor:pointer}
@@ -221,12 +223,16 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
 
   <section class="screen col on" id="idle">
     <div class="strip">
-      <span class="tag">Official friendship receipt</span>
+      <span class="tag" id="idleTag">Official friendship receipt</span>
       <h1 id="title">Friendship Receipt</h1>
       <p>Solo, barkada, or the whole tropa.</p>
       <p class="small" id="bizLine"></p>
-      <hr class="perf">
-      <div class="total"><span>Total</span><span id="totalAmt">PRICELESS</span></div>
+      <div class="modes" id="idleModes" style="display:none">
+        <button class="btn" data-mode="friendship">Friendship Receipt<small>A funny receipt with your photo</small></button>
+        <button class="btn" data-mode="event">Photo Strip<small>Several photos on one strip</small></button>
+      </div>
+      <hr class="perf" id="idlePerf">
+      <div class="total" id="idleTotal"><span>Total</span><span id="totalAmt">PRICELESS</span></div>
       <p class="small" id="coinInfo"></p>
     <p class="small" id="demoNote">DEMO: runs in the browser only. No printer and no photo upload.</p>
       <button class="btn" id="startBtn">Tap to start</button>
@@ -618,6 +624,7 @@ function fit(){
 }
 function setRot(r){ r = [0, 90, 180, 270].includes(r) ? r : 0; if (r !== ROT || !$("stage").style.width){ ROT = r; fit(); } }
 addEventListener("resize", fit);
+let pendingMode = null;             // both types: the choice made on the first screen, applied after the notice
 let consented = false;             // the customer agreed to the privacy notice this turn
 let soloPick = false;              // solo confirmation is showing (server still in "people")
 
@@ -659,7 +666,13 @@ function render(){
   document.body.classList.toggle("ev", S.mode === "event");
   if (S.state !== "shoot") evKey = "";
   const biz = S.business || "";
-  $("title").textContent = S.edition === "event" ? (S.event_name || "Photo Strip") : "Friendship Receipt";
+  const both = S.edition === "both";               // both types: the first screen IS the two choices
+  $("title").textContent = S.edition === "event" ? (S.event_name || "Photo Strip") : both ? (S.business || "Photo Booth") : "Friendship Receipt";
+  $("idleModes").style.display = both ? "flex" : "none";
+  $("idlePerf").style.display = $("idleTotal").style.display = $("startBtn").style.display = both ? "none" : "";
+  $("idleTag").textContent = both ? "Tap what you want" : "Official friendship receipt";
+  $("bizLine").style.display = both ? "none" : "";
+  $("idleModes").querySelectorAll(".btn").forEach(b => b.disabled = !S.can_start);
   $("bizLine").textContent = biz ? "at " + biz : "";
   let info = "";
   if (S.require_coin){
@@ -682,13 +695,14 @@ function render(){
   if (S.error) banner(S.error);
 
   switch (S.state){
-    case "idle": consented = false; soloPick = false; show("idle"); counting = false; clearTimeout(autoEnd); autoEnd = null; break;
+    case "idle": pendingMode = null; consented = false; soloPick = false; show("idle"); counting = false; clearTimeout(autoEnd); autoEnd = null; break;
     case "mode": case "template": case "people":
       if (S.privacy_on && !consented){
         const box = $("noticeText"), sig = JSON.stringify(S.privacy);
         if (box.dataset.sig !== sig){ box.dataset.sig = sig; box.replaceChildren(...S.privacy.map(t => { const p = document.createElement("p"); p.textContent = t; return p; })); }
         show("notice");
-      } else if (S.state === "mode") show("mode");
+      } else if (S.state === "mode" && pendingMode) { const m = pendingMode; pendingMode = null; act("mode", {mode: m}); }
+      else if (S.state === "mode") show("mode");
       else if (S.state === "template") { buildTpls(); show("template"); }
       else show(soloPick ? "solo" : "people");
       break;
@@ -874,6 +888,7 @@ async function poll(){
 }
 
 // --- buttons
+$("idleModes").querySelectorAll(".btn").forEach(b => b.onclick = () => { pendingMode = b.dataset.mode; consented = false; act("start"); });
 $("startBtn").onclick = () => { consented = false; act("start"); };
 $("noticeYes").onclick = () => { consented = true; render(); };
 $("noticeNo").onclick = () => { consented = false; act("end"); };
