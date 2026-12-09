@@ -53,9 +53,20 @@ def get(tid: str) -> dict:
     return BY_ID[tid]
 
 
+def frame_aspect(tpl: dict, i: int = 0) -> float:
+    """Width / height of frame i, so the camera preview can show what the frame will keep."""
+    if "rects" in tpl:
+        rx, ry, rw, rh = tpl["rects"][min(max(i, 0), len(tpl["rects"]) - 1)]
+        return rw / rh
+    return 1.0 / tpl["ratio"]
+
+
+FIT_CENTER_Y = 0.4          # how _fit places the crop window vertically (a little high, faces stay in)
+
+
 def _fit(photo: Image.Image, w: int, h: int) -> Image.Image:
     """Fill the frame (centered crop, a little higher so faces stay in)."""
-    return ImageOps.fit(photo.convert("RGB"), (w, h), Image.LANCZOS, centering=(0.5, 0.4))
+    return ImageOps.fit(photo.convert("RGB"), (w, h), Image.LANCZOS, centering=(0.5, FIT_CENTER_Y))
 
 
 def _placeholder(w: int, h: int) -> Image.Image:

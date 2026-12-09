@@ -261,3 +261,28 @@ def test_all_copies_off_is_a_clear_error(tmp_path):
             b.make_copy()
     finally:
         b.close()
+
+
+# ---- camera guide: the preview follows the frame shape ------------------------
+def test_frame_aspect_follows_template():
+    import event as E
+    assert E.frame_aspect(E.get("grid4")) == 1.0                       # square
+    assert abs(E.frame_aspect(E.get("strip3")) - 4 / 3) < 1e-9         # 4:3 landscape
+    assert E.frame_aspect(E.get("strip4")) > 1.5                       # wide and short
+    tall = E.get("tall3")
+    assert E.frame_aspect(tall, 0) < 1 < E.frame_aspect(E.get("mosaic3"), 0)   # portrait vs wide big frame
+    assert E.frame_aspect(tall, 1) != E.frame_aspect(tall, 0)          # free layouts differ per frame
+
+
+def test_public_state_gives_current_frame_aspect(tmp_path):
+    b, st = _env(tmp_path)
+    try:
+        st.update({"edition": "event", "printer": {**st.get()["printer"], "kind": "sim"}})
+        b.start()
+        b.set_template("tall3")
+        a0 = b.public_state()["frame_aspect"]
+        b.capture()
+        a1 = b.public_state()["frame_aspect"]
+        assert a0 < 1 and a1 != a0
+    finally:
+        b.close()

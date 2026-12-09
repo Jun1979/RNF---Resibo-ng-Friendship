@@ -263,3 +263,7 @@ Business and content:
 - **Internet auto-detect is NOT done**: the phone can only open the link when it is on the same network as the booth, so internet alone cannot replace the Wi-Fi QR. Owner turns the Wi-Fi QR off when customers' phones are already on the shop Wi-Fi. A cloud relay (Hostinger) would fix this but breaks the "nothing leaves the booth" promise: open decision.
 - Fixed: in edition "Both" with no privacy notice, tapping a mode on the first screen did not advance (the follow-up action was dropped while busy).
 - Unverified: look of Liberation Mono on the real printer; receipt copies on real phones over the real hotspot.
+
+## Camera guide that follows the frame shape (Dec 2026)
+- Event shoot screen: the live preview now shows a white window plus dimmed outside area with the exact part of the picture the current frame keeps (1:1, 4:3, portrait, and per-frame shapes of the free layouts). Same vertical bias as the print crop (`event.FIT_CENTER_Y`). Hidden when nothing would be cut. Friendship receipts are not cropped (whole picture fits), so no guide there.
+- Verified in a browser with the test-pattern camera (grid 1:1 and tall layouts). Not yet seen with a real webcam. Stickers are still placed on the whole picture, not only the window.

@@ -268,6 +268,7 @@ class Booth:
             }
             if self.mode == "event":
                 out["sticker_max"] = 0                 # event: nothing floats by itself, the customer adds what they want
+                out["frame_aspect"] = round(event_mod.frame_aspect(self.template, self.frame_i), 4) if self.template else 0
                 out["bg_on"] = self.bg_enabled(s)
                 out["bg"] = self.bg
                 out["smart_roast"] = False

@@ -124,6 +124,8 @@ body.portrait .people{grid-template-columns:repeat(2,1fr)}
 #shoot::before{top:0;height:22vmin;background:linear-gradient(rgba(8,20,38,.6),transparent)}
 #shoot::after{bottom:0;height:30vmin;background:linear-gradient(transparent,rgba(8,20,38,.62))}
 #cam{width:100%;height:100%;object-fit:contain;background:#000}  /* contain: preview shows exactly what gets printed */
+#guide{position:absolute;display:none;z-index:3;pointer-events:none;box-sizing:border-box;border:3px solid #fff;
+  border-radius:6px;box-shadow:0 0 0 100vmax rgba(8,20,38,.55)}
 #cam.mirror{transform:scaleX(-1)}
 #count{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:5;
   font-size:clamp(100px,48vmin,480px);font-weight:800;font-variant-numeric:tabular-nums;color:#fff;
@@ -289,7 +291,8 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
 
   <section class="screen" id="shoot">
     <img id="cam" alt="">
-    <div id="stk"></div>
+    <div id="guide"></div>
+        <div id="stk"></div>
     <div id="stkTip"></div>
     <button class="btn" id="addStk" style="display:none">+ Sticker</button>
     <button class="btn" id="bgBtn" style="display:none">Background</button>
@@ -497,6 +500,20 @@ function camRect(){                 // where the (contain-fitted) camera picture
   if (h > H){ h = H; w = H * ar; }
   return {x: (W - w) / 2, y: (H - h) / 2, w, h};
 }
+/* event: show the part of the picture the chosen frame keeps (the rest is cut on the strip) */
+function placeGuide(){
+  const g = $("guide"), fa = S && S.mode === "event" && shown === "shoot" ? Number(S.frame_aspect) : 0;
+  if (!fa){ g.style.display = "none"; return; }
+  const r = camRect(), ar = r.w / r.h;
+  let w = r.w, h = r.h, x = r.x, y = r.y;
+  if (fa > ar){ h = r.w / fa; y = r.y + (r.h - h) * 0.4; }          // 0.4 = same vertical bias as the print crop
+  else { w = r.h * fa; x = r.x + (r.w - w) / 2; }
+  if (Math.abs(w - r.w) < 2 && Math.abs(h - r.h) < 2){ g.style.display = "none"; return; }   // nothing is cut
+  g.style.cssText = "display:block;left:" + x + "px;top:" + y + "px;width:" + w + "px;height:" + h + "px";
+}
+addEventListener("resize", placeGuide);
+$("cam").addEventListener("load", placeGuide);
+setInterval(() => { if (shown === "shoot") placeGuide(); }, 400);
 function layoutStk(s){
   const r = camRect(), hp = s.h * r.h;
   s.el.style.height = hp + "px";
@@ -646,11 +663,12 @@ function buildTpls(){
   }));
 }
 function evShoot(first){
+  placeGuide();
   const key = S.frame_i + "/" + S.frames_done;
   if (evKey === key) return;
   evKey = key; counting = false; clearTimeout(evT);
   const label = "Photo " + (S.frame_i + 1) + " of " + S.frames_total;
-  $("shootTip").textContent = label + " - smile!"; $("shootTip").style.opacity = 1;
+  $("shootTip").textContent = label + " - fit inside the frame and smile!"; $("shootTip").style.opacity = 1;
   $("stk").classList.remove("locked"); updateStkUi();
   const manual = S.snap_mode === "tap" && S.frames_done === 0;          // only the first photo waits for a tap
   $("snapBtn").style.display = manual ? "" : "none";
