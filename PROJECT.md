@@ -279,3 +279,8 @@ Business and content:
 ## Own stickers can be "Dress up"; mouse-wheel resize (Dec 2026)
 - Business > Stickers: each of the owner's own stickers has a "Dress up" checkbox (`sticker_dress`). Marked ones show in the "Dress up" group of the tray (with the hats), start smaller (0.28), are not floated at the start and are never named on the receipt.
 - Stickers: drag moves, pinch with two fingers resizes, swipe away removes. There is NO rotation. For mouse users (no touchscreen) rolling the wheel over a sticker resizes it (new). Pinch itself is still untested on a real touchscreen.
+
+## Sticker rotation (Dec 2026)
+- Stickers can be turned: twist with two fingers (together with pinch resize), drag the round turn handle that shows above the sticker touched last (mouse or finger, snaps to upright and quarter turns), or Shift + mouse wheel. Plain wheel still resizes.
+- The server turns the sticker the same way when it composes the photo (`rot` clockwise degrees in `companions._stick`); the value is sent as `r` per sticker and is mirrored with the picture when the camera is mirrored. Old clients without `r` still work.
+- Verified in a browser (handle drag, Shift+wheel, captured photo). Two-finger twist is NOT tested on a real touchscreen.

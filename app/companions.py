@@ -328,22 +328,25 @@ def composite(photo: Image.Image, comp: Image.Image, rng: random.Random) -> Imag
     return base
 
 
-def _stick(base: Image.Image, comp: Image.Image, cx: float, cy: float, h_frac: float) -> None:
-    """Paste one sticker (white outline) centred at (cx, cy) fractions of the photo, height h_frac."""
+def _stick(base: Image.Image, comp: Image.Image, cx: float, cy: float, h_frac: float, rot: float = 0.0) -> None:
+    """Paste one sticker (white outline) centred at (cx, cy) fractions of the photo, height h_frac,
+    turned `rot` degrees clockwise (like the preview on screen)."""
     h = max(8, int(base.height * h_frac))
     c = comp.resize((max(1, int(comp.width * h / comp.height)), h), Image.LANCZOS)
     grow = c.getchannel("A").filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(1))
     st = Image.new("RGBA", c.size, (255, 255, 255, 0))
     st.paste((255, 255, 255, 255), mask=grow)
     st.alpha_composite(c)
+    if rot % 360:
+        st = st.rotate(-rot, resample=Image.BICUBIC, expand=True)      # PIL turns counter-clockwise
     x = int(cx * base.width - st.width / 2)
     y = int(cy * base.height - st.height / 2)
     base.paste(st.convert("RGB"), (x, y), st.getchannel("A"))
 
 
 def composite_many(photo: Image.Image, placed) -> Image.Image:
-    """placed = [(art RGBA, cx, cy, h_frac)] -> new RGB photo with every sticker where the customer put it."""
+    """placed = [(art RGBA, cx, cy, h_frac[, rot_degrees])] -> new RGB photo with every sticker where the customer put it."""
     base = photo.convert("RGB").copy()
-    for art, cx, cy, hf in placed:
-        _stick(base, art, cx, cy, hf)
+    for art, cx, cy, hf, *rest in placed:
+        _stick(base, art, cx, cy, hf, rest[0] if rest else 0.0)
     return base

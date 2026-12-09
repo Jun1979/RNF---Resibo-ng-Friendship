@@ -338,3 +338,44 @@ def test_own_dress_up_sticker_goes_to_dress_group_and_not_on_receipt(tmp_path, m
             app.settings.update({"sticker_dress": "horn"})
     finally:
         app.close()
+
+
+# ---- sticker rotation ----------------------------------------------------------
+def test_rotation_turns_the_sticker_clockwise_like_the_preview():
+    import companions as C2
+    art = Image.new("RGBA", (40, 120), (255, 0, 0, 255))                 # tall red bar
+    photo = Image.new("RGB", (400, 400), (255, 255, 255))
+
+    def red_bbox(rot):
+        out = C2.composite_many(photo, [(art, 0.5, 0.5, 0.3, rot)])
+        px = out.load()
+        pts = [(x, y) for x in range(400) for y in range(400) if px[x, y][0] > 200 and px[x, y][1] < 80]
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        return max(xs) - min(xs), max(ys) - min(ys)
+
+    w0, h0 = red_bbox(0)
+    w90, h90 = red_bbox(90)
+    assert h0 > w0 * 2 and w90 > h90 * 2                                 # upright vs lying down
+    assert C2.composite_many(photo, [(art, .5, .5, .3)]) is not None     # old 4-tuples still work
+    # a clockwise 45 deg turn moves the top of the bar to the right
+    out = C2.composite_many(photo, [(art, 0.5, 0.5, 0.4, 45)])
+    px = out.load()
+    top = [x for x in range(400) for y in range(100, 190) if px[x, y][0] > 200 and px[x, y][1] < 80]
+    bot = [x for x in range(400) for y in range(210, 300) if px[x, y][0] > 200 and px[x, y][1] < 80]
+    assert sum(top) / len(top) > sum(bot) / len(bot)
+
+
+def test_booth_reads_rotation_and_mirrors_it(tmp_path):
+    b, st = _env(tmp_path)
+    try:
+        s = st.get()
+        raw = [{"id": "a:Crown", "cx": .3, "cy": .5, "h": .2, "r": 30},
+               {"id": "a:Crown", "cx": .3, "cy": .5, "h": .2, "r": "junk"},
+               {"id": "a:Crown", "cx": .3, "cy": .5, "h": .2}]
+        st.update({"accessories_enabled": True})
+        placed, _ = b._placed_stickers(raw, st.get(), False)
+        assert [p[4] for p in placed[:1]] == [30.0] and len(placed) == 2   # the junk rotation entry is skipped as a bad entry
+        flipped, _ = b._placed_stickers(raw[:1], st.get(), True)
+        assert flipped[0][4] == 330.0 and abs(flipped[0][1] - 0.7) < 1e-9
+    finally:
+        b.close()

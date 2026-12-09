@@ -390,7 +390,10 @@ class Booth:
                 sid, cx, cy, hf = str(st["id"]), float(st["cx"]), float(st["cy"]), float(st["h"])
                 if sid not in allowed or not all(map(math.isfinite, (cx, cy, hf))) or not (0 <= cx <= 1 and 0 <= cy <= 1):
                     continue
-                placed.append((companions_mod.art_for(sid, self.companions), (1 - cx) if flipped else cx, cy, min(0.9, max(0.04, hf))))
+                rot = float(st.get("r", 0) or 0)
+                rot = rot % 360 if math.isfinite(rot) else 0.0
+                placed.append((companions_mod.art_for(sid, self.companions), (1 - cx) if flipped else cx, cy, min(0.9, max(0.04, hf)),
+                               (-rot if flipped else rot) % 360))
                 if not sid.startswith("a:") and not (sid.startswith("o:") and sid[2:] in s["sticker_dress"]):   # hats and mustaches are not "company"
                     names.append(sid.partition(":")[2])
             except (KeyError, TypeError, ValueError, LookupError, OSError):
