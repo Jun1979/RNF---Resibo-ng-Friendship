@@ -43,6 +43,7 @@ DEFAULTS: dict = {
     "event_templates_off": [],    # template ids the owner switched off
     "event_bg": True,             # Event type: the customer may change the background (person cut-out)
     "event_bg_off": [],           # background names the owner switched off
+    "print_sticker_names": False,   # print a "Featuring: ..." line with the sticker names under the photo
     "accessories_enabled": True,  # hat, curly hair, band-aid, mustache ... stickers (both booth types)
     "layout": "short",
     "photo_size": "medium",       # photo width between the margins: small / medium / large
@@ -204,7 +205,7 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             if v not in ("small", "normal", "large"):
                 raise ValueError("receipt_font: small, normal or large")
             out[key] = v
-        elif key in ("stickers_enabled", "companion_builtin", "accessories_enabled", "event_bg", "win_fullscreen", "win_autostart"):
+        elif key in ("stickers_enabled", "companion_builtin", "accessories_enabled", "print_sticker_names", "event_bg", "win_fullscreen", "win_autostart"):
             out[key] = _bool(v, key)
         elif key == "item_one_line":
             out[key] = _bool(v, key)

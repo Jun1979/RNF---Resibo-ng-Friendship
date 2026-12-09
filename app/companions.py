@@ -21,7 +21,7 @@ import accessories
 S = 2                      # drawing scale (drawn big, shrunk for smooth edges)
 W, H = 240, 360
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .'!-]{0,23}$")
-MAX_CUSTOM = 12
+MAX_CUSTOM = 60
 MAX_BYTES = 1_500_000
 INK = (20, 16, 10, 255)
 
@@ -241,7 +241,7 @@ class Store:
         if len(raw) > MAX_BYTES:
             raise ValueError("picture is too big (max 1.5 MB)")
         if name not in self.names() and len(self.names()) >= MAX_CUSTOM:
-            raise ValueError(f"only {MAX_CUSTOM} own companions, remove one first")
+            raise ValueError(f"only {MAX_CUSTOM} own stickers, remove one first")
         try:
             img = Image.open(io.BytesIO(raw))
             img.load()

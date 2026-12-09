@@ -271,3 +271,7 @@ Business and content:
 ## Upload any picture size (Dec 2026)
 - Admin uploads (own sticker, background, logo) are shrunk in the browser to what the booth really uses and sent as WebP (transparency kept), so the old "Picture is too big (max 1.5 MB)" no longer appears for normal photos. Limit now 60 MB original. Server limits are unchanged (a safety net for other clients). Files on disk are still PNG/JPG after the booth's own processing.
 - Tested in headless Chromium with a 27.5 MB transparent PNG: stored as 480x480 PNG, 0.46 MB, corner stays transparent. Not tested on the Windows test PC's browser yet; if its browser cannot shrink a picture it says so and asks for a smaller file.
+
+## Own sticker limit 60, no "Featuring" line by default (Dec 2026)
+- Own stickers: limit raised from 12 to 60.
+- The receipt no longer prints "Featuring: <sticker names>" under the photo (accessories like horns or a salakot are not companions). New switch in Business > Stickers ("Print a Featuring line...", setting `print_sticker_names`, default off) brings it back. Stickers still appear on the photo itself.

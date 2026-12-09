@@ -644,7 +644,7 @@ class Booth:
                     r = dataclasses.replace(r, store=s["business_name"])
                 slots = []
                 img = R.render(r, photo, s["layout"], s["paper_width"], self.brand(), look=self.look(),
-                               companion=companion, slots=slots)
+                               companion=companion if s["print_sticker_names"] else None, slots=slots)
             printer_mod.print_image(self.printer, img, s["paper_width"], s["printer"]["cut"])
             if s["printer"]["kind"] == "sim":       # no paper: show the receipt on screen instead
                 buf = io.BytesIO()

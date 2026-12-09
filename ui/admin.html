@@ -455,7 +455,7 @@ function bizView() {
   if (A.has_logo) loadBlob("/api/admin/logo.png").then(u => logoImg.src = u).catch(() => {});
 
   const collect = () => ({business_name: name.get(), header_mode: mode.get(), promo_text: promoT.get(),
-    promo_url: promoU.get(), layout: layout.get(), photo_size: photoSize.get(), receipt_margin: margin.get(), receipt_font: rfont.get(), receipt_face: rface.get(), receipt_scale: rscale.get(), item_one_line: oneLine.get(), privacy_notice: privOn.get(), privacy_text: privBox.value.trim() === privDefault.trim() ? "" : privBox.value, stickers_enabled: soloComp.get(), sticker_max: stkMax.get(), sticker_off: stickerOff(), companion_builtin: compBuiltin.get(), accessories_enabled: accOn.get(), theme: theme.get(), snap_mode: snap.get(), countdown: count.get(), retakes: retakes.get(),
+    promo_url: promoU.get(), layout: layout.get(), photo_size: photoSize.get(), receipt_margin: margin.get(), receipt_font: rfont.get(), receipt_face: rface.get(), receipt_scale: rscale.get(), item_one_line: oneLine.get(), privacy_notice: privOn.get(), privacy_text: privBox.value.trim() === privDefault.trim() ? "" : privBox.value, stickers_enabled: soloComp.get(), sticker_max: stkMax.get(), sticker_off: stickerOff(), companion_builtin: compBuiltin.get(), accessories_enabled: accOn.get(), print_sticker_names: stkNames.get(), theme: theme.get(), snap_mode: snap.get(), countdown: count.get(), retakes: retakes.get(),
     idle_seconds: idle.get(), rotate: Number(rot.get()),
     ...(A.platform === "win32" ? {win_fullscreen: winFs.get(), win_autostart: winAuto.get()} : {})});
   const soloComp = fChk("Floating stickers: customers place them on the live picture and swipe away the ones they do not want", A.settings.stickers_enabled);
@@ -475,6 +475,7 @@ function bizView() {
   const grid = h("div", {style: "display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px"},
     ...(A.companions.accessories || []).map(n => tile("a:" + n, n, false)),
     ...A.companions.builtin.map(n => tile("b:" + n, n, false)), ...A.companions.own.map(n => tile("o:" + n, n, true)));
+  const stkNames = fChk("Print a \"Featuring: ...\" line with the sticker names under the photo (off = stickers show on the photo only)", A.settings.print_sticker_names);
   const accOn = fChk("Dress-up stickers (hat, curly hair, band-aid, mustache ...) for both booth types", A.settings.accessories_enabled);
   const compBuiltin = fChk("Also use my built-in drawings (turn OFF to use only your own pictures)", A.settings.companion_builtin);
   const compName = fText("Name of your own sticker (shown on the receipt)", "", {max: 24, ph: "e.g. Mascot ng Tindahan"});
@@ -508,7 +509,7 @@ function bizView() {
       h("label", {class: "f"}, "What customers read (one paragraph per line). The built-in text follows your settings (digital copy, online jokes); if you write your own, keep it true for how your booth works."),
       privBox,
       h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { privBox.value = privDefault; }}, "Use the built-in text"))),
-    card("Stickers", soloComp.el, stkMax.el, accOn.el, compBuiltin.el,
+    card("Stickers", soloComp.el, stkMax.el, accOn.el, stkNames.el, compBuiltin.el,
       h("p", {class: "hint"}, "Built-in companions are original drawings. Your own pictures should be your own artwork or mascot, or pictures you have the right to use (best: PNG with a see-through background). Photos of celebrities or cartoon characters you do not own can cause trouble when you sell or advertise the booth."),
       h("label", {class: "f"}, "Available stickers (check = customers can get it)"), grid,
       compName.el, h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { if (!compName.get()) return toast("Type a name first", "bad"); compFile.click(); }}, "Browse for picture…"), compFile)),

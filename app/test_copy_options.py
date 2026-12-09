@@ -286,3 +286,32 @@ def test_public_state_gives_current_frame_aspect(tmp_path):
         assert a0 < 1 and a1 != a0
     finally:
         b.close()
+
+
+# ---- sticker names on the receipt, own sticker limit --------------------------
+@pytest.mark.parametrize("on", [False, True])
+def test_featuring_line_only_when_owner_turns_it_on(tmp_path, monkeypatch, on):
+    b, st = _env(tmp_path)
+    seen = {}
+    real = R.render
+
+    def spy(*a, **kw):
+        seen["companion"] = kw.get("companion")
+        return real(*a, **kw)
+    monkeypatch.setattr(R, "render", spy)
+    try:
+        st.update({"edition": "friendship", "print_sticker_names": on, "printer": {**st.get()["printer"], "kind": "sim"}})
+        b.start()
+        b.set_people(1)
+        import companions as C2
+        sid = next(i for i, _ in C2.enabled_items(b.companions, True, [], False))
+        b.capture(stickers=[{"id": sid, "cx": 0.5, "cy": 0.5, "h": 0.3}])
+        b.print()
+        assert bool(seen["companion"]) is on
+    finally:
+        b.close()
+
+
+def test_own_sticker_limit_is_60():
+    import companions as C2
+    assert C2.MAX_CUSTOM == 60
