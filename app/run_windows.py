@@ -52,8 +52,21 @@ def _open_window(url: str, profile: Path, fullscreen: bool = False):
     webbrowser.open(url)
 
 
+def apply_edition(data: Path, argv: list[str]) -> str | None:
+    """Optional first argument: friendship, event or both. Sets which booth type this copy offers
+    (the same choice is in Admin, so the argument is only a shortcut for building a unit for one buyer)."""
+    if len(argv) > 1 and argv[1] in ("friendship", "event", "both"):
+        from settings import Settings
+        Settings(data).update({"edition": argv[1]})
+        return argv[1]
+    return None
+
+
 def main() -> int:
     data = kiosk.ROOT / "data"
+    ed = apply_edition(data, sys.argv)
+    if ed:
+        print("Booth type set to:", ed)
     app = kiosk.App(data)
     try:
         srv = kiosk.create_server(app, PORT)

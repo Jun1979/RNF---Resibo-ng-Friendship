@@ -228,16 +228,31 @@ class App:
         img.save(buf, "PNG")
         return buf.getvalue()
 
+    def template_png(self, tid: str) -> bytes:
+        """Small picture of an event template for the selector screen (cached; no customer data)."""
+        import event as E
+        cache = self.__dict__.setdefault("_tpl_png", {})
+        if tid not in cache:
+            tpl = E.get(tid)                      # KeyError -> 404
+            buf = io.BytesIO()
+            E.thumbnail(tpl, 384).save(buf, "PNG")
+            cache[tid] = buf.getvalue()
+        return cache[tid]
+
     def kiosk_post(self, name: str, body: dict) -> dict:
         b = self.booth
         if name == "start":
             b.start()
+        elif name == "mode":
+            b.set_mode(body.get("mode"))
+        elif name == "template":
+            b.set_template(body.get("id"))
         elif name == "people":
             b.set_people(body.get("n"), body.get("kind"))
         elif name == "capture":
             b.capture(body.get("stickers"))
         elif name == "retake":
-            b.retake()
+            b.retake(body.get("index"))
         elif name == "print":
             b.print()
         elif name == "copy":
@@ -288,6 +303,7 @@ class App:
                         "serial": printer_mod.list_serial_devices(),
                         "cameras": self._cameras(),
                         "winprinters": printer_mod.list_windows_printers()},
+            "event_templates": [{"id": t["id"], "name": t["name"], "frames": t["frames"]} for t in __import__("event").TEMPLATES],
             "platform": sys.platform,
             "lan_ips": lan_ips(),
             "copy_server": {"error": self.copy_runner.error},
@@ -480,7 +496,7 @@ ADMIN_POST = {
 }
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
-KIOSK_POST = ("start", "people", "capture", "retake", "print", "copy", "end", "ping")
+KIOSK_POST = ("start", "mode", "template", "people", "capture", "retake", "print", "copy", "end", "ping")
 
 
 def make_handler(app: App, allowed_hosts: set):
@@ -566,6 +582,16 @@ def make_handler(app: App, allowed_hosts: set):
                     if ph is None:
                         raise LookupError("no photo")
                     return self._send(200, camera_mod.to_jpeg(ph, 80, 800), "image/jpeg")
+                if p.startswith("/api/kiosk/template/") and p.endswith(".png"):
+                    return self._send(200, app.template_png(unquote(p[len("/api/kiosk/template/"):-4])), "image/png")
+                if p.startswith("/api/kiosk/frame/") and p.endswith(".jpg"):
+                    try:
+                        ph = app.booth.frame_image(int(p[len("/api/kiosk/frame/"):-4]))
+                    except ValueError:
+                        ph = None
+                    if ph is None:
+                        raise LookupError("no photo")
+                    return self._send(200, camera_mod.to_jpeg(ph, 80, 600), "image/jpeg")
                 if p == "/api/kiosk/stickers":
                     return self._json(200, app.stickers_list())
                 if p.startswith("/api/kiosk/sticker/") and p.endswith(".png"):

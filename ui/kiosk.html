@@ -88,6 +88,24 @@ body:not([data-step="0"]):not([data-step="2"]) #steps{display:flex}
   font:inherit;font-size:clamp(12px,2.1vmin,17px);font-weight:600;padding:1.4vmin 2.4vmin;border-radius:99px;cursor:pointer;opacity:.7}
 
 /* people */
+.modes{display:flex;gap:3vmin;width:100%;max-width:150vmin;justify-content:center}
+.modes .btn{flex:1;min-height:26vmin;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1vmin}
+.modes .btn small{font-size:clamp(13px,2.6vmin,22px);font-weight:600;color:var(--muted);letter-spacing:0}
+.modes .btn{background:var(--paper);color:var(--ink);box-shadow:inset 0 0 0 .4vmin var(--line);font-size:clamp(24px,6vmin,52px);font-weight:800;line-height:1.05}
+.modes .btn:active{background:var(--blue);color:#fff;box-shadow:none} .modes .btn:active small{color:#dbe6ff}
+body.portrait .modes{flex-direction:column}
+.tpls{display:flex;gap:2.4vmin;overflow-x:auto;max-width:100%;padding:1vmin 1vmin 2vmin;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
+.tpl{flex:none;scroll-snap-align:center;background:#fff;border:.5vmin solid var(--line,#d3dce8);border-radius:2vmin;padding:1.4vmin;
+  display:flex;flex-direction:column;align-items:center;gap:.8vmin;font:inherit;color:var(--ink,#10213d);cursor:pointer}
+.tpl img{height:34vmin;width:auto;max-width:30vmin;object-fit:contain;display:block;background:#fff}
+.tpl b{font-size:clamp(14px,2.8vmin,24px)} .tpl small{font-size:clamp(12px,2.2vmin,18px);color:var(--muted)}
+.tpl:active{background:var(--blue);color:#fff} .tpl:active small{color:#dbe6ff}
+#evFrames{display:none;gap:2vmin;align-items:flex-start;justify-content:center;flex-wrap:wrap;max-width:100%}
+#evFrames figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:1vmin}
+#evFrames img{height:24vmin;width:auto;max-width:34vmin;object-fit:cover;border-radius:1.2vmin;border:.4vmin solid #fff;box-shadow:0 .4vmin 1.6vmin rgba(0,0,0,.2)}
+body.portrait #evFrames img{height:18vmin}
+#evFrames .btn{min-height:0;padding:1vmin 2.4vmin;font-size:clamp(13px,2.4vmin,20px)}
+body.ev #photo{display:none} body.ev #evFrames{display:flex} body.ev #retakeBtn{display:none}
 .people{display:grid;grid-template-columns:repeat(3,1fr);gap:2.6vmin;width:100%;max-width:150vmin}
 .people .btn{min-height:24vmin;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1vmin;
   background:var(--paper);color:var(--ink);box-shadow:inset 0 0 0 .4vmin var(--line);
@@ -214,6 +232,20 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
     </div>
   </section>
 
+  <section class="screen col hasSteps" id="mode">
+    <h2>What would you like?</h2>
+    <div class="modes">
+      <button class="btn" data-mode="friendship">Friendship Receipt<small>A funny receipt with your photo</small></button>
+      <button class="btn" data-mode="event">Photo Strip<small>Several photos on one strip</small></button>
+    </div>
+  </section>
+
+  <section class="screen col hasSteps" id="template">
+    <h2>Choose your layout</h2>
+    <p class="small">Swipe sideways to see all layouts. The number of photos follows your choice.</p>
+    <div class="tpls" id="tpls"></div>
+  </section>
+
   <section class="screen col hasSteps" id="people">
     <h2>Who is in the photo?</h2>
     <p class="small">So the messages on your receipt fit you</p>
@@ -252,6 +284,7 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
 
   <section class="screen hasSteps" id="review">
     <img id="photo" alt="Your photo">
+    <div id="evFrames"></div>
     <div class="side">
       <h2>Looks good?</h2>
       <button class="btn" id="printBtn">Print</button>
@@ -322,7 +355,7 @@ function show(name){
   if (shown === name) return;
   document.querySelectorAll(".screen").forEach(e => e.classList.toggle("on", e.id === name));
   shown = name;
-  const STEP = {notice:0, people:1, solo:1, shoot:2, review:3, printing:4, done:4, copy:4}[name] || 0;
+  const STEP = {notice:0, mode:1, template:1, people:1, solo:1, shoot:2, review:3, printing:4, done:4, copy:4}[name] || 0;
   document.body.dataset.step = STEP;
   document.querySelectorAll("#steps li").forEach((li, i) => { li.classList.toggle("done", i + 1 < STEP); li.classList.toggle("cur", i + 1 === STEP); });
   if (name === "shoot"){ $("cam").classList.toggle("mirror", !!(S && S.mirror)); $("cam").src = "/camera.mjpg?t=" + Date.now(); $("camProblem").classList.remove("on"); camWatch(); }
@@ -360,7 +393,10 @@ async function act(name, body){
 
 function render(){
   if (!S) return;
+  document.body.classList.toggle("ev", S.mode === "event");
+  if (S.state !== "shoot") evKey = "";
   const biz = S.business || "";
+  $("title").textContent = S.edition === "event" ? (S.event_name || "Photo Strip") : "Friendship Receipt";
   $("bizLine").textContent = biz ? "at " + biz : "";
   let info = "";
   if (S.require_coin){
@@ -384,21 +420,24 @@ function render(){
 
   switch (S.state){
     case "idle": consented = false; soloPick = false; show("idle"); counting = false; clearTimeout(autoEnd); autoEnd = null; break;
-    case "people":
+    case "mode": case "template": case "people":
       if (S.privacy_on && !consented){
         const box = $("noticeText"), sig = JSON.stringify(S.privacy);
         if (box.dataset.sig !== sig){ box.dataset.sig = sig; box.replaceChildren(...S.privacy.map(t => { const p = document.createElement("p"); p.textContent = t; return p; })); }
         show("notice");
-      } else show(soloPick ? "solo" : "people");
+      } else if (S.state === "mode") show("mode");
+      else if (S.state === "template") { buildTpls(); show("template"); }
+      else show(soloPick ? "solo" : "people");
       break;
     case "shoot": {
       const first = shown !== "shoot";
       show("shoot");
       if (first) initShoot();
-      if (S.snap_mode === "auto") startCountdown();
+      if (S.mode === "event") evShoot(first);
+      else if (S.snap_mode === "auto") startCountdown();
       break;
     }
-    case "review": show("review"); break;
+    case "review": buildEvFrames(); show("review"); break;
     case "printing": show("printing"); break;
     case "done":
       if (shown !== "copy") show("done");
@@ -521,6 +560,50 @@ $("camAdmin").onclick = () => { location.href = "/admin"; };
 /*ENDCAMWATCH*/
 $("backBtn").onclick = async () => { counting = false; clearTimeout(camT); await act("end"); };
 $("snapBtn").onclick = () => { $("snapBtn").style.display = "none"; startCountdown(); };
+
+/* ---- event type (photo strip): layout choice, one countdown per frame, retake any frame ---- */
+let evKey = "", tplSig = "", evT = null;
+function buildTpls(){
+  const sig = JSON.stringify(S.templates);
+  if (sig === tplSig) return;
+  tplSig = sig;
+  $("tpls").replaceChildren(...S.templates.map(t => {
+    const b = document.createElement("button"); b.className = "tpl"; b.dataset.id = t.id;
+    const im = document.createElement("img"); im.src = "/api/kiosk/template/" + encodeURIComponent(t.id) + ".png"; im.alt = t.name;
+    const n = document.createElement("b"); n.textContent = t.name;
+    const c = document.createElement("small"); c.textContent = t.frames === 1 ? "1 photo" : t.frames + " photos";
+    b.append(im, n, c); b.onclick = () => act("template", {id: t.id}); return b;
+  }));
+}
+function evShoot(first){
+  const key = S.frame_i + "/" + S.frames_done;
+  if (evKey === key) return;
+  evKey = key; counting = false; clearTimeout(evT);
+  const label = "Photo " + (S.frame_i + 1) + " of " + S.frames_total;
+  $("shootTip").textContent = label + " - smile!"; $("shootTip").style.opacity = 1;
+  $("addStk").style.display = "none";
+  const manual = S.snap_mode === "tap" && S.frames_done === 0;          // only the first photo waits for a tap
+  $("snapBtn").style.display = manual ? "" : "none";
+  if (!manual) evT = setTimeout(() => { if (shown === "shoot" && S.state === "shoot") startCountdown(); }, S.frames_done === 0 ? 300 : 1800);
+}
+let evSig = "";
+function buildEvFrames(){
+  if (S.mode !== "event") return;
+  const box = $("evFrames");
+  if (box.dataset.sig === S.frame_ready.join(",") + "|" + S.retakes_left) return;
+  box.dataset.sig = S.frame_ready.join(",") + "|" + S.retakes_left;
+  box.replaceChildren(...S.frame_ready.map((ok, i) => {
+    const f = document.createElement("figure");
+    const im = document.createElement("img"); im.src = "/api/kiosk/frame/" + i + ".jpg?t=" + Date.now(); im.alt = "Photo " + (i + 1);
+    f.append(im);
+    if (S.retakes_left > 0){
+      const b = document.createElement("button"); b.className = "btn ghost"; b.textContent = "Retake " + (i + 1);
+      b.onclick = () => { counting = false; act("retake", {index: i}); }; f.append(b);
+    }
+    return f;
+  }));
+}
+$("mode").querySelectorAll(".btn").forEach(b => b.onclick = () => act("mode", {mode: b.dataset.mode}));
 
 async function startCountdown(){
   if (counting) return;

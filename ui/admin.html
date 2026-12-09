@@ -275,6 +275,29 @@ function show() {
 }
 async function refresh() { A = await api("/api/admin/state"); }
 
+/* ---------- Booth type: Friendship Receipt, Event (photo strip) or both ---------- */
+function eventCard() {
+  const st = A.settings;
+  const ed = fSel("What does this booth offer?", st.edition, [["friendship", "Friendship Receipt only (joke receipt with a photo)"],
+    ["event", "Event type only (photo strip with several frames)"], ["both", "Both: the customer chooses"]]);
+  const nm = fText("Event name (printed on the strip; empty = business name)", st.event_name, {max: 40, ph: "e.g. Anna and Ben's wedding"});
+  const tg = fText("Small line under the title (empty = the layout's own wording)", st.event_tagline, {max: 40, ph: ""});
+  const ft = fText("Thank-you line at the bottom", st.event_footer, {max: 40, ph: "e.g. Salamat sa pagdalo!"});
+  const off = new Set(st.event_templates_off || []);
+  const tpls = (A.event_templates || []).map(t => ({t, c: fChk(t.name + " (" + t.frames + (t.frames === 1 ? " photo)" : " photos)"), !off.has(t.id))}));
+  return card("Booth type and event strips",
+    ed.el,
+    h("p", {class: "hint"}, "Event type: the customer picks a layout, and the booth takes one photo per frame, each with its own countdown. Each strip prints the event name, date, your logo and promo QR. No jokes and no digital copy in this type. Pictures are not saved."),
+    nm.el, tg.el, ft.el,
+    h("div", {class: "grp"}, "Layouts the customer can choose"),
+    ...tpls.map(x => x.c.el),
+    h("div", {class: "ctrl"}, h("button", {class: "primary", onclick: () => {
+      const offNow = tpls.filter(x => !x.c.get()).map(x => x.t.id);
+      if (offNow.length >= tpls.length) { toast("Keep at least one layout on", "bad"); return; }
+      saveSettings({edition: ed.get(), event_name: nm.get(), event_tagline: tg.get(), event_footer: ft.get(), event_templates_off: offNow});
+    }}, "Save")));
+}
+
 /* ---------- Smart roast credit meter (shown first, like a prepaid load / electric bill) ---------- */
 function peso(x) { return "\u20b1" + (Math.round(x * 100) / 100).toLocaleString("en-PH", {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
 function meterCard() {
@@ -386,6 +409,7 @@ function bizView() {
   const save = async () => { if (await saveSettings(collect())) bizDraft = null; };
   return h("div", {},
     meterCard(),
+    eventCard(),
     card("Shop details", name.el, mode.el,
       h("label", {class: "f"}, "Logo (printed at the top of every receipt)"),
       h("div", {class: "logoBox"}, logoImg, h("button", {class: "ghost", onclick: () => file.click()}, "Browse for logo…"),

@@ -43,7 +43,8 @@ if not exist ".venv-win\Scripts\python.exe" (
 
 rem ---- stop an old booth that is still running (it would keep the old program in memory) ----
 powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { $p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; if ($p -and $p.ProcessName -like 'python*') { Write-Host ('Stopping the old booth (PID ' + $_.OwningProcess + ')...'); Stop-Process -Id $_.OwningProcess -Force } }" 2>nul
-".venv-win\Scripts\python.exe" app\run_windows.py
+rem  Optional: run_windows.bat event   (or friendship / both) sets the booth type before starting
+".venv-win\Scripts\python.exe" app\run_windows.py %1
 echo.
 echo Booth closed. Kung may error sa itaas, i-screenshot.
 pause

@@ -33,6 +33,7 @@ import camera as camera_mod  # noqa: E402
 import companions as companions_mod  # noqa: E402
 import coin as coin_mod  # noqa: E402
 import copy_share  # noqa: E402
+import event as event_mod  # noqa: E402
 import humor as H  # noqa: E402
 import printer as printer_mod  # noqa: E402
 import qr as qr_mod  # noqa: E402
@@ -132,6 +133,11 @@ class Booth:
         self.people = None
         self.kind = None
         self.photo = None               # PIL RGB, RAM only
+        self.mode = "friendship"        # friendship = joke receipt, event = photo strip with several frames
+        self.template = None            # event mode: the chosen template (dict)
+        self.frames = []                # event mode: one PIL picture per frame (None = not taken yet), RAM only
+        self.strip_cache = None
+        self.frame_i = 0                # event mode: which frame is being taken now
         self.companion = None           # name of the made-up companion stuck on a solo photo
         self.sim_png = None             # simulator receipt picture, RAM only, wiped with the photo
         self.retakes_used = 0
@@ -235,7 +241,22 @@ class Booth:
                 "idle_seconds": s["idle_seconds"],
                 "last_print_ok": self.last_print_ok,
                 "smart_roast": self.ai_online(s),
+                "edition": s["edition"],
+                "mode": self.mode,
+                "event_name": s["event_name"],
+                "templates": ([{"id": t["id"], "name": t["name"], "frames": t["frames"]}
+                               for t in event_mod.available(s["event_templates_off"])]
+                              if self.state == "template" else []),
+                "template": (self.template or {}).get("id"),
+                "frames_total": len(self.frames),
+                "frames_done": sum(1 for f in self.frames if f is not None),
+                "frame_i": self.frame_i,
+                "frame_ready": [f is not None for f in self.frames],
             }
+            if self.mode == "event":
+                out["stickers_on"] = False
+                out["copy_enabled"] = False
+                out["smart_roast"] = False
             out["can_start"] = (not s["require_coin"]) or cs["credit"] >= s["price_pesos"]
             return out
 
@@ -254,8 +275,39 @@ class Booth:
             else:
                 self.paid = 0
             self._reset()
-            self.state = "people"
+            ed = s["edition"]
+            self.mode = "event" if ed == "event" else "friendship"
+            self.state = {"both": "mode", "event": "template"}.get(ed, "people")
             self.error = ""
+            self._touch()
+
+    def set_mode(self, mode):
+        """Edition 'both': the customer chose Friendship Receipt or Photo Strip."""
+        s = self.settings.get()
+        with self.lock:
+            if self.state != "mode" or s["edition"] != "both":
+                raise BoothError("Not now")
+            if mode not in ("friendship", "event"):
+                raise BoothError("Pick one")
+            self.mode = mode
+            self.state = "people" if mode == "friendship" else "template"
+            self._touch()
+
+    def set_template(self, tid):
+        s = self.settings.get()
+        with self.lock:
+            if self.state != "template":
+                raise BoothError("Not now")
+            try:
+                tpl = event_mod.get(str(tid))
+            except KeyError:
+                raise BoothError("Pick a layout") from None
+            if tpl not in event_mod.available(s["event_templates_off"]):
+                raise BoothError("That layout is not available")
+            self.template = tpl
+            self.frames = [None] * tpl["frames"]
+            self.frame_i = 0
+            self.state = "shoot"
             self._touch()
 
     def set_people(self, n=None, kind=None):
@@ -289,6 +341,8 @@ class Booth:
         flip_out = bool(s["mirror_output"])
         if flip_out:
             frame = ImageOps.mirror(frame)
+        if self.mode == "event":
+            return self._capture_frame(frame.convert("RGB"))
         flipped = flip_out != bool(s["mirror"])      # the customer placed stickers on the live view; the photo may face the other way
         photo, names = frame.convert("RGB"), []
         if s["stickers_enabled"] and isinstance(stickers, list):
@@ -313,6 +367,21 @@ class Booth:
             self._touch()
             people = self.people
         self._start_vision(photo, people, s)
+
+    def _capture_frame(self, photo):
+        """Event mode: keep this picture in its frame, then go on to the next empty frame (or the review)."""
+        with self.lock:
+            if self.state != "shoot" or not self.frames:
+                raise BoothError("Not now")
+            self.frames[self.frame_i] = photo
+            self.strip_cache = None
+            nxt = next((i for i, f in enumerate(self.frames) if f is None), None)
+            if nxt is None:
+                self.state = "review"
+            else:
+                self.frame_i = nxt
+            self.error = ""
+            self._touch()
 
     HOSTS = {"anthropic": "api.anthropic.com", "openai": "api.openai.com", "deepseek": "api.deepseek.com"}
 
@@ -406,14 +475,24 @@ class Booth:
                                     "lines": [str(x) for x in lines][:3], "error": str(error or "")[:200],
                                     "tin": getattr(res, "tokens_in", 0), "tout": getattr(res, "tokens_out", 0)})
 
-    def retake(self):
-        """Go back to the live preview (counted when the next photo is taken)."""
+    def retake(self, index=None):
+        """Go back to the live preview (counted when the next photo is taken). Event mode: retake one frame."""
         s = self.settings.get()
         with self.lock:
             if self.state != "review":
                 raise BoothError("Not now")
             if self.retakes_used >= s["retakes"]:
                 raise BoothError("No more retakes")
+            if self.mode == "event":
+                if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(self.frames):
+                    raise BoothError("Pick a photo to retake")
+                self.frames[index] = None
+                self.frame_i = index
+                self.strip_cache = None
+                self.state = "shoot"
+                self.retakes_used += 1
+                self._touch()
+                return
             self.photo = None
             self.companion = None
             self._vision = None
@@ -422,6 +501,24 @@ class Booth:
             self._touch()
 
     def print(self):
+        with self.lock:
+            if self.mode == "event" and self.state == "review" and self.frames and all(f is not None for f in self.frames):
+                self.state = "printing"
+                self.error = ""
+                self._touch()
+                strip = (self.template, [f.copy() for f in self.frames])
+                photo = strip[1][0]
+                people = companion = kind = vision = None
+            elif self.state != "review" or self.photo is None:
+                raise BoothError("Not now")
+            else:
+                strip = None
+        if strip is not None:
+            if self.sync_print:
+                self._print_job(photo, people, companion, vision, kind, strip=strip)
+            else:
+                threading.Thread(target=self._print_job, args=(photo, people, companion, vision, kind, strip), daemon=True).start()
+            return
         with self.lock:
             if self.state != "review" or self.photo is None:
                 raise BoothError("Not now")
@@ -435,22 +532,29 @@ class Booth:
         else:
             threading.Thread(target=self._print_job, args=(photo, people, companion, vision, kind), daemon=True).start()
 
-    def _print_job(self, photo, people, companion=None, vision=None, kind=None):
+    def _print_job(self, photo, people, companion=None, vision=None, kind=None, strip=None):
         s = self.settings.get()
         ok = False
         try:
-            try:
-                pool = H.load_pool(custom=self.humor, theme=s["theme"] or None)
-            except ValueError as e:      # a bad humor line is not a printer problem
-                raise HumorError(str(e)) from None
-            now = dt.datetime.now()
-            r = R.make_receipt(pool, self.rng, number=self.counters.take_number(),
-                               when=now, people=people, picker=self.picker,
-                               lead_items=self._mark(self._vision_lines(vision, s), s), kind=kind)
-            if s["business_name"] and s["header_mode"] in ("auto", "business"):
-                r = dataclasses.replace(r, store=s["business_name"])
-            img = R.render(r, photo, s["layout"], s["paper_width"], self.brand(), look=self.look(),
-                         companion=companion)
+            if strip is not None:
+                tpl, photos = strip
+                self.counters.take_number()
+                img = event_mod.render_strip(tpl, photos, dt.datetime.now(), name=s["event_name"] or s["business_name"],
+                                             tagline=s["event_tagline"], footer=s["event_footer"],
+                                             width=s["paper_width"], look=self.look(), brand=self.brand())
+            else:
+                try:
+                    pool = H.load_pool(custom=self.humor, theme=s["theme"] or None)
+                except ValueError as e:      # a bad humor line is not a printer problem
+                    raise HumorError(str(e)) from None
+                now = dt.datetime.now()
+                r = R.make_receipt(pool, self.rng, number=self.counters.take_number(),
+                                   when=now, people=people, picker=self.picker,
+                                   lead_items=self._mark(self._vision_lines(vision, s), s), kind=kind)
+                if s["business_name"] and s["header_mode"] in ("auto", "business"):
+                    r = dataclasses.replace(r, store=s["business_name"])
+                img = R.render(r, photo, s["layout"], s["paper_width"], self.brand(), look=self.look(),
+                               companion=companion)
             printer_mod.print_image(self.printer, img, s["paper_width"], s["printer"]["cut"])
             if s["printer"]["kind"] == "sim":       # no paper: show the receipt on screen instead
                 buf = io.BytesIO()
@@ -506,6 +610,12 @@ class Booth:
             return None
         return f"http://{s['hotspot_ip']}:{s['copy_port']}/c/{self.token}"
 
+    def frame_image(self, i: int):
+        with self.lock:
+            if self.mode != "event" or not (0 <= i < len(self.frames)) or self.frames[i] is None:
+                return None
+            return self.frames[i].copy()
+
     def sim_receipt_png(self):
         with self.lock:
             return self.sim_png
@@ -522,7 +632,7 @@ class Booth:
             if self.token:
                 self.copy.revoke(self.token)
             # coin paid but never printed: refund as credit
-            if self.state in ("people", "shoot", "review") and getattr(self, "paid", 0):
+            if self.state in ("mode", "template", "people", "shoot", "review") and getattr(self, "paid", 0):
                 self.coin.give_back(self.paid)
             self.paid = 0
             self._reset()
@@ -532,7 +642,7 @@ class Booth:
         s = self.settings.get()
         with self.lock:
             now = self.clock()
-            if self.state in ("people", "shoot", "review") and \
+            if self.state in ("mode", "template", "people", "shoot", "review") and \
                     now - self.last_touch > s["idle_seconds"]:
                 self.end()
             elif self.state == "done" and self.done_at is not None and \
@@ -540,6 +650,9 @@ class Booth:
                 self.end()
             elif self.state == "done" and self.photo is not None and not s["copy_enabled"]:
                 self.photo = None                      # no copy wanted: drop photo right away
+            elif self.state == "done" and self.mode == "event" and any(self.frames):
+                self.frames = []                       # event strips have no digital copy: wipe the pictures at once
+                self.strip_cache = None
         self.preview.reap()
         self.ai_online()                      # keeps the internet check fresh for the screens
 
