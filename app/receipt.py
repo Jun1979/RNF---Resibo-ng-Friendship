@@ -413,6 +413,7 @@ class Look:
     font: str = "normal"              # small / normal / large
     face: str = DEFAULT_FACE          # see FACES
     pct: int = 100                    # fine size, 70..150 percent on top of `font`
+    cut_line: bool = True             # sticker sheets: dotted cut line around each sticker
     title_font: str = "mono"          # business name / event title: "mono" (receipt font) or a script font id (decor.TITLE_FONTS)
     photo_scale: float = 0.62         # photo width as a share of the space between the margins
     one_line_items: bool = False      # shrink or cut an item name so name + price fit on one line
@@ -424,6 +425,7 @@ class Look:
         return Look(margin=s.get("receipt_margin"), font=s.get("receipt_font", "normal"),
                     face=s.get("receipt_face", DEFAULT_FACE), pct=int(s.get("receipt_scale", 100)),
                     title_font=str(s.get("title_font", "mono")),
+                    cut_line=bool(s.get("sticker_cut_line", True)),
                     photo_scale=sizes.get(s.get("photo_size", "small"), 0.62),
                     one_line_items=bool(s.get("item_one_line", False)),
                     tune=PhotoTune.from_settings(s))

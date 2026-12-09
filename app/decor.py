@@ -202,3 +202,32 @@ def dotted_circle(dr: ImageDraw.ImageDraw, x: int, y: int, d: int, grow: int = 6
     box = [x - grow, y - grow, x + d - 1 + grow, y + d - 1 + grow]
     for a in range(0, 360, 10):
         dr.arc(box, a, a + 5, fill=0, width=2)
+
+
+def rounded_mask(w: int, h: int, radius: int) -> Image.Image:
+    m = Image.new("L", (w * 3, h * 3), 0)
+    ImageDraw.Draw(m).rounded_rectangle([0, 0, w * 3 - 1, h * 3 - 1], radius=radius * 3, fill=255)
+    return m.resize((w, h), Image.LANCZOS).point(lambda v: 255 if v >= 128 else 0)
+
+
+def dotted_rrect(dr: ImageDraw.ImageDraw, x: int, y: int, w: int, h: int, radius: int, grow: int = 6,
+                 on: int = 9, off: int = 6) -> None:
+    """A dashed line around a rounded rectangle (the line to cut along)."""
+    import math
+    x0, y0, x1, y1 = x - grow, y - grow, x + w - 1 + grow, y + h - 1 + grow
+    r = radius + grow
+    pts = []
+    corners = [(x1 - r, y0 + r, -90), (x1 - r, y1 - r, 0), (x0 + r, y1 - r, 90), (x0 + r, y0 + r, 180)]
+    for cx, cy, start in corners:
+        for k in range(0, 91, 6):
+            a = math.radians(start + k)
+            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    pts.append(pts[0])
+    run, draw_on = 0.0, True
+    for p, q in zip(pts, pts[1:]):
+        seg = math.dist(p, q)
+        if draw_on:
+            dr.line([p, q], fill=0, width=2)
+        run += seg
+        if run >= (on if draw_on else off):
+            run, draw_on = 0.0, not draw_on

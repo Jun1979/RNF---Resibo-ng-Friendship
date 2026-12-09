@@ -273,6 +273,8 @@ class App:
             b.retake(body.get("index"))
         elif name == "background":
             b.set_background(body.get("id"))
+        elif name == "reframe":
+            b.reframe(body.get("z"), body.get("ox"), body.get("oy"), body.get("index"))
         elif name == "print":
             b.print()
         elif name == "copy":
@@ -536,7 +538,7 @@ ADMIN_POST = {
 }
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
-KIOSK_POST = ("start", "mode", "template", "people", "capture", "retake", "background", "print", "copy", "end", "ping")
+KIOSK_POST = ("start", "mode", "template", "people", "capture", "retake", "background", "reframe", "print", "copy", "end", "ping")
 
 
 def make_handler(app: App, allowed_hosts: set):
@@ -622,6 +624,15 @@ def make_handler(app: App, allowed_hosts: set):
                     if ph is None:
                         raise LookupError("no photo")
                     return self._send(200, camera_mod.to_jpeg(ph, 80, 800), "image/jpeg")
+                if p == "/api/kiosk/full.jpg" or (p.startswith("/api/kiosk/fullframe/") and p.endswith(".jpg")):
+                    try:
+                        idx = int(p[len("/api/kiosk/fullframe/"):-4]) if p != "/api/kiosk/full.jpg" else None
+                    except ValueError:
+                        idx = -1
+                    ph = app.booth.full_image(idx)
+                    if ph is None:
+                        raise LookupError("no photo")
+                    return self._send(200, camera_mod.to_jpeg(ph, 85, 1100), "image/jpeg")
                 if p.startswith("/api/kiosk/template/") and p.endswith(".png"):
                     return self._send(200, app.template_png(unquote(p[len("/api/kiosk/template/"):-4])), "image/png")
                 if p.startswith("/api/kiosk/frame/") and p.endswith(".jpg"):

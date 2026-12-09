@@ -181,6 +181,16 @@ body.portrait .people{grid-template-columns:repeat(2,1fr)}
 /* review */
 #photo{max-width:100%;max-height:56vmin;border:1.2vmin solid #fff;border-radius:.8vmin;background:#222;
   box-shadow:0 1vmin 3vmin rgba(15,36,64,.2)}
+#pzWrap{display:flex;flex-direction:column;align-items:center;gap:1.4vmin}
+.pz{position:relative;overflow:hidden;touch-action:none;box-sizing:content-box;border:1.2vmin solid #fff;border-radius:.8vmin;background:#222;
+  box-shadow:0 1vmin 3vmin rgba(15,36,64,.2);cursor:grab;user-select:none}
+.pz img,.pz #photo{position:absolute!important;max-width:none!important;max-height:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:none!important;pointer-events:none;-webkit-user-drag:none}
+.pzBar{display:flex;gap:1.6vmin;align-items:center;justify-content:center}
+.pzBar .btn{min-height:0;padding:1vmin 2.6vmin;font-size:clamp(14px,2.8vmin,24px)}
+.pzHint{margin:0;font-size:clamp(12px,2.2vmin,18px);opacity:.7;text-align:center}
+body.ev #pzWrap{display:none}
+#adj{position:fixed;inset:0;z-index:50;background:rgba(10,20,40,.88);display:none;flex-direction:column;align-items:center;justify-content:center;gap:2vmin;padding:3vmin}
+#adj.on{display:flex}
 #review{flex-direction:column}
 body:not(.portrait) #review{flex-direction:row;gap:6vmin}
 body:not(.portrait) #photo{max-height:74vmin;max-width:calc(var(--sw,100vw)*.6)}
@@ -320,8 +330,18 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
       <div class="row"><button class="btn" id="camRetry">Try again</button><button class="btn ghost" id="camAdmin">Owner: open admin</button></div></div></div>
   </section>
 
+  <div id="adj">
+    <div class="pz" id="adjWin"><img id="adjImg" alt="Photo"></div>
+    <div class="pzBar"><button class="btn ghost" id="adjOut" aria-label="Zoom out">-</button><button class="btn ghost" id="adjIn" aria-label="Zoom in">+</button><button class="btn ghost" id="adjReset">Center</button></div>
+    <p class="pzHint" style="color:#fff">Drag the picture to move it. Pinch or use + and - to zoom.</p>
+    <button class="btn" id="adjDone">Done</button>
+  </div>
   <section class="screen hasSteps" id="review">
-    <img id="photo" alt="Your photo">
+    <div id="pzWrap">
+      <div class="pz" id="pz"><img id="photo" alt="Your photo"></div>
+      <div class="pzBar"><button class="btn ghost" id="pzOut" aria-label="Zoom out">-</button><button class="btn ghost" id="pzIn" aria-label="Zoom in">+</button><button class="btn ghost" id="pzReset">Center</button></div>
+      <p class="pzHint">Drag the picture to move it. Pinch or use + and - to zoom.</p>
+    </div>
     <div id="evFrames"></div>
     <div class="side">
       <h2>Looks good?</h2>
@@ -576,6 +596,7 @@ const DEMO = (() => {
   }
   const fail = m => { throw new Error(m); };
   const actions = {
+    reframe() { /* the demo has no zoom: the picture stays as taken */ },
     start() { if (D.state !== "idle") fail("Busy pa po"); reset(); D.state = "people"; touch(); tryCamera(); },
     people(b) { if (D.state !== "people") fail("Not now"); let n = b && b.n; const k = b && b.kind; if (k) { if (!KIND_N[k]) fail("Pick who is in the photo"); n = KIND_N[k]; } else if (!Number.isInteger(n) || n < 1 || n > 20) fail("Pick how many"); D.people = n; D.kind = k || null; D.state = "shoot"; touch(); },
     capture() {
@@ -661,7 +682,11 @@ function show(name){
   document.querySelectorAll("#steps li").forEach((li, i) => { li.classList.toggle("done", i + 1 < STEP); li.classList.toggle("cur", i + 1 === STEP); });
   if (name === "shoot"){ $("cam").classList.toggle("mirror", !!(S && S.mirror)); DEMO.camStart(); }
   else { DEMO.camStop(); }
-  if (name === "review"){ $("photo").src = DEMO.photoURL(); }
+  if (name === "review" && !(S && S.mode === "event")){
+    const im = $("photo");
+    im.onload = () => { sizePZ($("pz"), im.naturalWidth / im.naturalHeight, true); pzMain.set(S.view || [1, .5, .5], im.naturalWidth / im.naturalHeight); };
+    im.src = DEMO.photoURL();
+  }
   if (name === "copy"){
     const wifi = !S || S.copy_wifi !== false;
     $("figWifi").style.display = wifi ? "" : "none";
@@ -958,16 +983,112 @@ function evShoot(first){
   $("snapBtn").style.display = manual ? "" : "none";
   if (!manual) evT = setTimeout(() => { if (shown === "shoot" && S.state === "shoot") startCountdown(); }, S.frames_done === 0 ? 300 : 1800);
 }
+
+/* ---- review: move and zoom the picture (the stickers move with it) ---- */
+function sizePZ(win, A, main){
+  const vmin = Math.min(innerWidth, innerHeight) / 100;
+  const land = !document.body.classList.contains("portrait");
+  const maxH = (main ? (land ? 64 : 48) : 62) * vmin;
+  const maxW = main ? (land ? (innerWidth * .56) : innerWidth * .86) : innerWidth * .86;
+  const w = Math.min(maxW, maxH * A);
+  win.style.width = Math.round(w) + "px"; win.style.height = Math.round(w / A) + "px";
+}
+function makePZ(win, img, onChange){
+  const st = {z: 1, ox: .5, oy: .5, A: 1};
+  const pts = new Map(); let pinch = 0;
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const maxZ = () => (S && S.max_zoom) || 3;
+  function box(){
+    const fa = (img.naturalWidth || 1) / (img.naturalHeight || 1);
+    const w0 = fa >= st.A ? st.A / fa : 1, h0 = fa >= st.A ? 1 : fa / st.A;
+    return {w0: w0 / st.z, h0: h0 / st.z};
+  }
+  function layout(){
+    const W = win.clientWidth, H = win.clientHeight, {w0, h0} = box();
+    const iw = W / w0, ih = H / h0, x0 = st.ox * (1 - w0), y0 = st.oy * (1 - h0);
+    img.style.width = iw + "px"; img.style.height = ih + "px";
+    img.style.left = (-x0 * iw) + "px"; img.style.top = (-y0 * ih) + "px";
+  }
+  const notify = () => onChange && onChange([st.z, st.ox, st.oy]);
+  function zoomTo(zn){
+    const b = box(), cx = st.ox * (1 - b.w0) + b.w0 / 2, cy = st.oy * (1 - b.h0) + b.h0 / 2;     // keep the middle where it is
+    st.z = clamp(zn, 1, maxZ());
+    const n = box();
+    st.ox = n.w0 >= 1 ? .5 : clamp((cx - n.w0 / 2) / (1 - n.w0), 0, 1);
+    st.oy = n.h0 >= 1 ? .5 : clamp((cy - n.h0 / 2) / (1 - n.h0), 0, 1);
+    layout(); notify();
+  }
+  function pan(dx, dy){
+    const b = box(), W = win.clientWidth, H = win.clientHeight, iw = W / b.w0, ih = H / b.h0;
+    if (b.w0 < 1) st.ox = clamp((st.ox * (1 - b.w0) - dx / iw) / (1 - b.w0), 0, 1);
+    if (b.h0 < 1) st.oy = clamp((st.oy * (1 - b.h0) - dy / ih) / (1 - b.h0), 0, 1);
+    layout(); notify();
+  }
+  win.addEventListener("pointerdown", e => { win.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0; });
+  win.addEventListener("pointermove", e => {
+    if (!pts.has(e.pointerId)) return;
+    const old = pts.get(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 1) pan(e.clientX - old[0], e.clientY - old[1]);
+    else if (pts.size === 2){
+      const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (pinch) zoomTo(st.z * d / pinch);
+      pinch = d;
+    }
+  });
+  const up = e => { pts.delete(e.pointerId); pinch = 0; };
+  win.addEventListener("pointerup", up); win.addEventListener("pointercancel", up);
+  win.addEventListener("wheel", e => { e.preventDefault(); zoomTo(st.z * Math.exp(-e.deltaY * .0015)); }, {passive: false});
+  return {
+    set(v, A){ st.z = clamp(+v[0] || 1, 1, maxZ()); st.ox = clamp(+v[1], 0, 1); st.oy = clamp(+v[2], 0, 1); st.A = A; layout(); },
+    zoomBy(f){ zoomTo(st.z * f); },
+    reset(){ st.z = 1; st.ox = .5; st.oy = S && S.mode === "event" ? .4 : .5; layout(); notify(); },
+    layout, view: () => [st.z, st.ox, st.oy],
+  };
+}
+let rfT = 0, rfPending = null;
+function queueReframe(v, index){
+  rfPending = {z: v[0], ox: v[1], oy: v[2], index};
+  clearTimeout(rfT); rfT = setTimeout(flushReframe, 300);
+}
+async function flushReframe(){
+  clearTimeout(rfT);
+  for (let n = 0; rfPending && n < 40; n++){
+    if (busy){ await new Promise(r => setTimeout(r, 100)); continue; }
+    const body = rfPending; rfPending = null;
+    await act("reframe", body);
+  }
+}
+const pzMain = makePZ($("pz"), $("photo"), v => queueReframe(v, undefined));
+$("pzIn").onclick = () => pzMain.zoomBy(1.25); $("pzOut").onclick = () => pzMain.zoomBy(0.8); $("pzReset").onclick = () => pzMain.reset();
+let adjIdx = -1;
+const pzAdj = makePZ($("adjWin"), $("adjImg"), v => queueReframe(v, adjIdx));
+$("adjIn").onclick = () => pzAdj.zoomBy(1.25); $("adjOut").onclick = () => pzAdj.zoomBy(0.8); $("adjReset").onclick = () => pzAdj.reset();
+function openAdjust(i){
+  adjIdx = i;
+  const A = (S.frame_aspects || [])[i] || 1, im = $("adjImg");
+  sizePZ($("adjWin"), A, false);
+  im.onload = () => pzAdj.set((S.frame_views || [])[i] || [1, .5, .4], A);
+  im.src = "/api/kiosk/fullframe/" + i + ".jpg?t=" + Date.now();
+  $("adj").classList.add("on");
+}
+$("adjDone").onclick = async () => { await flushReframe(); $("adj").classList.remove("on"); adjIdx = -1; };
+addEventListener("resize", () => {
+  if ($("photo").naturalWidth) { sizePZ($("pz"), $("photo").naturalWidth / $("photo").naturalHeight, true); pzMain.layout(); }
+  if (adjIdx >= 0) { sizePZ($("adjWin"), (S.frame_aspects || [])[adjIdx] || 1, false); pzAdj.layout(); }
+});
 let evSig = "";
 function buildEvFrames(){
   if (S.mode !== "event") return;
   const box = $("evFrames");
-  if (box.dataset.sig === S.frame_ready.join(",") + "|" + S.retakes_left + "|" + S.bg) return;
-  box.dataset.sig = S.frame_ready.join(",") + "|" + S.retakes_left + "|" + S.bg;
+  const sig = S.frame_ready.join(",") + "|" + S.retakes_left + "|" + S.bg + "|" + JSON.stringify(S.frame_views || []);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
   box.replaceChildren(...S.frame_ready.map((ok, i) => {
     const f = document.createElement("figure");
     const im = document.createElement("img"); im.src = "/api/kiosk/frame/" + i + ".jpg?t=" + Date.now(); im.alt = "Photo " + (i + 1);
     f.append(im);
+    const mv = document.createElement("button"); mv.className = "btn ghost"; mv.textContent = "Move / zoom " + (i + 1);
+    mv.onclick = () => openAdjust(i); f.append(mv);
     if (S.retakes_left > 0){
       const b = document.createElement("button"); b.className = "btn ghost"; b.textContent = "Retake " + (i + 1);
       b.onclick = () => { counting = false; act("retake", {index: i}); }; f.append(b);
@@ -1012,7 +1133,7 @@ document.querySelectorAll("#people .btn").forEach(b => b.onclick = () => {
 });
 $("soloYes").onclick = () => { soloPick = false; act("people", {kind: "solo"}); };
 $("soloNo").onclick = () => { soloPick = false; show("people"); };
-$("printBtn").onclick = () => act("print");
+$("printBtn").onclick = async () => { await flushReframe(); act("print"); };
 $("retakeBtn").onclick = () => { counting = false; act("retake"); };
 $("copyBtn").onclick = () => act("copy");
 $("simBtn").onclick = () => { $("simImg").src = "/api/kiosk/receipt.png?t=" + Date.now(); $("simView").style.display = "flex"; act("ping"); };

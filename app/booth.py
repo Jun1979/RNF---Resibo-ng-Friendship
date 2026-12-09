@@ -43,6 +43,26 @@ import segment as segment_mod  # noqa: E402
 import vision as vision_mod  # noqa: E402
 
 DONE_WIPE = 120
+MAX_ZOOM = 3.0                  # review screen: how far the customer can zoom a picture in
+
+
+def view_box(w: int, h: int, aspect: float, view) -> tuple[int, int, int, int]:
+    """Pixel box (left, top, right, bottom) of the part of a w x h picture that is kept.
+    `aspect` is the shape of the kept part (width / height); view = (zoom, ox, oy): zoom 1 = the largest such part, ox / oy
+    = where it sits in the room left over (0 = left / top edge, 1 = right / bottom edge, like ImageOps.fit's centering)."""
+    z, ox, oy = view
+    fa = w / h
+    if fa >= aspect:
+        h0, w0 = 1.0, aspect / fa
+    else:
+        w0, h0 = 1.0, fa / aspect
+    w0, h0 = w0 / z, h0 / z
+    x0, y0 = ox * (1 - w0), oy * (1 - h0)
+    return (round(x0 * w), round(y0 * h), min(w, round((x0 + w0) * w)), min(h, round((y0 + h0) * h)))
+
+
+def crop_view(img: Image.Image, aspect: float, view) -> Image.Image:
+    return img.crop(view_box(img.width, img.height, aspect, view))
 
 
 class HumorError(Exception):
@@ -143,6 +163,10 @@ class Booth:
         self.frames_raw = []            # event mode: the camera picture of each frame, so the background can be changed later
         self.frames_stk = []            # event mode: the stickers placed on each frame
         self.frames_alpha = []          # event mode: person cut-out of each frame (computed when a background is used)
+        self.frames_full = []           # event mode: each whole picture (background + stickers) before the customer's zoom / move
+        self.frames_view = []           # event mode: (zoom, ox, oy) the customer chose for each frame
+        self.photo_full = None          # friendship mode: the whole picture with stickers, before zoom / move
+        self.view = (1.0, 0.5, 0.5)     # friendship mode: (zoom, ox, oy)
         self.bg = "none"                # event mode: chosen background id ("none" = the real one)
         self.strip_cache = None
         self.frame_i = 0                # event mode: which frame is being taken now
@@ -270,11 +294,16 @@ class Booth:
                 "frames_done": sum(1 for f in self.frames if f is not None),
                 "frame_i": self.frame_i,
                 "frame_ready": [f is not None for f in self.frames],
+                "view": list(self.view),
+                "max_zoom": MAX_ZOOM,
                 "accessories": bool(s["accessories_enabled"]),
             }
             if self.mode == "event":
                 out["sticker_max"] = 0                 # event: nothing floats by itself, the customer adds what they want
                 out["frame_aspect"] = round(event_mod.frame_aspect(self.template, self.frame_i), 4) if self.template else 0
+                out["frame_aspects"] = ([round(event_mod.frame_aspect(self.template, i), 4) for i in range(len(self.frames))]
+                                        if self.template else [])
+                out["frame_views"] = [list(v) for v in self.frames_view]
                 out["bg_on"] = self.bg_enabled(s)
                 out["bg"] = self.bg
                 out["smart_roast"] = False
@@ -331,6 +360,8 @@ class Booth:
             self.frames_raw = [None] * tpl["frames"]
             self.frames_stk = [None] * tpl["frames"]
             self.frames_alpha = [None] * tpl["frames"]
+            self.frames_full = [None] * tpl["frames"]
+            self.frames_view = [(1.0, 0.5, event_mod.FIT_CENTER_Y)] * tpl["frames"]
             self.bg = "none"
             self.frame_i = 0
             self.state = "shoot"
@@ -376,7 +407,8 @@ class Booth:
         if placed:
             photo = companions_mod.composite_many(photo, placed)
         with self.lock:
-            self.photo = photo
+            self.photo = self.photo_full = photo
+            self.view = (1.0, 0.5, 0.5)
             self.companion = ", ".join(dict.fromkeys(names)) or None
             self.state = "review"
             self.error = ""
@@ -434,7 +466,9 @@ class Booth:
             alpha = self.frames_alpha[i] = self.segmenter.alpha(raw)
         photo = self._apply_bg(raw, alpha)
         placed = self.frames_stk[i] or []
-        return companions_mod.composite_many(photo, placed) if placed else photo
+        full = companions_mod.composite_many(photo, placed) if placed else photo
+        self.frames_full[i] = full
+        return crop_view(full, event_mod.frame_aspect(self.template, i), self.frames_view[i])
 
     def set_background(self, bg_id):
         """Event mode: the customer picked a background. Photos already taken are redone with it."""
@@ -450,6 +484,42 @@ class Booth:
                     self.frames[i] = self._render_frame(i)
             self.strip_cache = None
             self._touch()
+
+    def reframe(self, z, ox, oy, index=None):
+        """Review screen: the customer zoomed or moved the picture. friendship = the one photo; event = frame `index`.
+        Stickers move with the picture because they are already part of the whole picture."""
+        try:
+            z, ox, oy = float(z), float(ox), float(oy)
+        except (TypeError, ValueError):
+            raise BoothError("Bad picture position") from None
+        if not all(map(math.isfinite, (z, ox, oy))):
+            raise BoothError("Bad picture position")
+        view = (min(MAX_ZOOM, max(1.0, z)), min(1.0, max(0.0, ox)), min(1.0, max(0.0, oy)))
+        with self.lock:
+            if self.state != "review":
+                raise BoothError("Not now")
+            if self.mode == "event":
+                if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(self.frames) \
+                        or self.frames_full[index] is None:
+                    raise BoothError("Pick a photo")
+                self.frames_view[index] = view
+                self.frames[index] = crop_view(self.frames_full[index], event_mod.frame_aspect(self.template, index), view)
+                self.strip_cache = None
+            else:
+                if self.photo_full is None:
+                    raise BoothError("Not now")
+                self.view = view
+                full = self.photo_full
+                self.photo = crop_view(full, full.width / full.height, view)
+            self._touch()
+
+    def full_image(self, index=None):
+        """The whole picture the zoom / move screen works on."""
+        with self.lock:
+            if self.mode == "event":
+                ok = index is not None and 0 <= index < len(self.frames_full) and self.frames_full[index] is not None
+                return self.frames_full[index].copy() if ok else None
+            return self.photo_full.copy() if self.photo_full is not None else None
 
     def live_frame(self, img):
         """The live preview as the customer sees it: with the chosen background (event type only)."""
@@ -468,6 +538,7 @@ class Booth:
                 raise BoothError("Not now")
             i = self.frame_i
             self.frames_raw[i] = photo
+            self.frames_view[i] = (1.0, 0.5, event_mod.FIT_CENTER_Y)
             self.frames_stk[i] = list(placed)
             self.frames_alpha[i] = None
             self.frames[i] = self._render_frame(i)
@@ -584,13 +655,14 @@ class Booth:
                 if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(self.frames):
                     raise BoothError("Pick a photo to retake")
                 self.frames[index] = self.frames_raw[index] = self.frames_stk[index] = self.frames_alpha[index] = None
+                self.frames_full[index] = None
                 self.frame_i = index
                 self.strip_cache = None
                 self.state = "shoot"
                 self.retakes_used += 1
                 self._touch()
                 return
-            self.photo = None
+            self.photo = self.photo_full = None
             self.companion = None
             self._vision = None
             self.state = "shoot"
@@ -779,9 +851,10 @@ class Booth:
                     now - self.done_at > DONE_WIPE:
                 self.end()
             elif self.state == "done" and self.photo is not None and not s["copy_enabled"]:
-                self.photo = None                      # no copy wanted: drop photo right away
+                self.photo = self.photo_full = None                      # no copy wanted: drop photo right away
             elif self.state == "done" and self.mode == "event" and any(self.frames) and not s["copy_enabled"]:
                 self.frames, self.frames_raw, self.frames_stk, self.frames_alpha = [], [], [], []   # no copy wanted: wipe the pictures at once
+                self.frames_full, self.frames_view = [], []
                 self.strip_cache = None
         self.preview.reap()
         self.ai_online()                      # keeps the internet check fresh for the screens

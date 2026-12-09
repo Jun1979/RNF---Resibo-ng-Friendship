@@ -201,6 +201,7 @@ const DEMO = (() => {
   }
   const fail = m => { throw new Error(m); };
   const actions = {
+    reframe() { /* the demo has no zoom: the picture stays as taken */ },
     start() { if (D.state !== "idle") fail("Busy pa po"); reset(); D.state = "people"; touch(); tryCamera(); },
     people(b) { if (D.state !== "people") fail("Not now"); let n = b && b.n; const k = b && b.kind; if (k) { if (!KIND_N[k]) fail("Pick who is in the photo"); n = KIND_N[k]; } else if (!Number.isInteger(n) || n < 1 || n > 20) fail("Pick how many"); D.people = n; D.kind = k || null; D.state = "shoot"; touch(); },
     capture() {

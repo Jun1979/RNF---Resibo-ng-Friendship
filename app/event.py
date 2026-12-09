@@ -44,7 +44,12 @@ TEMPLATES: list[dict] = [
     {"id": "scrap3", "name": "Scrapbook 3", "frames": 3, "cols": 1, "ratio": 0.8, "style": "scrap"},
     {"id": "arch1", "name": "Arch window", "frames": 1, "cols": 1, "ratio": 1.25, "style": "arch"},
     # one picture, printed 6 times as round stickers with a dotted cut line (use sticker paper in the printer)
-    {"id": "sticker6", "name": "Sticker sheet (6 round)", "frames": 1, "cols": 2, "ratio": 1.0, "style": "sticker"},
+    {"id": "sticker6", "name": "Sticker sheet (6 round)", "frames": 1, "cols": 2, "ratio": 1.0, "style": "sticker",
+     "shape": "circle", "rows": 3},
+    {"id": "stickersq", "name": "Sticker sheet (6 square)", "frames": 1, "cols": 2, "ratio": 1.0, "style": "sticker",
+     "shape": "square", "rows": 3},
+    {"id": "stickerrect", "name": "Sticker sheet (4 portrait)", "frames": 1, "cols": 2, "ratio": 1.3, "style": "sticker",
+     "shape": "rect", "rows": 2},
 ]
 BY_ID = {t["id"]: t for t in TEMPLATES}
 GAP = 12
@@ -297,23 +302,33 @@ def render_strip(tpl: dict, photos: list, when: dt.datetime, *, name: str = "", 
             p.y += card_h + 18
         _footer(p, when, name, footer, brand)
     elif style == "sticker":
-        gap_x = 20
-        d_ = (min(fw, (p.avail - gap_x - 12) // 2) // 8) * 8
+        line = bool(p.look.cut_line)                 # dotted cut line (owner switch); off = stickers sit close together
+        gap_x = 30 if line else 8
+        gap_y = 26 if line else 8
+        w_ = (min(fw, (p.avail - gap_x - 12) // 2) // 8) * 8
+        h_ = int(w_ * tpl["ratio"]) if tpl.get("shape") == "rect" else w_
+        shape = tpl.get("shape", "circle")
+        radius = {"circle": w_ // 2, "square": w_ // 8, "rect": w_ // 10}[shape]
         if name:
             _name_line(p, name)
         p.gap(10)
-        tile = _tile(photos[0] if photos else None, d_, d_, p.look.tune)
-        mask = decor.circle_mask(d_)
-        x0 = (p.w - (2 * d_ + gap_x)) // 2
-        for _row in range(3):
+        tile = _tile(photos[0] if photos else None, w_, h_, p.look.tune)
+        mask = decor.circle_mask(w_) if shape == "circle" else decor.rounded_mask(w_, h_, radius)
+        x0 = (p.w - (2 * w_ + gap_x)) // 2
+        for _row in range(tpl.get("rows", 3)):
             for col in range(2):
-                x = x0 + col * (d_ + gap_x)
+                x = x0 + col * (w_ + gap_x)
                 p.img.paste(tile, (x, p.y), mask)
-                decor.dotted_circle(p.d, x, p.y, d_, 6)
-                p.slots.append((x, p.y, d_, d_, 0, "fit", mask))
-            p.y += d_ + 18
-        p.center("CUT ALONG THE DOTS", p.f)
-        p.gap(4)
+                if line:
+                    if shape == "circle":
+                        decor.dotted_circle(p.d, x, p.y, w_, 6)
+                    else:
+                        decor.dotted_rrect(p.d, x, p.y, w_, h_, radius, 6)
+                p.slots.append((x, p.y, w_, h_, 0, "fit", mask))
+            p.y += h_ + gap_y
+        if line:
+            p.center("CUT ALONG THE DOTS", p.f)
+            p.gap(4)
         _footer(p, when, name, footer, brand)
     elif style == "arch":
         title = (name or "Memories").strip()
