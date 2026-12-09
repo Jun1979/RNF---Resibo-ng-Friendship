@@ -188,3 +188,17 @@ def tape(img: Image.Image, cx: int, cy: int, angle: float = -8, size: tuple[int,
     t, m = t.rotate(angle, resample=Image.BICUBIC, expand=True, fillcolor=255), m.rotate(angle, resample=Image.BICUBIC, expand=True)
     img.paste(t.point(lambda v: 0 if v < 140 else 255).convert("1"), (cx - t.width // 2, cy - t.height // 2),
               m.point(lambda v: 255 if v > 100 else 0))
+
+
+def circle_mask(d: int) -> Image.Image:
+    """Round window as an 'L' mask (smooth edge, then hard threshold so no grey fringe prints)."""
+    m = Image.new("L", (d * 3, d * 3), 0)
+    ImageDraw.Draw(m).ellipse([0, 0, d * 3 - 1, d * 3 - 1], fill=255)
+    return m.resize((d, d), Image.LANCZOS).point(lambda v: 255 if v >= 128 else 0)
+
+
+def dotted_circle(dr: ImageDraw.ImageDraw, x: int, y: int, d: int, grow: int = 6) -> None:
+    """A dotted ring around a round picture: the line to cut along."""
+    box = [x - grow, y - grow, x + d - 1 + grow, y + d - 1 + grow]
+    for a in range(0, 360, 10):
+        dr.arc(box, a, a + 5, fill=0, width=2)

@@ -152,6 +152,7 @@ class Booth:
         self.retakes_used = 0
         self._vision = None             # online photo check in progress (RAM only)
         self.token = None               # colour-copy token
+        self.copy_at = None             # when the copy link was made (the phone window starts here)
         self.last_touch = self.clock()
         self.done_at = None
         self.last_print_ok = False
@@ -165,6 +166,7 @@ class Booth:
         self.preview.set_source(s["camera"]["source"])
         self.preview.keep_on = bool(s["camera_keep_on"])
         self.copy.set_limits(s["copy_ttl_minutes"], s["copy_max_downloads"])
+        self.copy.filters_on = bool(s["copy_filters"])
         self.printer = printer_mod.make_printer(s["printer"])
         old = self.coin
         c = s["coin"]
@@ -197,7 +199,7 @@ class Booth:
                "How it is used: it is printed on your receipt. Nothing is collected before you tap Start.",
                "Saved? No. This booth does not keep your photo. It is wiped when your turn ends."]
         if s["copy_enabled"]:
-            out.append(f"Digital copy: only if you choose it, your photo is kept for {s['copy_ttl_minutes']} minutes so you can download it with the QR code, then it is deleted.")
+            out.append(f"Digital copy: only if you choose it, your photo is kept for {s['copy_seconds']} seconds so you can pick a filter and download it with the QR code, then it is deleted.")
         if self.ai_online(s):
             label = vision_mod.PROVIDER_LABEL.get(s["vision_provider"], "an AI service")
             out.append(f"Receipt jokes: your photo is sent over the internet to {label} so it can write jokes about it. This booth does not save it. The service handles it under its own terms.")
@@ -245,6 +247,10 @@ class Booth:
                 "copy_enabled": s["copy_enabled"],
                 "copy_ready": self.token is not None and self.copy.exists(self.token),
                 "ttl_minutes": s["copy_ttl_minutes"],
+                "copy_left": (max(0, int(s["copy_seconds"] - (self.clock() - self.copy_at)))
+                              if self.token and self.copy_at is not None else None),
+                "copy_seconds": s["copy_seconds"],
+                "copy_filters": bool(s["copy_filters"]),
                 "ssid": s["hotspot_ssid"],
                 "copy_wifi": bool(s["copy_wifi_qr"]),
                 "copy_opts": [k for k, on in (("photo", s["copy_photo"]), ("gif", s["copy_gif"]),
@@ -717,8 +723,10 @@ class Booth:
         if not files:
             raise BoothError("Nothing to share: turn on a copy type in the Digital copy tab")
         token = self.copy.add(**files)
+        self.copy.set_window(token, s["copy_seconds"])
         with self.lock:
             self.token = token
+            self.copy_at = self.clock()
             self.counters.bump("copies")
             self._touch()
         return token
@@ -764,6 +772,9 @@ class Booth:
             if self.state in ("mode", "template", "people", "shoot", "review") and \
                     now - self.last_touch > s["idle_seconds"]:
                 self.end()
+            elif self.state == "done" and self.token and self.copy_at is not None and \
+                    now - self.copy_at > s["copy_seconds"]:
+                self.end()                              # the phone window is over: clear the photo, free the kiosk
             elif self.state == "done" and self.done_at is not None and \
                     now - self.done_at > DONE_WIPE:
                 self.end()

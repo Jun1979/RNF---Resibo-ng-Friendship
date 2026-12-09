@@ -124,3 +124,24 @@ def test_preview_api_accepts_title_font_and_template(tmp_path):
     for bad in ({"tfont": ["x"]}, {"tpl": ["x"]}):
         with pytest.raises(ValueError):
             api.preview(bad)
+
+
+def test_sticker_sheet_six_round_stickers_inside_the_page():
+    ph = R.demo_photo()
+    t = E.get("sticker6")
+    assert t["frames"] == 1 and E.frame_aspect(t) == 1.0
+    for w in (384, 576):
+        slots = []
+        img = E.render_strip(t, [ph], WHEN, name="Sample", width=w, slots=slots)
+        assert img.width == w and len(slots) == 6 and all(s[4] == 0 and len(s) == 7 for s in slots)
+        for x, y, sw, sh, *_ in slots:
+            assert sw == sh and 0 <= x - 6 and x + sw + 6 <= w and y + sh <= img.height
+        for i, a in enumerate(slots):
+            for b in slots[i + 1:]:
+                assert not (min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]) > 0 and min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]) > 0)
+    # the corner of each square is paper, not picture (round window)
+    m = slots[0][6]
+    assert m.getpixel((0, 0)) == 0 and m.getpixel((m.width // 2, m.height // 2)) == 255
+    col = C.color_receipt(img, slots, [ph])
+    x, y, *_ = slots[0]
+    assert col.getpixel((x + 1, y + 1)) == (255, 255, 255)

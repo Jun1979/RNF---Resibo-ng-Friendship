@@ -434,7 +434,7 @@ def test_privacy_notice_text_follows_the_settings(bench):
     assert not any("sent over the internet to" in t for t in base["privacy"]) and not any("QR" in t for t in base["privacy"])
     assert any("stays on this booth" in t for t in base["privacy"])
     b.vision_key.set(KEY)
-    st.update({"smart_roast": True, "copy_enabled": True, "copy_ttl_minutes": 7})
+    st.update({"smart_roast": True, "copy_enabled": True, "copy_seconds": 90})
     real_url, b.vision_base_url = b.vision_base_url, None   # judge the real internet check, not the fake server
     b.net_probe = lambda host: False                       # key set, but the internet is down
     b._net.update({"ok": False, "t": time.monotonic()})
@@ -443,7 +443,7 @@ def test_privacy_notice_text_follows_the_settings(bench):
     b._net.update({"ok": True, "t": time.monotonic()})     # internet is back
     txt = " ".join(b.public_state()["privacy"])
     b.vision_base_url = real_url
-    assert "sent over the internet to Claude" in txt and "7 minutes" in txt
+    assert "sent over the internet to Claude" in txt and "90 seconds" in txt
     st.update({"vision_provider": "deepseek"})
     b.vision_key.set("sk-" + "d" * 30, "deepseek")
     assert "DeepSeek" in " ".join(b.public_state()["privacy"])

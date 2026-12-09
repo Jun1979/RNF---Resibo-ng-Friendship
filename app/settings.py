@@ -95,6 +95,8 @@ DEFAULTS: dict = {
     "copy_wifi_qr": True,         # show the "join Wi-Fi" QR first; off = one QR only (phone is already on the same network)
     "copy_ttl_minutes": 10,
     "copy_max_downloads": 5,
+    "copy_seconds": 60,           # how long the customer has on the phone page (the kiosk then clears the photo and resets)
+    "copy_filters": True,         # preset colour filters on the phone page
     "hotspot_ssid": "RNF-Booth",
     "hotspot_password": "",
     "hotspot_ip": "10.42.0.1",
@@ -285,6 +287,10 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             out[key] = _int(v, key, 1, 1000)
         elif key == "copy_ttl_minutes":
             out[key] = _int(v, key, 3, 30)
+        elif key == "copy_seconds":
+            out[key] = _int(v, key, 20, 300)
+        elif key == "copy_filters":
+            out[key] = _bool(v, key)
         elif key == "copy_max_downloads":
             out[key] = _int(v, key, 1, 20)
         elif key == "hotspot_ssid":

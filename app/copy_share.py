@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import html
 import io
+import math
 import re
 import secrets
 import threading
@@ -21,6 +22,8 @@ from urllib.parse import parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PIL import Image, ImageEnhance, ImageOps
+
+import filters
 
 MAX_SIDE = 1280
 MAX_BYTES = 2_000_000
@@ -140,6 +143,35 @@ KINDS = {
 _KIND_ORDER = ("jpg", "gif", "rjpg", "rgif")
 
 
+def filter_bytes(data: bytes, kind: str, fid: str, side: int | None = None) -> bytes:
+    """The stored copy with a colour filter applied (JPEG or GIF in, same type out). side = shrink to that many pixels
+    on the long edge (used for the small filter chips on the page)."""
+    import filters
+    im = Image.open(io.BytesIO(data))
+    if kind in ("gif", "rgif"):
+        from PIL import ImageSequence
+        frames = []
+        for fr in ImageSequence.Iterator(im):
+            rgb = fr.convert("RGB")
+            if side:
+                rgb.thumbnail((side, side))
+            frames.append(filters.apply(rgb, fid).quantize(colors=96, method=Image.MEDIANCUT, dither=Image.FLOYDSTEINBERG))
+        b = io.BytesIO()
+        frames[0].save(b, "GIF", save_all=True, append_images=frames[1:], duration=im.info.get("duration", GIF_MS),
+                       loop=0, optimize=False, disposal=1)
+        return b.getvalue()
+    rgb = im.convert("RGB")
+    if side:
+        rgb.thumbnail((side, side))
+    out = filters.apply(rgb, fid)
+    for q in (90, 82, 72, 60):
+        b = io.BytesIO()
+        out.save(b, "JPEG", quality=q, optimize=True, subsampling=0)
+        if b.tell() <= MAX_BYTES:
+            return b.getvalue()
+    raise ValueError("picture too large")
+
+
 def make_zip(files: list[tuple[str, bytes]]) -> bytes:
     b = io.BytesIO()
     with zipfile.ZipFile(b, "w", zipfile.ZIP_STORED) as z:       # images are compressed already
@@ -157,6 +189,7 @@ class CopyStore:
         self.clock = clock
         self.lock = threading.Lock()
         self.items: dict[str, dict] = {}
+        self.fcache: dict[tuple, bytes] = {}                  # (token, kind, filter, side) -> picture; RAM only, small
 
     def set_limits(self, ttl_minutes: int, max_downloads: int) -> None:
         with self.lock:
@@ -167,6 +200,9 @@ class CopyStore:
         for t in [t for t, v in self.items.items()
                   if v["exp"] < now or v["n"] >= self.max_downloads]:
             del self.items[t]
+        if self.fcache:
+            for k in [k for k in self.fcache if k[0] not in self.items]:
+                del self.fcache[k]
 
     def add(self, jpeg: bytes | None = None, gif: bytes | None = None, rjpg: bytes | None = None,
             rgif: bytes | None = None) -> str:
@@ -205,8 +241,34 @@ class CopyStore:
             v = self.items.get(token)
             return [k for k in _KIND_ORDER if v and v.get(k)] if v else []
 
-    def get(self, token: str, count: bool = True, kind: str = "jpg"):
-        """Picture bytes, or None. count=False is for the preview pictures on the page."""
+    def set_window(self, token: str, seconds: float) -> None:
+        """The link works for at most this many seconds from now (the kiosk does not wait longer)."""
+        with self.lock:
+            v = self.items.get(token)
+            if v is not None:
+                v["exp"] = min(v["exp"], self.clock() + seconds)
+
+    def remaining(self, token: str) -> int:
+        with self.lock:
+            self._purge()
+            v = self.items.get(token)
+            return max(0, math.ceil(v["exp"] - self.clock())) if v else 0
+
+    def _filtered(self, token: str, v: dict, kind: str, fid: str, side: int | None = None) -> bytes:
+        """Caller holds the lock. Filtered picture, kept for a short time so the preview and the download match."""
+        if not fid or fid == "original":
+            if side is None:
+                return v[kind]
+        key = (token, kind, fid, side)
+        if key not in self.fcache:
+            if len(self.fcache) >= 40:
+                del self.fcache[next(iter(self.fcache))]
+            self.fcache[key] = filter_bytes(v[kind], kind, fid or "original", side)
+        return self.fcache[key]
+
+    def get(self, token: str, count: bool = True, kind: str = "jpg", fid: str = "original", side: int | None = None):
+        """Picture bytes, or None. count=False is for the preview pictures on the page.
+        fid = a preset filter (see filters.py); side = shrink to this size (filter chips)."""
         with self.lock:
             self._purge()
             v = self.items.get(token)
@@ -215,16 +277,16 @@ class CopyStore:
             others = any(v.get(k) for k in _KIND_ORDER if k != "jpg")
             if count and not (kind == "jpg" and others):     # the plain photo is free while richer copies exist
                 v["n"] += 1
-            return v[kind]
+            return self._filtered(token, v, kind, fid, side)
 
-    def get_many(self, token: str, kinds: list[str]):
+    def get_many(self, token: str, kinds: list[str], fid: str = "original"):
         """(files, ) for a multi-pick: counts as ONE download. None if the link is gone."""
         with self.lock:
             self._purge()
             v = self.items.get(token)
             if v is None:
                 return None
-            out = [(KINDS[k][0], v[k]) for k in _KIND_ORDER if k in kinds and v.get(k)]
+            out = [(KINDS[k][0], self._filtered(token, v, k, fid)) for k in _KIND_ORDER if k in kinds and v.get(k)]
             if out:
                 v["n"] += 1
             return out
@@ -254,10 +316,19 @@ border-radius:14px;padding:12px}}
 label.o input{{grid-row:1/4;width:22px;height:22px}}
 label.o img{{grid-column:2;max-width:100%;max-height:260px;height:auto;border-radius:8px;background:#fff;justify-self:start}}
 label.o span{{opacity:.7;font-size:14px}}
+.bar{{height:6px;background:#333;margin:0}}.bar i{{display:block;height:100%;background:#ffd23f;width:100%;
+animation:drain linear forwards}}@keyframes drain{{to{{width:0}}}}
+.up{{position:fixed;inset:0;background:#111e;display:flex;align-items:center;justify-content:center;padding:24px;
+font-size:20px;font-weight:700;opacity:0;pointer-events:none;animation:show 0.3s forwards}}
+@keyframes show{{to{{opacity:1;pointer-events:auto}}}}
+.fl{{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 6px;padding:4px 10px 10px}}
+.fl a{{flex:0 0 64px;text-decoration:none;color:#fff;font-size:11px;opacity:.75}}
+.fl a img{{width:64px;height:64px;object-fit:cover;border-radius:12px;display:block;border:3px solid transparent;background:#222}}
+.fl a.on{{opacity:1}}.fl a.on img{{border-color:#ffd23f}}
 button.b{{margin:10px auto;padding:14px 22px;border-radius:12px;border:0;background:#ffd23f;color:#111;
 font-weight:700;font-size:16px}}p{{margin:10px 16px;opacity:.8}}</style></style></head><body>
 {body}
-<p>{note}</p></body></html>"""
+<p>{note}</p>{timer}</body></html>"""
 
 
 def make_handler(store: CopyStore, note: str = "Link expires in a few minutes."):
@@ -294,16 +365,27 @@ def make_handler(store: CopyStore, note: str = "Link expires in a few minutes.")
         def do_GET(self):
             path, _, query = self.path.partition("?")
             q = parse_qs(query)
-            m = re.match(r"^/c/([A-Za-z0-9_-]+?)(\.jpg|\.gif|-receipt\.jpg|-receipt\.gif|/get)?$", path)
+            m = re.match(r"^/c/([A-Za-z0-9_-]+?)(\.jpg|\.gif|-receipt\.jpg|-receipt\.gif|/get|/th)?$", path)
             if not m or not _TOKEN.match(m.group(1)):
                 return self._send(404, b"Not found", "text/plain; charset=utf-8")
             token, ext = m.group(1), m.group(2)
             gone = (b"Link expired", "text/plain; charset=utf-8")
+            fid = q.get("f", ["original"])[0]
+            if fid not in filters.IDS or not getattr(store, "filters_on", True):
+                fid = "original"
+            if ext == "/th":                                  # small picture for a filter chip: first picture of the copy, filtered
+                have = store.kinds(token)
+                if not have:
+                    return self._send(404, *gone)
+                data = store.get(token, count=False, kind=have[0], fid=fid, side=160)
+                if data is None:
+                    return self._send(404, *gone)
+                return self._send(200, data, "image/jpeg" if have[0] in ("jpg", "rjpg") else "image/gif")
             if ext == "/get":                                 # the form: one pick = that file, several = one zip
                 picked = [k for k in q.get("k", []) if k in KINDS][:4]
                 if self.command == "HEAD":
                     return self._send(200, b"", "text/plain; charset=utf-8")
-                files = store.get_many(token, picked)
+                files = store.get_many(token, picked, fid)
                 if files is None:
                     return self._send(404, *gone)
                 if not files:
@@ -315,7 +397,7 @@ def make_handler(store: CopyStore, note: str = "Link expires in a few minutes.")
             if ext:
                 kind = {".jpg": "jpg", ".gif": "gif", "-receipt.jpg": "rjpg", "-receipt.gif": "rgif"}[ext]
                 preview = "p" in q
-                data = store.get(token, count=not preview, kind=kind)
+                data = store.get(token, count=not preview, kind=kind, fid=fid)
                 if data is None:
                     return self._send(404, *gone)
                 return self._send(200, data, KINDS[kind][1])
@@ -324,17 +406,28 @@ def make_handler(store: CopyStore, note: str = "Link expires in a few minutes.")
                 return self._send(404, *gone)
             url = {"jpg": f"/c/{token}.jpg", "gif": f"/c/{token}.gif",
                    "rjpg": f"/c/{token}-receipt.jpg", "rgif": f"/c/{token}-receipt.gif"}
+            fq = "" if fid == "original" else f"&f={fid}"
             cards = []
             for k in have:
                 _, _, label, hint = KINDS[k]
                 cards.append(
                     f'<label class="o"><input type="checkbox" name="k" value="{k}" checked>'
-                    f'<img src="{url[k]}?p=1" alt="{html.escape(label)}">'
+                    f'<img src="{url[k]}?p=1{fq}" alt="{html.escape(label)}">'
                     f'<b>{html.escape(label)}</b><span>{html.escape(hint)}</span></label>')
-            body = (f'<h1>Your photos</h1><form method="get" action="/c/{token}/get">' + "".join(cards)
+            chips = ""
+            if getattr(store, "filters_on", True):
+                chips = '<div class="fl">' + "".join(
+                    f'<a href="/c/{token}?f={i}" class="{"on" if i == fid else ""}">'
+                    f'<img src="/c/{token}/th?f={i}" alt="">{html.escape(lab)}</a>' for i, lab in filters.FILTERS) + '</div>'
+            rem = store.remaining(token)
+            bar = f'<div class="bar"><i style="animation-duration:{rem}s"></i></div>'
+            up = (f'<div class="up" style="animation-delay:{rem}s">Time is up. The booth has cleared your photo. '
+                  f'Please scan again if you were still saving.</div>')
+            hidden = f'<input type="hidden" name="f" value="{fid}">' if fid != "original" else ""
+            body = (bar + '<h1>Your photos</h1>' + chips + f'<form method="get" action="/c/{token}/get">' + hidden + "".join(cards)
                     + '<button class="b" type="submit">Save what is ticked</button></form>'
-                    + '<p>Tick one, two or all. One pick saves that file; more than one comes as a ZIP.</p>')
-            page = PAGE.format(body=body, note=html.escape(note))
+                    + '<p>Pick a look above, then tick one, two or all. One pick saves that file; more than one comes as a ZIP.</p>')
+            page = PAGE.format(body=body, note=html.escape(note), timer=up)
             self._send(200, page.encode(), "text/html; charset=utf-8")
 
         do_HEAD = do_GET

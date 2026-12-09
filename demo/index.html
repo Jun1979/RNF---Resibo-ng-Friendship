@@ -724,7 +724,8 @@ function render(){
   $("ssid").textContent = S.ssid || "";
   const aiTxt = S.smart_roast ? "The photo is checked online for the receipt jokes. It is not saved." : "";
   $("aiNoteShoot").textContent = aiTxt; $("aiNoteReview").textContent = aiTxt;
-  $("copyNote").textContent = "Link expires in " + S.ttl_minutes + " minutes. Pick one, two or all of the copies on your phone.";
+  $("copyNote").textContent = (S.copy_left != null ? "You have " + S.copy_left + " seconds. " : "You will have " + S.copy_seconds + " seconds. ")
+    + "Pick a filter, then one, two or all of the copies on your phone.";
   if (S.error) banner(S.error);
 
   switch (S.state){

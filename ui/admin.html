@@ -722,7 +722,9 @@ function copyView() {
   const oRcpt = fChk("Full receipt look, in color (static)", s.copy_receipt);
   const oRgif = fChk("Full receipt look, animated GIF (the pictures swap frame by frame; 2 or more pictures)", s.copy_receipt_gif);
   const wifiQr = fChk("Show the \"join Wi-Fi\" QR first (two QRs). Turn off to show one QR only: \"Scan to open your photo\".", s.copy_wifi_qr);
-  const ttl = fNum("Link lasts (minutes)", s.copy_ttl_minutes, 3, 30);
+  const secs = fNum("Time the customer has on the phone page (seconds, 20 to 300). Then the booth clears the photo and resets.", s.copy_seconds, 20, 300);
+  const filt = fChk("Colour filters on the phone page (Warm, Cool, Black & white, Sepia, Matte fade, Vivid, Dreamy, Film, Rose)", s.copy_filters);
+  const ttl = fNum("Link lasts at most (minutes)", s.copy_ttl_minutes, 3, 30);
   const dl = fNum("Downloads allowed per link", s.copy_max_downloads, 1, 20);
   const ssid = fText("Booth Wi-Fi name", s.hotspot_ssid, {max: 32});
   const pw = fText("Booth Wi-Fi password (8+ characters, empty = open)", s.hotspot_password, {max: 63});
@@ -733,11 +735,11 @@ function copyView() {
     : fText("Booth address on that Wi-Fi", s.hotspot_ip, {max: 15});
   const port = fNum("Share port", s.copy_port, 1024, 65535);
   const save = () => saveSettings({copy_enabled: en.get(), copy_photo: oPhoto.get(), copy_gif: oGif.get(), copy_receipt: oRcpt.get(),
-    copy_receipt_gif: oRgif.get(), copy_wifi_qr: wifiQr.get(), copy_ttl_minutes: ttl.get(), copy_max_downloads: dl.get(),
+    copy_receipt_gif: oRgif.get(), copy_wifi_qr: wifiQr.get(), copy_ttl_minutes: ttl.get(), copy_seconds: secs.get(), copy_filters: filt.get(), copy_max_downloads: dl.get(),
     hotspot_ssid: ssid.get(), hotspot_password: pw.get(), hotspot_ip: ip.get(), copy_port: port.get()});
   return h("div", {}, card("Digital copy over the booth Wi-Fi", en.el,
     h("label", {class: "f"}, "What the customer can pick on their phone (one, two or all; two or more come as a ZIP)"),
-    oPhoto.el, oGif.el, oRcpt.el, oRgif.el, wifiQr.el,
+    oPhoto.el, oGif.el, oRcpt.el, oRgif.el, filt.el, secs.el, wifiQr.el,
     h("div", {class: "note"}, "The phone can only open the link while it is on the same network as the booth, so the internet alone cannot replace the Wi-Fi QR. If your customers' phones are already on your shop Wi-Fi (the one this PC is on), turn the Wi-Fi QR off and set the address below to this PC's address on that network. The receipt copies show the printed receipt text too. Never saved on the booth: it stays in memory, the link expires, and ending the session erases it. Customers join the booth's own Wi-Fi first, then open the link. This needs a USB Wi-Fi adapter that can act as an access point (not tested on real hardware yet)."),
     ttl.el, dl.el, ssid.el, pw.el, ip.el, port.el,
     A.copy_server.error ? h("p", {class: "bad"}, A.copy_server.error) : "",

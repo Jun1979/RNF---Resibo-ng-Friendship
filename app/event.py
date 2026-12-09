@@ -43,6 +43,8 @@ TEMPLATES: list[dict] = [
     {"id": "elegant3", "name": "Elegant strip 3", "frames": 3, "cols": 1, "ratio": 0.72, "style": "elegant"},
     {"id": "scrap3", "name": "Scrapbook 3", "frames": 3, "cols": 1, "ratio": 0.8, "style": "scrap"},
     {"id": "arch1", "name": "Arch window", "frames": 1, "cols": 1, "ratio": 1.25, "style": "arch"},
+    # one picture, printed 6 times as round stickers with a dotted cut line (use sticker paper in the printer)
+    {"id": "sticker6", "name": "Sticker sheet (6 round)", "frames": 1, "cols": 2, "ratio": 1.0, "style": "sticker"},
 ]
 BY_ID = {t["id"]: t for t in TEMPLATES}
 GAP = 12
@@ -293,6 +295,25 @@ def render_strip(tpl: dict, photos: list, when: dt.datetime, *, name: str = "", 
             decor.star(p.d, x0 + card_w - 22, p.y + fh + 36, 8 if i % 2 == 0 else 6)
             decor.heart(p.d, x0 + 22, p.y + fh + 38, 7)
             p.y += card_h + 18
+        _footer(p, when, name, footer, brand)
+    elif style == "sticker":
+        gap_x = 20
+        d_ = (min(fw, (p.avail - gap_x - 12) // 2) // 8) * 8
+        if name:
+            _name_line(p, name)
+        p.gap(10)
+        tile = _tile(photos[0] if photos else None, d_, d_, p.look.tune)
+        mask = decor.circle_mask(d_)
+        x0 = (p.w - (2 * d_ + gap_x)) // 2
+        for _row in range(3):
+            for col in range(2):
+                x = x0 + col * (d_ + gap_x)
+                p.img.paste(tile, (x, p.y), mask)
+                decor.dotted_circle(p.d, x, p.y, d_, 6)
+                p.slots.append((x, p.y, d_, d_, 0, "fit", mask))
+            p.y += d_ + 18
+        p.center("CUT ALONG THE DOTS", p.f)
+        p.gap(4)
         _footer(p, when, name, footer, brand)
     elif style == "arch":
         title = (name or "Memories").strip()
