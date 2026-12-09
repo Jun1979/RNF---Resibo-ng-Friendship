@@ -33,12 +33,13 @@ from pathlib import Path
 
 HUMOR_DIR = Path(__file__).resolve().parent.parent / "content" / "humor"
 
-KINDS = ("stores", "items", "closings", "hulas", "quotes")
+KINDS = ("stores", "items", "closings", "hulas", "quotes", "totals")
 FILES = {"stores": "store_names.txt", "items": "items.txt",
-         "closings": "closing.txt", "hulas": "hula.txt", "quotes": "quote.txt"}
+         "closings": "closing.txt", "hulas": "hula.txt", "quotes": "quote.txt",
+         "totals": "total.txt"}
 KIND_LABEL = {"stores": "Store names", "items": "Items",
               "closings": "Closing lines", "hulas": "Reminders",
-              "quotes": "Quotes"}
+              "quotes": "Quotes", "totals": "Totals"}
 
 PEOPLE_TAGS = frozenset({"solo", "many", "duo", "trio", "group", "couple", "double"})
 SPECIFIC_PEOPLE = frozenset({"duo", "trio", "group", "couple", "double"})   # narrower than "many": favored
@@ -53,7 +54,7 @@ DAY_TAGS = frozenset({"weekend", "weekday"})
 TAGS = PEOPLE_TAGS | TIME_TAGS | DAY_TAGS
 FIELDS = frozenset({"people", "araw", "oras", "percent", "years"})
 
-MAX_LEN = {"stores": 40, "items": 72, "closings": 90, "hulas": 110, "quotes": 90}
+MAX_LEN = {"stores": 40, "items": 72, "closings": 90, "hulas": 110, "quotes": 90, "totals": 26}
 MAX_CUSTOM = 2000           # per kind; keeps a kiosk file small and sane
 MAX_PRICE_CENTS = 10_000_000
 
@@ -148,7 +149,7 @@ def parse_line(kind: str, raw: str, where: str = "line",
         raise ValueError(f"{where}: control characters not allowed")
 
     needs = _fields_in(text, where)
-    if needs and kind in ("stores", "items"):
+    if needs and kind in ("stores", "items", "totals"):
         raise ValueError(f"{where}: placeholders only work in closing and hula")
     return Line(text, cents, tags, needs, custom)
 
@@ -368,6 +369,7 @@ class Pool:
     closings: list[Line]
     hulas: list[Line]
     quotes: list[Line] = field(default_factory=list)
+    totals: list[Line] = field(default_factory=list)
     theme: str | None = None
     theme_items: list[Line] = field(default_factory=list)
     theme_closings: list[Line] = field(default_factory=list)

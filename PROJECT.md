@@ -175,3 +175,9 @@ Business and content:
 - Verified: 325 tests, screenshots at 1024x600, 600x1024 and rotated 90, sticker/solo/QR/keyboard flows. Not verified: look on the real APILL 7" panel (colour and brightness differ per screen).
 
 - Language rule: all fixed text on the kiosk screens, admin screen and receipt labels is English. Only the humor pool (content/humor and the buyer's custom lines) stays Taglish/Bikol. Kiosk title is now "Friendship Receipt"; sticker names are English (old switched-off names still map via companions.RENAMED).
+
+## Receipt format update (free receipts)
+- When no item has a price, the receipt prints no peso amounts at all (no AMOUNT column, SUBTOTAL, DISCOUNT or ON TAB). The TOTAL line becomes a creative total (PRICELESS, PERFECT PAIR, UNCOUNTABLE ...), one per receipt, picked from the new editable pool `content/humor/total.txt` (kind "totals", tags solo/duo/couple/many/group/double, max 26 letters; editable in the hidden admin Humor tab). Priced receipts still show amounts and a peso TOTAL.
+- Labels: RECEIPT NO. -> MEMORY ID, "With you:" -> "Featuring:", quote now sits under "Little Notes to Keep". "(Paid with: friendship)" and the BFF discount line are removed.
+- Repeat avoidance: Picker's recent-pick memory (last 60 per kind, persisted) covers quotes, reminders and totals too.
+- Tested: full pytest, rendered full-layout receipt checked by eye. Not yet verified on the real printer paper.

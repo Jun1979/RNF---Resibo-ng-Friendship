@@ -36,7 +36,7 @@ def pool_json() -> str:
     def conv(lines):
         return [{"t": l.text, "c": l.cents, "g": sorted(l.tags), "n": sorted(l.needs)} for l in lines]
     return json.dumps({"stores": conv(pool.stores), "items": conv(pool.items),
-                       "closings": conv(pool.closings), "hulas": conv(pool.hulas), "quotes": conv(pool.quotes)},
+                       "closings": conv(pool.closings), "hulas": conv(pool.hulas), "quotes": conv(pool.quotes), "totals": conv(pool.totals)},
                       ensure_ascii=False, separators=(",", ":"))
 
 

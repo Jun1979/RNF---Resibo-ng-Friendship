@@ -35,7 +35,7 @@ const DEMO = (() => {
   const fits = (l, c) => l.g.every(t => c.tags.has(t)) && (!l.n.includes("people") || !!c.people);
   const fill = (l, c) => l.n.length ? l.t.replace(/\{(\w+)\}/g, (m, k) => (k in c.vals ? c.vals[k] : m)) : l.t;
   const SPECIFIC = new Set(["duo", "trio", "group", "couple", "double"]);
-  const recent = {stores: [], items: [], closings: [], hulas: [], quotes: []};
+  const recent = {stores: [], items: [], closings: [], hulas: [], quotes: [], totals: []};
   function pick(kind, lines, c, k = 1, exclude = new Set()) {
     const ok = lines.filter(l => fits(l, c) && !exclude.has(l.t));
     const mem = new Set(recent[kind].slice(-Math.max(1, Math.min(40, Math.floor(lines.length / 3)))));
@@ -60,7 +60,8 @@ const DEMO = (() => {
     let cl = pick("closings", POOL.closings, c);
     const hl = pick("hulas", POOL.hulas, c);
     const ql = pick("quotes", POOL.quotes, c);
-    return {store, number, when, items, closing: fill(cl[0], c), hula: hl.length ? fill(hl[0], c) : null, quote: ql.length ? fill(ql[0], c) : null};
+    const tl = pick("totals", POOL.totals || [], c);
+    return {totalLabel: tl.length ? tl[0].t : "PRICELESS", store, number, when, items, closing: fill(cl[0], c), hula: hl.length ? fill(hl[0], c) : null, quote: ql.length ? fill(ql[0], c) : null};
   }
 
   /* ---------------- receipt drawing (port of receipt.py short layout) ---------------- */
@@ -134,17 +135,18 @@ const DEMO = (() => {
     g.drawImage(tile, px, y); g.lineWidth = 2; g.strokeStyle = "#000"; g.strokeRect(px - 1, y - 1, pw + 2, ph + 2); y += ph + 6;
     rule();
     g.font = f0; const cw = cwOf(f0), cols = Math.floor(avail / cw), nameW = Math.max(8, cols - 4 - 7 - 1);
+    const priced = r.items.some(i => i.cents > 0);
     for (const it of r.items) {
       wrapItem(it.name, nameW, cols - 4).forEach((line, i) => {
-        if (i === 0) { g.fillText(`${it.qty}x`, pad, y); const p = priceText(it.cents); g.fillText(p, W - pad - g.measureText(p).width, y); }
+        if (i === 0 && priced) { g.fillText(`${it.qty}x`, pad, y); const p = priceText(it.cents); g.fillText(p, W - pad - g.measureText(p).width, y); }
         g.fillText(line, pad + 4 * cw, y); y += lh(f0);
       });
     }
     rule();
-    center(`TOTAL:  ${money(r.items.reduce((a, i) => a + i.qty * i.cents, 0))}`, ft); y += 6;
+    center(priced ? `TOTAL:  ${money(r.items.reduce((a, i) => a + i.qty * i.cents, 0))}` : (r.totalLabel || "PRICELESS"), ft); y += 6;
     if (r.hula) { center(`REMINDER: ${r.hula}`, fi); y += 6; }
     center(r.closing, fb);
-    if (r.quote) { y += 6; center(r.quote, fi); }
+    if (r.quote) { y += 6; center("Little Notes to Keep", fb); center(r.quote, fi); }
     const out = document.createElement("canvas"); out.width = W; out.height = Math.ceil(y + pad);
     const o = out.getContext("2d"); o.fillStyle = "#fff"; o.fillRect(0, 0, W, out.height); o.drawImage(cv, 0, 0);
     return out;
@@ -244,6 +246,6 @@ const DEMO = (() => {
     hideReceipt,
     saveReceipt: () => D.receiptCanvas && save(D.receiptCanvas, "resibo-demo.png"),
     about() { if (window.banner) window.banner("Demo ito: nasa browser mo lang ang lahat. Walang upload ng photo."); },
-    poolCounts: () => ({stores: POOL.stores.length, items: POOL.items.length, closings: POOL.closings.length, hulas: POOL.hulas.length, quotes: POOL.quotes.length}),
+    poolCounts: () => ({stores: POOL.stores.length, items: POOL.items.length, closings: POOL.closings.length, hulas: POOL.hulas.length, quotes: POOL.quotes.length, totals: POOL.totals.length}),
   };
 })();

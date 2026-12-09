@@ -259,7 +259,7 @@ def test_fixed_receipt_labels_are_english():
     import re
     import companions
     bad = re.compile(r"\b(resibo|petsa|suki|ngayon|bayad|halaga|diskuwento|utang|kasama|ene|abr|hun|hul|ago|okt|nob|dis)\b", re.I)
-    fixed = [R.LABEL_NO, R.LABEL_DATE, R.LABEL_CUSTOMER, R.LABEL_SUKI, R.VALUE_SUKI, R.LABEL_HULA, R.NOTE_PAYMENT,
+    fixed = [R.LABEL_NO, R.LABEL_DATE, R.LABEL_CUSTOMER, R.LABEL_SUKI, R.VALUE_SUKI, R.LABEL_HULA, R.LABEL_FEATURING, R.LABEL_QUOTE, R.DEFAULT_TOTAL,
              *R.MONTHS, *companions.BUILTIN]
     assert not [t for t in fixed if bad.search(t)]
     assert R.MONTHS[0] == "JAN" and R.MONTHS[-1] == "DEC"
@@ -323,3 +323,33 @@ def test_dark_photo_is_lifted_not_a_black_blob():
     t = R.prepare_photo(dark, 240, 180).convert("L")
     white = t.histogram()[255] / (240 * 180)
     assert 0.15 < white < 0.85
+
+
+def test_free_receipt_has_no_zero_peso_lines_and_a_creative_total():
+    import humor as H
+    pool = H.load_pool()
+    assert pool.totals
+    for kind in ("solo", "duo", "couple", "many", "group", "double"):
+        r = R.make_receipt(pool, number=1, kind=kind, people=H.KIND_PEOPLE[kind])
+        assert not r.priced and r.total_label
+        txt = R.receipt_text(r)
+        assert "0.00" not in txt and R.PESO not in txt
+        assert r.total_label in txt and R.LABEL_QUOTE in txt
+        assert r.total_label in {l.text for l in pool.totals}
+        tags = {l.text: l.tags for l in pool.totals}[r.total_label]
+        assert not tags or tags & H.KIND_TAGS[kind]
+        img = R.render(r, H and R.demo_photo())
+        assert img.width > 0
+
+
+def test_priced_receipt_still_shows_amounts():
+    import humor as H
+    r = R.Receipt("S", 1, WHEN, [R.Item(2, "Kape", 1500)], "bye", total_label="X")
+    txt = R.receipt_text(r)
+    assert "TOTAL: \u20b130.00" in txt and "\u20b115.00" in txt
+
+
+def test_total_lines_are_valid_and_short():
+    import humor as H
+    for l in H.load_builtin()["totals"]:
+        assert len(l.text) <= 26

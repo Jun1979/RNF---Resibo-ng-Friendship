@@ -43,14 +43,16 @@ MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN",
           "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 
 # Fixed labels, taken from the approved sample receipt.
-LABEL_NO = "RECEIPT NO."
+LABEL_NO = "MEMORY ID"
 LABEL_DATE = "DATE"
 LABEL_CUSTOMER = "CUSTOMER"
 LABEL_SUKI = "REGULAR SINCE"
 VALUE_SUKI = "TODAY"
 PESO = "\u20b1"      # peso sign; DejaVu Sans Mono has it (the receipt is drawn as a picture, so any font glyph prints)
 LABEL_HULA = "REMINDER:"
-NOTE_PAYMENT = "(Paid with: friendship)"
+LABEL_FEATURING = "Featuring:"
+LABEL_QUOTE = "Little Notes to Keep"
+DEFAULT_TOTAL = "PRICELESS"
 
 FONT_DIRS = [
     str(Path(__file__).resolve().parent / "fonts"),      # bundled copy (needed on Windows)
@@ -85,10 +87,20 @@ class Receipt:
     hula: str | None = None
     people: int | None = None
     quote: str | None = None
+    total_label: str | None = None   # creative total, e.g. PRICELESS
 
     @property
     def total_cents(self) -> int:
         return sum(i.line_cents for i in self.items)
+
+    @property
+    def priced(self) -> bool:
+        """True only when some item has a real price; otherwise no peso lines print."""
+        return self.total_cents > 0
+
+    @property
+    def total_text(self) -> str:
+        return money(self.total_cents) if self.priced else (self.total_label or DEFAULT_TOTAL)
 
 
 def make_receipt(pool: Pool, rng: random.Random | None = None, number: int = 1,
@@ -139,9 +151,11 @@ def make_receipt(pool: Pool, rng: random.Random | None = None, number: int = 1,
     hula = fill(hula_line[0], ctx, rng) if hula_line else None
     quote_line = picker.pick("quotes", pool.quotes, ctx, rng, pool.boost)
     quote = fill(quote_line[0], ctx, rng) if quote_line else None
+    total_line = picker.pick("totals", pool.totals, ctx, rng, pool.boost)
+    total_label = fill(total_line[0], ctx, rng) if total_line else DEFAULT_TOTAL
     picker.save()
     return Receipt(store, number, when, items, closing, customer, hula, people,
-                   quote)
+                   quote, total_label)
 
 
 def money(cents: int) -> str:
@@ -166,9 +180,9 @@ def receipt_text(r: Receipt, cols: int = 34) -> str:
         lines = wrap_item(it.name, cols - 4 - 8, cols - 4) or [""]
         for i, ln in enumerate(lines):
             left = (f"{it.qty}x  " if i == 0 else "    ") + ln
-            right = _price_text(it.cents) if i == 0 else ""
+            right = _price_text(it.cents) if (i == 0 and r.priced) else ""
             out.append(left.ljust(cols - 8) + right.rjust(8))
-    out += [rule, f"TOTAL: {money(r.total_cents)}".center(cols), ""]
+    out += [rule, f"TOTAL: {r.total_text}".center(cols), ""]
     if r.hula:
         out += [ln.center(cols)
                 for ln in wrap_text(f"{LABEL_HULA} {r.hula}", cols, True)]
@@ -176,6 +190,7 @@ def receipt_text(r: Receipt, cols: int = 34) -> str:
     out += [ln.center(cols) for ln in wrap_text(r.closing, cols, True)]
     if r.quote:
         out.append("")
+        out.append(LABEL_QUOTE.center(cols))
         out += [ln.center(cols) for ln in wrap_text(r.quote, cols, True)]
     return "\n".join(out)
 
@@ -365,31 +380,32 @@ class _Page:
         self.d.text((x0, self.y), "-" * n, font=self.f, fill=0)
         self.y += self.lh(self.f)
 
-    def _one_line_item(self, it: Item) -> None:
+    def _one_line_item(self, it: Item, show_price: bool = True) -> None:
         """qty, name and price on a single line when it fits at the normal size. Otherwise it is wrapped
         on 2-3 lines at the SAME size (all items look alike; a joke never loses its punchline)."""
         cw = self.f.getlength("M")
-        price = _price_text(it.cents)
-        price_px = self.f.getlength(price)
+        price = _price_text(it.cents) if show_price else ""
+        price_px = self.f.getlength(price) if show_price else 0
         x_name = self.pad + 4 * cw
         room = self.w - self.pad - price_px - 0.8 * cw - x_name
         name, font = it.name, self.f                       # one size for every item: never shrink, wrap instead
         if font.getlength(name) > room:
-            return self._wrapped_item(it)
+            return self._wrapped_item(it, show_price)
         qty = f"{it.qty}x"
         self.d.text((self.pad, self.y), qty, font=self.f, fill=0)
         dy = (self.f.getmetrics()[0] - font.getmetrics()[0])        # keep baselines level
         self.d.text((x_name, self.y + dy), name, font=font, fill=0)
-        self.d.text((self.w - self.pad - price_px, self.y), price, font=self.f, fill=0)
+        if show_price:
+            self.d.text((self.w - self.pad - price_px, self.y), price, font=self.f, fill=0)
         self.y += self.lh(self.f)
 
-    def item_row(self, it: Item) -> None:
+    def item_row(self, it: Item, show_price: bool = True) -> None:
         if self.look.one_line_items:
-            return self._one_line_item(it)
-        self._wrapped_item(it)
+            return self._one_line_item(it, show_price)
+        self._wrapped_item(it, show_price)
 
-    def _wrapped_item(self, it: Item) -> None:
-        cols, price_w = self.cols(self.f), 7
+    def _wrapped_item(self, it: Item, show_price: bool = True) -> None:
+        cols, price_w = self.cols(self.f), (7 if show_price else 0)
         name_w = max(8, cols - 4 - price_w - 1)
         lines = wrap_item(it.name, name_w, cols - 4) or [""]
         cw = self.f.getlength("M")
@@ -397,7 +413,7 @@ class _Page:
             qty = f"{it.qty}x" if i == 0 else ""
             self.d.text((self.pad, self.y), qty, font=self.f, fill=0)
             self.d.text((self.pad + 4 * cw, self.y), line, font=self.f, fill=0)
-            if i == 0:
+            if i == 0 and show_price:
                 price = _price_text(it.cents)
                 x = self.w - self.pad - self.f.getlength(price)
                 self.d.text((x, self.y), price, font=self.f, fill=0)
@@ -494,24 +510,20 @@ def render(r: Receipt, photo: Image.Image, layout: str = "short",
     p.gap(6)
     p.photo(photo, photo_w)
     if companion:
-        p.center(f"With you: {companion}", p.fi)
+        p.center(f"{LABEL_FEATURING} {companion}", p.fi)
     p.rule()
 
-    if full:
+    if full and r.priced:
         p.left_right("QTY  ITEM", "AMOUNT", p.fb)
     for it in r.items:
-        p.item_row(it)
+        p.item_row(it, r.priced)
     p.rule()
 
     total = r.total_cents
-    if full:
+    if full and r.priced:
         p.left_right("SUBTOTAL", money(total), p.f)
-        p.left_right("DISCOUNT (BFF)", f"-{money(0)}", p.f)
-        p.left_right("ON TAB", money(0), p.fb)
         p.gap(6)
-    p.center(f"TOTAL:  {money(total)}", p.ft)
-    if full:
-        p.center(NOTE_PAYMENT, p.f)
+    p.center(f"TOTAL:  {r.total_text}" if r.priced else r.total_text, p.ft)
     p.gap(6)
     if full:
         p.rule()
@@ -523,6 +535,7 @@ def render(r: Receipt, photo: Image.Image, layout: str = "short",
     p.center(r.closing, p.fb)
     if r.quote:
         p.gap(6)
+        p.center(LABEL_QUOTE, p.fb)
         p.center(r.quote, p.fi)
     if brand and (brand.promo_url or brand.promo_text):
         p.gap(8)

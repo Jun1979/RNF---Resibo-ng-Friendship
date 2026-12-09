@@ -1,0 +1,34 @@
+# Creative totals: printed as the receipt TOTAL when no item has a real price. One is picked per receipt.
+# Short (hard limit 26 characters). Tags: [solo] [duo] [couple] [many] [group] [double] (same as quote.txt), no placeholders.
+PRICELESS
+[solo] ONE OF A KIND
+[solo] PRICELESS (SOLO)
+[solo] LIMITED EDITION
+[solo] BIDA NG ARAW
+[solo] WALANG KAPALIT
+[duo] PRICELESS DUO
+[duo] BEST BUDDIES
+[duo] TUNAY NA TROPA
+[duo] DALAWANG BIDA
+[duo] WALANG HALAGA ANG TAWA
+[couple] PERFECT PAIR
+[couple] SWEET NA SWEET
+[couple] TUNAY NA PAG-IBIG
+[couple] DALAWA, ISANG PUSO
+[couple] PRICELESS NA PAIR
+[couple] WALANG REFUND
+[many] UNCOUNTABLE
+[many] BUONG TROPA
+[many] TOO MANY TO COUNT
+[many] BARKADA GOALS
+[many] PUNO ANG PUSO
+[group] UNLIMITED SAYA
+[group] SQUAD GOALS
+[group] BUONG BARANGAY
+[group] PUNO ANG FRAME
+[group] WALANG HIWALAYAN
+[double] DOUBLE THE LOVE
+[double] 2 PAIRS, 1 SAYA
+[double] DOUBLE DATE DEAL
+[double] APAT NA PUSO
+[double] PRICELESS x4
