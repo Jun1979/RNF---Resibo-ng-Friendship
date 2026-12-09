@@ -170,3 +170,45 @@ def test_preview_reap_and_switch():
     assert p.cam is not None               # same source: kept
     p.set_source("index:0")
     assert p.cam is None and p.source == "index:0"
+
+
+def test_stuck_black_picture_makes_the_camera_reopen(monkeypatch):
+    import types
+    import numpy as np
+    state = {"black": False, "opens": 0}
+
+    class Cap:
+        def __init__(self, *a): state["opens"] += 1
+        def isOpened(self): return True
+        def set(self, *a): return True
+        def release(self): pass
+        def read(self):
+            time.sleep(0.001)
+            v = 0 if (state["black"] and state["opens"] == 1) else 120
+            return True, np.full((48, 64, 3), v, dtype="uint8")
+    cv = types.SimpleNamespace(VideoCapture=Cap, CAP_PROP_FOURCC=6, CAP_PROP_FRAME_WIDTH=3, CAP_PROP_FRAME_HEIGHT=4,
+                               CAP_PROP_BUFFERSIZE=38, CAP_DSHOW=700, VideoWriter_fourcc=lambda *a: 1, cvtColor=lambda f, c: f, COLOR_BGR2RGB=4)
+    monkeypatch.setitem(sys.modules, "cv2", cv)
+    monkeypatch.setattr(camera.sys, "platform", "linux")
+    p = camera.Preview("index:0")
+    assert p.frame().size and state["opens"] == 1
+    state["black"] = True                                  # the webcam freezes into black
+    deadline = time.time() + 5
+    with pytest.raises(camera.CameraError):
+        while time.time() < deadline:
+            p.frame(); time.sleep(0.01)
+    assert p.black_restarts == 1
+    assert p.frame().size and state["opens"] == 2          # next request opens it again and the picture is back
+    p.close()
+
+
+def test_keep_on_stops_the_idle_close():
+    p = camera.Preview("fake", idle_close=0.01)
+    p.keep_on = True
+    p.frame()
+    time.sleep(0.05)
+    p.reap()
+    assert p.cam is not None
+    p.keep_on = False
+    p.reap()
+    assert p.cam is None

@@ -408,6 +408,7 @@ function cameraView() {
   const list = cams.some(c => c.source === cur) ? cams : [...cams, {source: cur, label: cur + " (not detected)"}];
   const sel = fSel("Camera", cur, list.map(c => [c.source, c.label]));
   const mirror = fChk("Mirror the live view (like a selfie mirror)", A.settings.mirror);
+  const keepOn = fChk("Keep the camera on all the time (more stable; fixes the picture sometimes going black after a pause)", A.settings.camera_keep_on);
   const mirrorOut = fChk("Also mirror the photo itself (the review picture, the print and the digital copy). Leave OFF so signs and shirts print readable.", A.settings.mirror_output);
   const box = h("div", {id: "camBox"});
   const snap = async () => {
@@ -415,11 +416,12 @@ function cameraView() {
     try { const u = await loadBlob("/api/admin/camera.jpg?t=" + Date.now()); box.replaceChildren(h("img", {src: u, alt: "Camera snapshot"})); }
     catch (e) { box.replaceChildren(h("p", {class: "bad"}, "Camera problem. Check the cable and pick the camera again.")); }
   };
-  return h("div", {}, card("Camera", sel.el, mirror.el, mirrorOut.el,
+  return h("div", {}, card("Camera", sel.el, mirror.el, mirrorOut.el, keepOn.el,
     A.camera_error ? h("p", {class: "bad"}, "Last error: " + A.camera_error) : "",
+    A.camera_black_restarts ? h("p", {class: "hint"}, "The camera was restarted " + A.camera_black_restarts + " time(s) because its picture went black. If this keeps growing, try another USB port or a shorter cable (use a USB 2.0 port, not a hub)." ) : "",
     A.camera_note ? h("p", {class: "hint"}, "Note: " + A.camera_note) : "",
     h("div", {class: "ctrl"},
-      h("button", {class: "primary", onclick: async () => { if (await saveSettings({camera: {source: sel.get()}, mirror: mirror.get(), mirror_output: mirrorOut.get()})) snap(); }}, "Save and test"),
+      h("button", {class: "primary", onclick: async () => { if (await saveSettings({camera: {source: sel.get()}, mirror: mirror.get(), mirror_output: mirrorOut.get(), camera_keep_on: keepOn.get()})) snap(); }}, "Save and test"),
       h("button", {class: "ghost", onclick: async () => { if (await run(async () => { A = await api("/api/admin/camera/rescan", {}); })) show(); }}, "Look for cameras again")),
     box), photoToneCard(), smartRoastCard());
 }

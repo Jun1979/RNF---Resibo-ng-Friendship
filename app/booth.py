@@ -19,6 +19,7 @@ import json
 import math
 import os
 import random
+import socket
 import sys
 import tempfile
 import threading
@@ -105,6 +106,7 @@ class Booth:
         self.picker = H.Picker(self.dir / "history.json")
         self.copy = copy_store or copy_share.CopyStore()
         self.preview = camera_mod.Preview(settings.get()["camera"]["source"], camera_opener)
+        self.preview.keep_on = bool(settings.get()["camera_keep_on"])
         self.coin = coin_mod.FakeCoin()
         self.printer = printer_mod.SimPrinter()
         self.error = ""
@@ -115,6 +117,8 @@ class Booth:
         self.vision_limit = vision_mod.DailyLimit(self.dir / "vision_usage.json")
         self.vision_base_url = None      # tests point this at a local fake server
         self.vision_log = collections.deque(maxlen=20)   # recent online checks (time, ok, seconds, lines, error); memory only
+        self.net_probe = self._tcp_probe               # tests replace this; (host) -> bool
+        self._net = {"ok": None, "t": 0.0, "busy": False}
         self.vision_tokens = [0, 0]                    # online-check tokens used since the booth started (in, out)
         self.vision_error = ""                         # last online-check problem, shown to the owner only
         self._vision = None
@@ -143,6 +147,7 @@ class Booth:
     def apply_settings(self):
         s = self.settings.get()
         self.preview.set_source(s["camera"]["source"])
+        self.preview.keep_on = bool(s["camera_keep_on"])
         self.copy.set_limits(s["copy_ttl_minutes"], s["copy_max_downloads"])
         self.printer = printer_mod.make_printer(s["printer"])
         old = self.coin
@@ -177,9 +182,13 @@ class Booth:
                "Saved? No. This booth does not keep your photo. It is wiped when your turn ends."]
         if s["copy_enabled"]:
             out.append(f"Digital copy: only if you choose it, your photo is kept for {s['copy_ttl_minutes']} minutes so you can download it with the QR code, then it is deleted.")
-        if self._vision_ready(s):
+        if self.ai_online(s):
             label = vision_mod.PROVIDER_LABEL.get(s["vision_provider"], "an AI service")
             out.append(f"Receipt jokes: your photo is sent over the internet to {label} so it can write jokes about it. This booth does not save it. The service handles it under its own terms.")
+        else:
+            out.append("Your photo stays on this booth. It is not sent over the internet.")
+            if self._vision_ready(s):
+                out.append("The online jokes are off right now because there is no internet, so your receipt uses the booth's own jokes.")
         out.append("Children should ask a parent or guardian before using the booth.")
         return out
 
@@ -224,7 +233,7 @@ class Booth:
                 "error": self.error,
                 "idle_seconds": s["idle_seconds"],
                 "last_print_ok": self.last_print_ok,
-                "smart_roast": self._vision_ready(s),
+                "smart_roast": self.ai_online(s),
             }
             out["can_start"] = (not s["require_coin"]) or cs["credit"] >= s["price_pesos"]
             return out
@@ -304,13 +313,50 @@ class Booth:
             people = self.people
         self._start_vision(photo, people, s)
 
+    HOSTS = {"anthropic": "api.anthropic.com", "openai": "api.openai.com", "deepseek": "api.deepseek.com"}
+
+    @staticmethod
+    def _tcp_probe(host: str) -> bool:
+        try:
+            socket.create_connection((host, 443), timeout=1.5).close()
+            return True
+        except OSError:
+            return False
+
+    def ai_online(self, s=None) -> bool:
+        """Smart roast is on, has a key AND the AI service can be reached right now. The internet check runs in the
+        background (every 20 s) so screens never wait for it."""
+        s = s or self.settings.get()
+        if not self._vision_ready(s):
+            return False
+        if s["vision_provider"] == "mock" or self.vision_base_url:       # test or local stand-in: no internet involved
+            return True
+        host = self.HOSTS.get(s["vision_provider"], "")
+        n = self._net
+        if not n["busy"] and time.monotonic() - n["t"] > 20:
+            n["busy"] = True
+
+            def run():
+                try:
+                    n["ok"] = bool(self.net_probe(host))
+                except Exception:      # noqa: BLE001
+                    n["ok"] = False
+                n["t"], n["busy"] = time.monotonic(), False
+            threading.Thread(target=run, daemon=True).start()
+        return bool(n["ok"])
+
     def _vision_ready(self, s) -> bool:
         return bool(s.get("smart_roast")) and (s["vision_provider"] == "mock" or self.vision_key.has_key(s["vision_provider"]))
 
     def _start_vision(self, photo, people, s):
         """Begin the online photo check while the customer looks at the review screen."""
         handle = None
-        if self._vision_ready(s) and self.vision_limit.take(s["vision_daily_limit"]):
+        if self._vision_ready(s) and not self.ai_online(s):
+            self.vision_error = "no internet, so the online jokes were skipped"
+            self.vision_log.appendleft({"at": dt.datetime.now().strftime("%d %b %H:%M:%S"), "ok": False, "seconds": 0.0,
+                                        "lines": [], "error": self.vision_error, "tin": 0, "tout": 0})
+            self.counters.bump("vision_fail")
+        elif self._vision_ready(s) and self.vision_limit.take(s["vision_daily_limit"]):
             handle = {"done": threading.Event(), "result": None, "t0": time.monotonic()}
             args = dict(people=people, provider=s["vision_provider"], key=self.vision_key.get(s["vision_provider"]),
                         model=s["vision_model"], timeout=float(s["vision_timeout"]),
@@ -493,6 +539,7 @@ class Booth:
             elif self.state == "done" and self.photo is not None and not s["copy_enabled"]:
                 self.photo = None                      # no copy wanted: drop photo right away
         self.preview.reap()
+        self.ai_online()                      # keeps the internet check fresh for the screens
 
     def idle_ping(self):
         """UI activity during a session (e.g. countdown running)."""

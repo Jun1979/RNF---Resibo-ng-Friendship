@@ -291,7 +291,7 @@ class App:
             "platform": sys.platform,
             "lan_ips": lan_ips(),
             "copy_server": {"error": self.copy_runner.error},
-            "camera_error": self.booth.preview.error, "camera_note": self.booth.preview.note,
+            "camera_error": self.booth.preview.error, "camera_note": self.booth.preview.note, "camera_black_restarts": self.booth.preview.black_restarts,
             "vision": {"has_key": self.booth.vision_key.has_key(self.settings.get()["vision_provider"]),
                        "has_keys": {p: self.booth.vision_key.has_key(p) for p in ("anthropic", "openai", "deepseek")},
                        "providers": [[p, __import__("vision").PROVIDER_LABEL[p], __import__("vision").PROVIDER_MODEL[p]]

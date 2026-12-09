@@ -431,10 +431,18 @@ def test_privacy_notice_text_follows_the_settings(bench):
     b, st, fake, d, seen = bench
     base = b.public_state()
     assert base["privacy_on"] and any("does not keep your photo" in t for t in base["privacy"])
-    assert not any("internet" in t for t in base["privacy"]) and not any("QR" in t for t in base["privacy"])
+    assert not any("sent over the internet to" in t for t in base["privacy"]) and not any("QR" in t for t in base["privacy"])
+    assert any("stays on this booth" in t for t in base["privacy"])
     b.vision_key.set(KEY)
     st.update({"smart_roast": True, "copy_enabled": True, "copy_ttl_minutes": 7})
+    real_url, b.vision_base_url = b.vision_base_url, None   # judge the real internet check, not the fake server
+    b.net_probe = lambda host: False                       # key set, but the internet is down
+    b._net.update({"ok": False, "t": time.monotonic()})
+    off = " ".join(b.public_state()["privacy"])
+    assert "stays on this booth" in off and "no internet" in off and "sent over the internet to Claude" not in off
+    b._net.update({"ok": True, "t": time.monotonic()})     # internet is back
     txt = " ".join(b.public_state()["privacy"])
+    b.vision_base_url = real_url
     assert "sent over the internet to Claude" in txt and "7 minutes" in txt
     st.update({"vision_provider": "deepseek"})
     b.vision_key.set("sk-" + "d" * 30, "deepseek")
@@ -452,3 +460,22 @@ def test_privacy_settings_validate(tmp_path):
     for bad in ({"privacy_text": "x" * 1501}, {"privacy_text": 5}, {"privacy_notice": "yes"}):
         with pytest.raises(ValueError):
             st.update(bad)
+
+
+def test_offline_skips_the_call_and_logs_it(bench):
+    b, st, fake, d, seen = bench
+    b.vision_key.set(KEY)
+    st.update({"smart_roast": True})
+    b.vision_base_url = None                                # judge the real internet check
+    b.net_probe = lambda host: False
+    b._net.update({"ok": False, "t": time.monotonic()})
+    session(b)
+    assert len(b.vision_log) == 1 and not b.vision_log[0]["ok"] and "no internet" in b.vision_log[0]["error"]
+    assert not seen["lead"]
+
+
+def test_default_prompt_asks_for_roasts_not_descriptions():
+    p = V.build_prompt("")
+    assert "ROAST" in p and "Temu" in p and "not a description" in p
+    assert "NEVER mention or guess: age, gender" in p
+    assert "Never mean" in p

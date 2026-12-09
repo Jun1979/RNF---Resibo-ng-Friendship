@@ -65,6 +65,7 @@ DEFAULTS: dict = {
     "theme": "",
     "privacy_notice": True,       # show "what this booth collects" after Tap to start; the customer must agree to continue
     "privacy_text": "",           # owner's own notice (one paragraph per line); empty = the built-in text
+    "camera_keep_on": True,       # keep the webcam open all the time (more stable on Windows; uses a little more power)
     "mirror": True,               # the live view is mirrored (like a selfie)
     "mirror_output": False,       # the photo itself (review screen, print, digital copy) is mirrored too
     "countdown": 3,
@@ -218,7 +219,7 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             if v and v not in themes:
                 raise ValueError(f"theme: one of {list(themes)} or empty")
             out[key] = v
-        elif key in ("mirror", "mirror_output", "require_coin", "copy_enabled"):
+        elif key in ("mirror", "mirror_output", "camera_keep_on", "require_coin", "copy_enabled"):
             out[key] = _bool(v, key)
         elif key == "rotate":
             if isinstance(v, bool) or v not in (0, 90, 180, 270):

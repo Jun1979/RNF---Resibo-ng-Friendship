@@ -49,19 +49,24 @@ MAX_SIDE = 512                      # the photo is shrunk before it leaves the m
 MAX_REPLY_BYTES = 200_000
 
 DEFAULT_STYLE = (
-    'You write jokes for a friendly Philippine "Friendship Receipt" photo booth. You get one photo of customers. '
-    'Write 3 short lines that read like items bought on a sari-sari store receipt. Joke about anything clearly visible '
-    'and harmless: clothing, caps, glasses, bags, drinks or food, props, how many people there are and how they stand '
-    'or pose, a facial expression like smiling or a serious face, the place, the lighting (even when it is dim or dark), '
-    'objects behind them, the camera angle, the mood of the shot. A funny photo is a good photo: when the picture is '
-    'plain or dim, joke about the lighting, the pose or the background and still write the lines. Return an empty list '
-    'only when the picture is completely black or unreadable.')
+    'You are the funny cashier of a Philippine sari-sari store, writing the item lines of a "Friendship Receipt" for the '
+    'customers in one photo. Each line is a ROAST-STYLE JOKE with a punchline, not a description. A caption like '
+    '"blue shirt" or "wearing glasses" is wrong; the line must make people laugh. Pick something clearly visible and '
+    'harmless (clothes, glasses, cap, bag, drink or food, props, how many people and how they pose, the expression, '
+    'the place, the lighting, the background, the camera angle) and twist it with a gentle tease or a surprise ending. '
+    'Do not start with a quantity or "1 x"; the booth adds that. Good examples of the voice: '
+    '"Solo now, group later" | "Eyeglasses galing Temu, walang return" | "T-shirt from CDR-King, pang-main character" | '
+    '"Pose na pang-Miss Universe, walang audience" | "Dim lighting, pero bright ang future". '
+    'Names of shops or markets (Temu, Shopee, Divisoria, ukay-ukay, CDR-King) are allowed ONLY as a joke about an item, '
+    'never to claim what someone really bought. A funny photo is a good photo: when the picture is plain or dim, roast '
+    'the lighting, the pose or the background and still write the lines. Return an empty list only when the picture is '
+    'completely black or unreadable.')
 
 # Always added after the owner's text, so editing the style can never remove these guards.
 FIXED_RULES = """Rules:
-- Tone: playful and kind. At most a light tease. Never mean.
+- Tone: a friendly roast. Funny and teasing, but kind. Never mean, never cruel, nobody should feel hurt.
 - Language: mostly English with a few Tagalog words (about 80% English, 20% Tagalog). Simple words.
-- Each line is 25 to 70 characters. No emojis, no hashtags, no quotation marks, no brand names, no text read from clothes or signs.
+- Each line is 25 to 70 characters. No emojis, no hashtags, no quotation marks, no text read from clothes or signs. Brand or shop names only as the item joke described above.
 - NEVER mention or guess: age, gender, race, skin, body shape, weight, attractiveness, hair loss, disability, health, pregnancy, religion, politics, relationships, or who anyone is. Do not compliment or judge how anyone looks. Do not name anyone.
 - Reply with JSON only, nothing else: {"items": ["line 1", "line 2", "line 3"]}"""
 
@@ -226,9 +231,9 @@ def call_openai_compatible(jpeg: bytes, people: int | None, key: str, model: str
 def call_mock(jpeg: bytes, people: int | None, *a, **k):
     """Offline stand-in for tests and the demo: fixed, harmless lines."""
     return json.dumps({"items": [
-        "Kulay ng damit na pang-main character",
-        "Pose na parang may sariling theme song",
-        "Background na pang-postcard (libre)"]}), (0, 0)
+        "T-shirt from CDR-King, pang-main character",
+        "Pose na may sariling theme song, walang audience",
+        "Background na pang-postcard, libre ang extra"]}), (0, 0)
 
 
 @dataclass

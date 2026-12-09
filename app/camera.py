@@ -21,7 +21,10 @@ import time
 
 from PIL import Image, ImageDraw, ImageFont
 
+os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")     # OpenCV prints a warning for every camera number that does not exist
 PREVIEW_SIZE = (640, 480)
+BLACK_MEAN = 1.5          # a picture this dark for BLACK_FRAMES reads in a row is a stuck webcam, not a dark room
+BLACK_FRAMES = 75
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
 
@@ -158,6 +161,7 @@ class OpenCVCamera:
     def _loop(self):
         import cv2
         fails = 0
+        black = 0
         while not self.stop_flag.is_set():
             ok, fr = self.cap.read()
             if not ok:
@@ -175,6 +179,11 @@ class OpenCVCamera:
                 time.sleep(0.05)
                 continue
             fails = 0
+            if not self.is_file:
+                black = black + 1 if self._bright(fr) < BLACK_MEAN else 0
+                if black >= BLACK_FRAMES:
+                    self.error = "camera picture went black"       # Preview reopens the camera on the next request
+                    return
             with self.lock:
                 self.latest = fr
             if self.is_file:
@@ -278,6 +287,8 @@ class Preview:
         self.lock = threading.Lock()
         self.last_use = 0.0
         self.error = ""
+        self.keep_on = False        # True = never close the camera when idle (reopening is where Windows webcams misbehave)
+        self.black_restarts = 0     # how many times a black or stuck picture made us reopen the camera
         self.note = ""              # e.g. "using Webcam 2 because Webcam 1 did not open"
         self.closed_at = 0.0
 
@@ -294,7 +305,8 @@ class Preview:
                 time.sleep(0.4)
         if self.source.startswith("index:") and sys.platform == "win32":
             mine = int(self.source[6:])
-            for i in range(4):          # the camera number can change when USB devices come and go
+            known = [int(c["source"][6:]) for c in (_WIN_CAMS or []) if c["source"].startswith("index:")]
+            for i in (known or range(4)):          # the camera number can change when USB devices come and go
                 if i == mine:
                     continue
                 try:
@@ -323,6 +335,8 @@ class Preview:
         except CameraError as e:
             self.close()
             self.error = str(e)
+            if "black" in self.error:
+                self.black_restarts += 1
             raise
 
     def close(self):
@@ -337,7 +351,7 @@ class Preview:
 
     def reap(self):
         """Close the camera if nobody used it for a while (saves CPU/heat)."""
-        if self.cam is not None and time.monotonic() - self.last_use > self.idle_close:
+        if not self.keep_on and self.cam is not None and time.monotonic() - self.last_use > self.idle_close:
             self.close()
 
     def set_source(self, source: str):
