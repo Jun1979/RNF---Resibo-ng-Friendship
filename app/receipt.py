@@ -30,7 +30,7 @@ import math
 import random
 import sys
 import textwrap
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
@@ -255,24 +255,110 @@ def tile_height(photo: Image.Image, w: int) -> int:
     return max(w // 2, min(round(w * 1.34), round(w * ph / pw)))
 
 
-def prepare_photo(photo: Image.Image, w: int, h: int) -> Image.Image:
+@dataclass(frozen=True)
+class PhotoTune:
+    """Owner's photo controls. The defaults print exactly like before the controls existed."""
+    brightness: int = 0        # -50..50
+    contrast: int = 0          # -50..50 (extra, on top of the automatic stretch)
+    local: int = 100           # 0..100 local contrast (CLAHE); 0 = off
+    sharpen: int = 70          # 0..100 (UnsharpMask percent)
+    lift: bool = True          # automatically brighten dark photos
+    dither: str = "floyd"      # floyd / atkinson / ordered / threshold
+
+    @staticmethod
+    def from_settings(s: dict) -> "PhotoTune":
+        d = PhotoTune()
+        return PhotoTune(brightness=int(s.get("photo_brightness", d.brightness)),
+                         contrast=int(s.get("photo_contrast", d.contrast)),
+                         local=int(s.get("photo_local", d.local)),
+                         sharpen=int(s.get("photo_sharpen", d.sharpen)),
+                         lift=bool(s.get("photo_lift", d.lift)),
+                         dither=str(s.get("photo_dither", d.dither)))
+
+
+DITHERS = ("floyd", "atkinson", "ordered", "threshold")
+
+
+def _bayer8():
+    import numpy as np
+    m = np.array([[0, 2], [3, 1]])
+    for _ in range(2):
+        m = np.block([[4 * m, 4 * m + 2], [4 * m + 3, 4 * m + 1]])
+    return (m + 0.5) / 64.0
+
+
+def dither_1bit(g: Image.Image, method: str = "floyd") -> Image.Image:
+    """8-bit grey -> 1-bit for the thermal head."""
+    if method == "threshold":
+        return g.point([0 if i < 128 else 255 for i in range(256)]).convert("1")
+    if method == "ordered":
+        try:
+            import numpy as np
+            a = np.asarray(g, dtype=np.float32) / 255.0
+            t = _bayer8()
+            h, w = a.shape
+            tile = np.tile(t, (-(-h // 8), -(-w // 8)))[:h, :w]
+            return Image.fromarray(((a > tile) * 255).astype("uint8"), "L").convert("1")
+        except ImportError:
+            return g.convert("1")
+    if method == "atkinson":
+        w, h = g.size
+        px = list(g.getdata())
+        for y in range(h):
+            row = y * w
+            for x in range(w):
+                old = px[row + x]
+                new = 255 if old >= 128 else 0
+                px[row + x] = new
+                err = (old - new) >> 3          # 1/8 of the error to six neighbours (a quarter is dropped: crisper, lighter)
+                if not err:
+                    continue
+                if x + 1 < w:
+                    px[row + x + 1] += err
+                    if x + 2 < w:
+                        px[row + x + 2] += err
+                if y + 1 < h:
+                    n = row + w + x
+                    px[n] += err
+                    if x > 0:
+                        px[n - 1] += err
+                    if x + 1 < w:
+                        px[n + 1] += err
+                    if y + 2 < h:
+                        px[n + w] += err
+        out = Image.new("L", (w, h))
+        out.putdata(px)
+        return out.convert("1")
+    return g.convert("1")                      # Floyd-Steinberg (Pillow default)
+
+
+def prepare_photo(photo: Image.Image, w: int, h: int, tune: PhotoTune | None = None) -> Image.Image:
     """Fit the WHOLE picture into w x h (white bars if the shape differs, never a crop),
     lift dark photos, add a little crispness, then dither to 1-bit for the thermal head."""
+    tune = tune or PhotoTune()
     g = ImageOps.pad(photo.convert("L"), (w, h), Image.LANCZOS, color=255)
     g = ImageOps.autocontrast(g, cutoff=1)
-    try:                                     # local contrast: a dark face against a bright wall keeps its features
-        import cv2
-        import numpy as np
-        g = Image.fromarray(cv2.createCLAHE(clipLimit=2.5, tileGridSize=(4, 4)).apply(np.array(g)))
-    except Exception:                        # noqa: BLE001  (opencv is optional)
-        pass
-    hist = g.histogram()
-    mean = sum(i * c for i, c in enumerate(hist)) / max(1, sum(hist))
-    if 8 < mean < 125:                       # dark picture: thermal paper prints it as a black blob
-        gamma = max(0.4, min(1.0, math.log(125 / 255) / math.log(mean / 255)))
-        g = g.point([round(255 * (i / 255) ** gamma) for i in range(256)])
-    g = g.filter(ImageFilter.UnsharpMask(radius=1.2, percent=70, threshold=2))
-    return g.convert("1")
+    if tune.local > 0:
+        try:                                 # local contrast: a dark face against a bright wall keeps its features
+            import cv2
+            import numpy as np
+            clip = 2.5 * tune.local / 100.0
+            g = Image.fromarray(cv2.createCLAHE(clipLimit=max(0.1, clip), tileGridSize=(4, 4)).apply(np.array(g)))
+        except Exception:                    # noqa: BLE001  (opencv is optional)
+            pass
+    if tune.lift:
+        hist = g.histogram()
+        mean = sum(i * c for i, c in enumerate(hist)) / max(1, sum(hist))
+        if 8 < mean < 125:                   # dark picture: thermal paper prints it as a black blob
+            gamma = max(0.4, min(1.0, math.log(125 / 255) / math.log(mean / 255)))
+            g = g.point([round(255 * (i / 255) ** gamma) for i in range(256)])
+    if tune.brightness or tune.contrast:
+        k = 1 + tune.contrast / 50.0
+        off = tune.brightness * 2.55
+        g = g.point([max(0, min(255, round((i - 128) * k + 128 + off))) for i in range(256)])
+    if tune.sharpen > 0:
+        g = g.filter(ImageFilter.UnsharpMask(radius=1.2, percent=tune.sharpen, threshold=2))
+    return dither_1bit(g, tune.dither if tune.dither in DITHERS else "floyd")
 
 
 def wrap_text(text: str, cols: int, balance: bool = False) -> list[str]:
@@ -317,13 +403,15 @@ class Look:
     font: str = "normal"              # small / normal / large
     photo_scale: float = 0.62         # photo width as a share of the space between the margins
     one_line_items: bool = False      # shrink or cut an item name so name + price fit on one line
+    tune: PhotoTune = field(default_factory=PhotoTune)
 
     @staticmethod
     def from_settings(s: dict) -> "Look":
         sizes = {"small": 0.62, "medium": 0.8, "large": 1.0}
         return Look(margin=s.get("receipt_margin"), font=s.get("receipt_font", "normal"),
                     photo_scale=sizes.get(s.get("photo_size", "small"), 0.62),
-                    one_line_items=bool(s.get("item_one_line", False)))
+                    one_line_items=bool(s.get("item_one_line", False)),
+                    tune=PhotoTune.from_settings(s))
 
 
 class _Page:
@@ -421,7 +509,7 @@ class _Page:
 
     def photo(self, photo: Image.Image, w: int) -> None:
         h = tile_height(photo, w)
-        tile = prepare_photo(photo, w, h)
+        tile = prepare_photo(photo, w, h, self.look.tune)
         x = (self.w - w) // 2
         self.img.paste(tile, (x, self.y))
         self.d.rectangle([x - 2, self.y - 2, x + w + 1, self.y + h + 1],

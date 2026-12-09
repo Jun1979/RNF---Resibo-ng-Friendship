@@ -187,3 +187,8 @@ Business and content:
 - A Back button on the shoot screen ends the session (coin credit is refunded) and returns to the start screen.
 - Admin: "How many stickers float at the start" now accepts 0 (customers add their own with + Sticker).
 - Start screen total shows PRICELESS when the price is 0 (no more peso 0.00).
+
+## Smart roast check + photo tone settings
+- Admin > Camera > Smart roast: "Recent online checks" lists the last 20 checks (time, worked/FAILED, seconds, the lines or the error). Kept in memory only, no photos. Optional testing switch "print a * before each smart-roast item" so the owner sees which receipt lines came from the online check (turn off for customers).
+- Admin > Camera > Photo tone: brightness, contrast, local contrast, sharpness, auto-brighten, and dithering (Floyd-Steinberg, Atkinson, Ordered, Plain B/W), with a Preview (live camera, else sample), Save and Back to normal. Defaults print exactly like before (tested).
+- Not verified: how each dither looks on the real printer paper. Try Atkinson/Ordered on the Xprinter and pick by eye.

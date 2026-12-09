@@ -353,3 +353,29 @@ def test_total_lines_are_valid_and_short():
     import humor as H
     for l in H.load_builtin()["totals"]:
         assert len(l.text) <= 26
+
+
+def test_photo_tune_defaults_and_dithers():
+    import time
+    from PIL import ImageChops
+    ph = R.demo_photo(400, 300)
+    base = R.prepare_photo(ph, 360, 270)
+    assert R.prepare_photo(ph, 360, 270, R.PhotoTune()).tobytes() == base.tobytes()
+    seen = {}
+    for m in R.DITHERS:
+        t0 = time.time()
+        img = R.prepare_photo(ph, 360, 270, R.PhotoTune(dither=m))
+        assert img.mode == "1" and img.size == (360, 270)
+        assert time.time() - t0 < 6, m
+        seen[m] = img.tobytes()
+    assert len(set(seen.values())) == 4            # each method really differs
+    bright = R.prepare_photo(ph, 360, 270, R.PhotoTune(brightness=50, lift=False)).convert("L")
+    dark = R.prepare_photo(ph, 360, 270, R.PhotoTune(brightness=-50, lift=False)).convert("L")
+    mean = lambda i: sum(i.getdata()) / (i.width * i.height)
+    assert mean(bright) > mean(dark)
+
+
+def test_photo_tune_from_settings():
+    t = R.PhotoTune.from_settings({"photo_dither": "atkinson", "photo_contrast": 20})
+    assert t.dither == "atkinson" and t.contrast == 20 and t.local == 100
+    assert R.Look.from_settings({"photo_sharpen": 10}).tune.sharpen == 10

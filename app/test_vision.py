@@ -302,3 +302,16 @@ def test_bad_kind_and_old_number_still_work(bench):
         b.set_people(kind="triplets")
     b.set_people(3)                                   # an old client that sends only a number
     assert b.public_state()["people"] == 3 and b.public_state()["kind"] is None
+
+
+def test_log_records_each_check_and_mark_prefix(bench):
+    b, st, fake, d, seen = bench
+    st.update({"smart_roast": True, "vision_provider": "mock", "vision_mark": True})
+    session(b)
+    assert len(b.vision_log) == 1 and b.vision_log[0]["ok"] and b.vision_log[0]["lines"]
+    assert all(t.startswith("* ") for t in seen["lead"])
+    st.update({"vision_mark": False})
+    b.end()
+    session(b)
+    assert len(b.vision_log) == 2 and not any(t.startswith("* ") for t in seen["lead"])
+    assert "photo" not in json.dumps(list(b.vision_log)).lower()

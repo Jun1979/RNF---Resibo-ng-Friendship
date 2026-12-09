@@ -411,7 +411,39 @@ function cameraView() {
     h("div", {class: "ctrl"},
       h("button", {class: "primary", onclick: async () => { if (await saveSettings({camera: {source: sel.get()}, mirror: mirror.get()})) snap(); }}, "Save and test"),
       h("button", {class: "ghost", onclick: async () => { if (await run(refresh)) show(); }}, "Look for cameras again")),
-    box), smartRoastCard());
+    box), photoToneCard(), smartRoastCard());
+}
+
+/* ---------- Photo tone (contrast, dithering) ---------- */
+function photoToneCard() {
+  const s = A.settings;
+  const bri = fNum("Brightness (-50 darker, 0 normal, 50 brighter)", s.photo_brightness, -50, 50);
+  const con = fNum("Contrast (-50 flatter, 0 normal, 50 stronger)", s.photo_contrast, -50, 50);
+  const loc = fNum("Local contrast: keeps a dark face visible against a bright wall (0 = off, 100 = normal)", s.photo_local, 0, 100);
+  const shp = fNum("Sharpness (0 = off, 70 = normal)", s.photo_sharpen, 0, 100);
+  const lift = fChk("Brighten dark photos automatically", s.photo_lift);
+  const dith = fSel("Dithering (how grey is made from black dots)", s.photo_dither, [
+    ["floyd", "Floyd-Steinberg: smooth, most detail (normal)"],
+    ["atkinson", "Atkinson: lighter and crisper, good for faces"],
+    ["ordered", "Ordered: regular pattern, very clean on thermal paper"],
+    ["threshold", "Plain black and white: no grey at all"]]);
+  const all = () => ({photo_brightness: bri.get(), photo_contrast: con.get(), photo_local: loc.get(),
+    photo_sharpen: shp.get(), photo_lift: lift.get(), photo_dither: dith.get()});
+  const out = h("div", {id: "toneOut"});
+  const preview = () => run(async () => {
+    out.replaceChildren(h("p", {class: "hint"}, "Making the preview..."));
+    const r = await api("/api/admin/photo/preview", all());
+    out.replaceChildren(h("img", {src: "data:image/png;base64," + r.png_b64, alt: "Photo preview", style: "max-width:100%;image-rendering:pixelated;border:1px solid var(--line)"}),
+      h("p", {class: "hint"}, r.source === "camera" ? "Preview uses the live camera. Stand in front of it for a real test." : "No camera picture, so the sample picture is shown."));
+  });
+  return card("Photo tone (contrast and dithering)",
+    h("p", {class: "hint"}, "Controls how the photo is turned into black dots on the receipt. Press Preview to see the result before you save. Defaults match the normal look."),
+    bri.el, con.el, loc.el, shp.el, lift.el, dith.el,
+    h("div", {class: "ctrl"},
+      h("button", {class: "ghost", onclick: preview}, "Preview"),
+      h("button", {class: "primary", onclick: () => saveSettings(all())}, "Save"),
+      h("button", {class: "ghost", onclick: () => saveSettings({photo_brightness: 0, photo_contrast: 0, photo_local: 100, photo_sharpen: 70, photo_lift: true, photo_dither: "floyd"})}, "Back to normal")),
+    out);
 }
 
 /* ---------- Smart roast (online photo jokes) ---------- */
@@ -422,6 +454,7 @@ function smartRoastCard() {
     ph: v.has_key ? "A key is saved. Paste a new one to replace it." : "Paste the key here"});
   const wait = fNum("Wait for the online answer (seconds)", st.vision_timeout, 3, 20);
   const limit = fNum("Most online checks per day (0 = no limit)", st.vision_daily_limit, 0, 100000);
+  const mark = fChk("Testing: print a * before each smart-roast item so you can see which lines came from the online check", st.vision_mark);
   const out = h("div", {id: "roastOut"});
   return card("Smart roast (online)",
     h("p", {class: "hint"}, "OFF by default. When it is on, each customer photo is shrunk and sent over the internet to the AI service while the customer checks the picture. It is not saved. Every check is billed to the owner of the key. If the internet or the key fails, the receipt still prints with the normal items. A short notice is shown to customers on the photo screens."),
@@ -429,13 +462,15 @@ function smartRoastCard() {
     on.el, key.el,
     h("div", {class: "ctrl"},
       h("button", {class: "ghost", hidden: !v.has_key, onclick: () => run(async () => { A = await api("/api/admin/vision/key", {key: ""}); show(); }, "Key removed")}, "Remove saved key")),
-    wait.el, limit.el,
+    wait.el, limit.el, mark.el,
     h("p", {class: "hint"}, "Online checks today: " + v.calls_today),
     v.last_error ? h("p", {class: "bad"}, "Last problem: " + v.last_error) : "",
+    h("div", {class: "grp"}, "Recent online checks (kept until the booth restarts; no photos)"),
+    (v.log && v.log.length) ? h("ul", {}, v.log.map(e => h("li", {}, `${e.at} | ${e.ok ? "worked" : "FAILED"} | ${e.seconds}s | ` + (e.ok ? e.lines.join(" / ") : e.error)))) : h("p", {class: "hint"}, "No checks yet. After a customer prints, the result shows here."),
     h("div", {class: "ctrl"},
       h("button", {class: "primary", onclick: () => run(async () => {
         if (key.get().trim()) A = await api("/api/admin/vision/key", {key: key.get().trim()});
-        A = await api("/api/admin/settings", {smart_roast: on.get(), vision_timeout: wait.get(), vision_daily_limit: limit.get()});
+        A = await api("/api/admin/settings", {smart_roast: on.get(), vision_timeout: wait.get(), vision_daily_limit: limit.get(), vision_mark: mark.get()});
         show();
       }, "Saved")}, "Save"),
       h("button", {class: "ghost", onclick: () => run(async () => {

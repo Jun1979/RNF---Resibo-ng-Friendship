@@ -52,6 +52,13 @@ DEFAULTS: dict = {
     "vision_model": "claude-haiku-5-5",
     "vision_timeout": 8,          # seconds the receipt waits for the online answer before printing without it
     "vision_daily_limit": 300,    # most online checks per day (0 = no limit)
+    "vision_mark": False,         # testing aid: print "*" before each smart-roast item so the owner can see which ones are online
+    "photo_brightness": 0,        # -50..50
+    "photo_contrast": 0,          # -50..50
+    "photo_local": 100,           # 0..100 local contrast (0 = off)
+    "photo_sharpen": 70,          # 0..100
+    "photo_lift": True,           # auto-brighten dark photos
+    "photo_dither": "floyd",      # floyd / atkinson / ordered / threshold
     "item_one_line": False,       # off: long joke items wrap to 2-3 lines (on = shrink to one line)
     "paper_width": 576,           # 576 = 80 mm paper, 384 = 58 mm paper
     "theme": "",
@@ -159,8 +166,16 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             out[key] = _bool(v, key)
         elif key == "item_one_line":
             out[key] = _bool(v, key)
-        elif key == "smart_roast":
+        elif key in ("smart_roast", "vision_mark", "photo_lift"):
             out[key] = _bool(v, key)
+        elif key in ("photo_brightness", "photo_contrast"):
+            out[key] = _int(v, key, -50, 50)
+        elif key in ("photo_local", "photo_sharpen"):
+            out[key] = _int(v, key, 0, 100)
+        elif key == "photo_dither":
+            if v not in ("floyd", "atkinson", "ordered", "threshold"):
+                raise ValueError("photo_dither: floyd, atkinson, ordered or threshold")
+            out[key] = v
         elif key == "vision_provider":
             if v not in ("anthropic", "mock"):
                 raise ValueError("vision_provider: anthropic")

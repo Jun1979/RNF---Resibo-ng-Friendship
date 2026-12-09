@@ -41,7 +41,7 @@ import humor_api  # noqa: E402
 import printer as printer_mod  # noqa: E402
 import winstartup  # noqa: E402
 import qr as qr_mod  # noqa: E402
-from settings import Auth, Settings  # noqa: E402
+from settings import Auth, Settings, validate_patch  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 UI_DIR = ROOT / "ui"
@@ -281,7 +281,8 @@ class App:
             "camera_error": self.booth.preview.error,
             "vision": {"has_key": self.booth.vision_key.has_key(),
                        "calls_today": self.booth.vision_limit.today(),
-                       "last_error": self.booth.vision_error},
+                       "last_error": self.booth.vision_error,
+                       "log": list(self.booth.vision_log)},
         }
 
     def admin_settings(self, body: dict) -> dict:
@@ -390,6 +391,22 @@ class App:
         self.booth.vision_error = res.error if not res.lines else ""
         return {"lines": res.lines, "error": res.error}
 
+    def admin_photo_preview(self, body: dict) -> dict:
+        """The photo as it will print with the values on screen (not saved). Uses the live camera, else the sample picture."""
+        import receipt as R
+        keys = ("photo_brightness", "photo_contrast", "photo_local", "photo_sharpen", "photo_lift", "photo_dither")
+        vals = validate_patch({k: body[k] for k in keys if k in body})
+        merged = {**self.settings.get(), **vals}
+        try:
+            photo, source = self.booth.preview.frame(), "camera"
+        except camera_mod.CameraError:
+            photo, source = R.demo_photo(), "sample"
+        w = 400
+        tile = R.prepare_photo(photo, w, R.tile_height(photo, w), R.PhotoTune.from_settings(merged))
+        buf = io.BytesIO()
+        tile.save(buf, "PNG")
+        return {"png_b64": base64.b64encode(buf.getvalue()).decode(), "source": source}
+
     def admin_coin_refund(self, body: dict) -> dict:
         self.booth.coin.refund_all()
         return self.admin_state()
@@ -427,7 +444,7 @@ ADMIN_POST = {
     "printer/test": "admin_printer_test", "printer/receipt": "admin_receipt_test",
     "coin/simulate": "admin_coin_simulate", "coin/refund": "admin_coin_refund",
     "hotspot/apply": "admin_hotspot", "counters": "admin_counters_reset",
-    "vision/key": "admin_vision_key", "vision/test": "admin_vision_test",
+    "photo/preview": "admin_photo_preview", "vision/key": "admin_vision_key", "vision/test": "admin_vision_test",
 }
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}

@@ -11,6 +11,7 @@ opt-in (copy_share.CopyStore, also RAM only).
 """
 from __future__ import annotations
 
+import collections
 import dataclasses
 import datetime as dt
 import io
@@ -113,6 +114,7 @@ class Booth:
         self.vision_key = vision_mod.KeyStore(self.dir / "vision_key.json")
         self.vision_limit = vision_mod.DailyLimit(self.dir / "vision_usage.json")
         self.vision_base_url = vision_mod.API_URL      # tests point this at a local fake server
+        self.vision_log = collections.deque(maxlen=20)   # recent online checks (time, ok, seconds, lines, error); memory only
         self.vision_error = ""                         # last online-check problem, shown to the owner only
         self._vision = None
         self._reset()
@@ -311,11 +313,23 @@ class Booth:
         if not vision["done"].wait(max(0.0, left)):
             self.vision_error = "the online answer was too slow"
             self.counters.bump("vision_fail")
+            self._log_vision(False, vision, [], self.vision_error)
             return []
         res = vision["result"]
         self.vision_error = res.error if not res.lines else ""
         self.counters.bump("vision_ok" if res.lines else "vision_fail")
+        self._log_vision(bool(res.lines), vision, list(res.lines), res.error or ("" if res.lines else "nothing came back"))
         return list(res.lines)
+
+    @staticmethod
+    def _mark(lines, s):
+        return [("* " + t) for t in lines] if s.get("vision_mark") else list(lines)
+
+    def _log_vision(self, ok, vision, lines, error):
+        """Owner-only record of the last online checks (kept in memory; no photo is kept)."""
+        self.vision_log.appendleft({"at": dt.datetime.now().strftime("%d %b %H:%M:%S"), "ok": bool(ok),
+                                    "seconds": round(time.monotonic() - vision["t0"], 1),
+                                    "lines": [str(x) for x in lines][:3], "error": str(error or "")[:200]})
 
     def retake(self):
         """Go back to the live preview (counted when the next photo is taken)."""
@@ -357,7 +371,7 @@ class Booth:
             now = dt.datetime.now()
             r = R.make_receipt(pool, self.rng, number=self.counters.take_number(),
                                when=now, people=people, picker=self.picker,
-                               lead_items=self._vision_lines(vision, s), kind=kind)
+                               lead_items=self._mark(self._vision_lines(vision, s), s), kind=kind)
             if s["business_name"] and s["header_mode"] in ("auto", "business"):
                 r = dataclasses.replace(r, store=s["business_name"])
             img = R.render(r, photo, s["layout"], s["paper_width"], self.brand(), look=self.look(),

@@ -414,3 +414,14 @@ def test_real_transparency_and_plain_pictures_untouched():
     assert C.strip_background(rgba).tobytes() == rgba.tobytes()
     plain = Image.new("RGBA", (100, 100), (200, 30, 30, 255))
     assert C.strip_background(plain).tobytes() == plain.tobytes()                   # whole picture is "background": leave it
+
+
+def test_photo_tone_settings_validate():
+    ok = S.validate_patch({"photo_brightness": -10, "photo_contrast": 50, "photo_local": 0, "photo_sharpen": 100,
+                           "photo_lift": False, "photo_dither": "ordered", "vision_mark": True})
+    assert ok["photo_dither"] == "ordered" and ok["vision_mark"] is True
+    for bad in ({"photo_brightness": 51}, {"photo_local": 101}, {"photo_dither": "x"}, {"photo_lift": "yes"}):
+        try:
+            S.validate_patch(bad); assert False, bad
+        except ValueError:
+            pass
