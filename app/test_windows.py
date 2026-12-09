@@ -299,10 +299,14 @@ def test_stickers_can_be_turned_off(tmp_path):
     assert b.companion is None
 
 
+def test_sticker_max_zero_is_allowed():
+    assert S.validate_patch({"sticker_max": 0}) == {"sticker_max": 0}
+
+
 def test_sticker_settings_validate():
     out = S.validate_patch({"sticker_max": 4, "sticker_off": ["A", "B", "A"], "snap_mode": "auto", "countdown": 0})
     assert out == {"sticker_max": 4, "sticker_off": ["A", "B"], "snap_mode": "auto", "countdown": 0}
-    for bad in ({"sticker_max": 0}, {"sticker_max": 9}, {"snap_mode": "x"}, {"sticker_off": "A"}, {"sticker_off": [""]}, {"sticker_off": [1]}):
+    for bad in ({"sticker_max": -1}, {"sticker_max": 9}, {"snap_mode": "x"}, {"sticker_off": "A"}, {"sticker_off": [""]}, {"sticker_off": [1]}):
         try:
             S.validate_patch(bad); assert False, bad
         except ValueError:

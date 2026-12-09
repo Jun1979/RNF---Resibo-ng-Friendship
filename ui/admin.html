@@ -311,7 +311,7 @@ function bizView() {
     idle_seconds: idle.get(), rotate: Number(rot.get()),
     ...(A.platform === "win32" ? {win_fullscreen: winFs.get(), win_autostart: winAuto.get()} : {})});
   const soloComp = fChk("Floating stickers: customers place them on the live picture and swipe away the ones they do not want", A.settings.stickers_enabled);
-  const stkMax = fNum("How many stickers float at the start (1 to 6)", s.sticker_max, 1, 6);
+  const stkMax = fNum("How many stickers float at the start (0 = none, customers add their own)", s.sticker_max, 0, 6);
   const offSet = new Set(A.settings.sticker_off || []);
   const tiles = [];
   const stickerOff = () => tiles.filter(t => !t.box.checked).map(t => t.name);

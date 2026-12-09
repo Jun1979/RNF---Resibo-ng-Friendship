@@ -181,3 +181,9 @@ Business and content:
 - Labels: RECEIPT NO. -> MEMORY ID, "With you:" -> "Featuring:", quote now sits under "Little Notes to Keep". "(Paid with: friendship)" and the BFF discount line are removed.
 - Repeat avoidance: Picker's recent-pick memory (last 60 per kind, persisted) covers quotes, reminders and totals too.
 - Tested: full pytest, rendered full-layout receipt checked by eye. Not yet verified on the real printer paper.
+
+## Kiosk fixes (camera message, stickers, Back)
+- Shoot screen: if no camera picture arrives it shows "No camera picture" with the reason, retries every 3 s, and has "Try again" and "Owner: open admin" (goes to the PIN login, not around it). Real cause of the missing camera on the test PC is not verified; check the reason text shown.
+- A Back button on the shoot screen ends the session (coin credit is refunded) and returns to the start screen.
+- Admin: "How many stickers float at the start" now accepts 0 (customers add their own with + Sticker).
+- Start screen total shows PRICELESS when the price is 0 (no more peso 0.00).

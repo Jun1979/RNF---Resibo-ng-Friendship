@@ -140,7 +140,7 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
                 raise ValueError("layout: short or full")
             out[key] = v
         elif key == "sticker_max":
-            out[key] = _int(v, key, 1, 6)
+            out[key] = _int(v, key, 0, 6)   # 0 = no sticker at the start; customers add their own with + Sticker
         elif key == "snap_mode":
             if v not in ("tap", "auto"):
                 raise ValueError("snap_mode: tap or auto")

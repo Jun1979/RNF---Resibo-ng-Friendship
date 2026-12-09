@@ -188,6 +188,7 @@ class Booth:
                 "snap_mode": s["snap_mode"],
                 "stickers_on": s["stickers_enabled"],
                 "sticker_max": s["sticker_max"],
+                "camera_error": self.preview.error,
                 "rotate": s["rotate"],
                 "mirror": s["mirror"],
                 "business": s["business_name"],
