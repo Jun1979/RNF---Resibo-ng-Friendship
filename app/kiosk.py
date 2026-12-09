@@ -221,7 +221,7 @@ class App:
         if which == "url":
             text = self.booth.copy_url()
         elif which == "wifi":
-            text = self.booth.wifi_text() if self.booth.copy_url() else None
+            text = self.booth.wifi_text() if (self.booth.copy_url() and self.settings.get()["copy_wifi_qr"]) else None
         else:
             text = None
         if not text:

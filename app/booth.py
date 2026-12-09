@@ -148,6 +148,7 @@ class Booth:
         self.frame_i = 0                # event mode: which frame is being taken now
         self.companion = None           # name of the made-up companion stuck on a solo photo
         self.sim_png = None             # simulator receipt picture, RAM only, wiped with the photo
+        self.printed = None             # (1-bit receipt picture, photo slots) of what was just printed, RAM only
         self.retakes_used = 0
         self._vision = None             # online photo check in progress (RAM only)
         self.token = None               # colour-copy token
@@ -245,6 +246,9 @@ class Booth:
                 "copy_ready": self.token is not None and self.copy.exists(self.token),
                 "ttl_minutes": s["copy_ttl_minutes"],
                 "ssid": s["hotspot_ssid"],
+                "copy_wifi": bool(s["copy_wifi_qr"]),
+                "copy_opts": [k for k, on in (("photo", s["copy_photo"]), ("gif", s["copy_gif"]),
+                                              ("receipt", s["copy_receipt"]), ("receipt_gif", s["copy_receipt_gif"])) if on],
                 "error": self.error,
                 "idle_seconds": s["idle_seconds"],
                 "last_print_ok": self.last_print_ok,
@@ -622,9 +626,10 @@ class Booth:
             if strip is not None:
                 tpl, photos = strip
                 self.counters.take_number()
+                slots: list = []
                 img = event_mod.render_strip(tpl, photos, dt.datetime.now(), name=s["event_name"] or s["business_name"],
                                              tagline=s["event_tagline"], footer=s["event_footer"],
-                                             width=s["paper_width"], look=self.look(), brand=self.brand())
+                                             width=s["paper_width"], look=self.look(), brand=self.brand(), slots=slots)
             else:
                 try:
                     pool = H.load_pool(custom=self.humor, theme=s["theme"] or None)
@@ -636,8 +641,9 @@ class Booth:
                                    lead_items=self._mark(self._vision_lines(vision, s), s), kind=kind)
                 if s["business_name"] and s["header_mode"] in ("auto", "business"):
                     r = dataclasses.replace(r, store=s["business_name"])
+                slots = []
                 img = R.render(r, photo, s["layout"], s["paper_width"], self.brand(), look=self.look(),
-                               companion=companion)
+                               companion=companion, slots=slots)
             printer_mod.print_image(self.printer, img, s["paper_width"], s["printer"]["cut"])
             if s["printer"]["kind"] == "sim":       # no paper: show the receipt on screen instead
                 buf = io.BytesIO()
@@ -645,6 +651,8 @@ class Booth:
                 with self.lock:
                     self.sim_png = buf.getvalue()
             self.counters.bump("prints")
+            with self.lock:
+                self.printed = (img.copy(), slots)
             ok = True
         except HumorError as e:
             msg = "Receipt text problem. Please tell the owner."
@@ -682,10 +690,24 @@ class Booth:
                 return self.token
             photo = self.photo.copy() if self.photo is not None else None
             frames = [f.copy() for f in self.frames if f is not None] if event else []
-        if frames:                                      # event strip: colour GIF of every photo + the first photo as a still
-            token = self.copy.add(copy_share.soften(frames[0]), gif=copy_share.make_gif(frames))
-        else:
-            token = self.copy.add(copy_share.soften(photo))
+            printed = self.printed
+            want = (s["copy_photo"], s["copy_gif"], s["copy_receipt"], s["copy_receipt_gif"])
+        pics = frames or ([photo] if photo is not None else [])
+        multi = len(pics) >= 2
+        main = pics[0]
+        files: dict = {}
+        if want[0]:
+            files["jpeg"] = copy_share.soften(main)
+        if want[1] and multi:
+            files["gif"] = copy_share.make_gif(pics)
+        if printed is not None:
+            if want[2]:
+                files["rjpg"] = copy_share.receipt_jpeg(printed[0], printed[1], pics)
+            if want[3] and multi:
+                files["rgif"] = copy_share.receipt_gif(printed[0], printed[1], pics)
+        if not files:
+            raise BoothError("Nothing to share: turn on a copy type in the Digital copy tab")
+        token = self.copy.add(**files)
         with self.lock:
             self.token = token
             self.counters.bump("copies")

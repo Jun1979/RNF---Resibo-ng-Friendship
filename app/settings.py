@@ -47,6 +47,8 @@ DEFAULTS: dict = {
     "layout": "short",
     "photo_size": "medium",       # photo width between the margins: small / medium / large
     "receipt_margin": 40,         # blank dots at each side of the receipt (8-96)
+    "receipt_face": "dejavu",     # dejavu / liberation
+    "receipt_scale": 100,         # fine size, percent (70..150)
     "receipt_font": "small",      # small / normal / large
     "stickers_enabled": True,     # floating stickers the customer can place on the live preview
     "sticker_max": 3,             # how many stickers float at the start (1-6)
@@ -83,6 +85,11 @@ DEFAULTS: dict = {
     "require_coin": False,
     "price_pesos": 10,
     "copy_enabled": False,
+    "copy_photo": True,           # share page offers: colored photo
+    "copy_gif": True,             # ... animated GIF of the pictures (2 or more)
+    "copy_receipt": True,         # ... the full receipt look in color
+    "copy_receipt_gif": True,     # ... the full receipt look as an animated GIF (2 or more pictures)
+    "copy_wifi_qr": True,         # show the "join Wi-Fi" QR first; off = one QR only (phone is already on the same network)
     "copy_ttl_minutes": 10,
     "copy_max_downloads": 5,
     "hotspot_ssid": "RNF-Booth",
@@ -187,6 +194,12 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             out[key] = sorted(set(v))
         elif key == "receipt_margin":
             out[key] = _int(v, key, 8, 96)
+        elif key == "receipt_face":
+            if v not in ("dejavu", "liberation"):
+                raise ValueError("receipt_face: dejavu or liberation")
+            out[key] = v
+        elif key == "receipt_scale":
+            out[key] = _int(v, key, 70, 150)
         elif key == "receipt_font":
             if v not in ("small", "normal", "large"):
                 raise ValueError("receipt_font: small, normal or large")
@@ -243,7 +256,8 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             if v and v not in themes:
                 raise ValueError(f"theme: one of {list(themes)} or empty")
             out[key] = v
-        elif key in ("mirror", "mirror_output", "camera_keep_on", "require_coin", "copy_enabled"):
+        elif key in ("mirror", "mirror_output", "camera_keep_on", "require_coin", "copy_enabled",
+                     "copy_photo", "copy_gif", "copy_receipt", "copy_receipt_gif", "copy_wifi_qr"):
             out[key] = _bool(v, key)
         elif key == "rotate":
             if isinstance(v, bool) or v not in (0, 90, 180, 270):

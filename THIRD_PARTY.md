@@ -47,6 +47,11 @@ Its art-specific assets (fortune text, mascot, voice clips, artist QR) must not 
 - Files: `ui/fonts/DMSans-var.woff2` (Latin subset of the variable font), license text in `ui/fonts/OFL-DMSans.txt`.
 - Source: https://fonts.google.com/specimen/DM+Sans . SIL Open Font License 1.1: free to use, embed and redistribute inside a product that is sold; the font itself may not be sold on its own.
 
+## Liberation Mono (bundled font, optional receipt font)
+
+- Files: `app/fonts/LiberationMono-*.ttf`, license text in `app/fonts/LICENSE-LiberationMono.txt`.
+- Source: https://github.com/liberationfonts . SIL Open Font License 1.1 (free to use, embed and redistribute with the product, even when sold; the fonts may not be sold on their own).
+
 ## MediaPipe selfie segmentation model (Google, Apache-2.0)
 
 - Source: https://github.com/google-ai-edge/mediapipe (model `selfie_segmentation.tflite`, taken from the `mediapipe` 0.10.18 Python wheel).

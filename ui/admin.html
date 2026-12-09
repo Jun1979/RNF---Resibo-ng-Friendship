@@ -392,6 +392,32 @@ function bizView() {
   const photoSize = fSel("Photo size", s.photo_size, [["small", "Small"], ["medium", "Medium"], ["large", "Large (fills the space between the margins)"]]);
   const margin = fNum("Side margin (blank space left and right, 8 to 96)", s.receipt_margin, 8, 96);
   const rfont = fSel("Text size", s.receipt_font, [["small", "Small (looks like a real receipt)"], ["normal", "Normal"], ["large", "Large"]]);
+  const rface = fSel("Font", s.receipt_face || "dejavu", [["dejavu", "DejaVu Sans Mono (clear, modern)"], ["liberation", "Liberation Mono (typewriter look)"]]);
+  const rscaleIn = h("input", {type: "range", min: "70", max: "150", step: "5", value: String(s.receipt_scale || 100), "aria-label": "Fine text size"});
+  const rscaleVal = h("span", {class: "hint", style: "margin-left:8px"}, (s.receipt_scale || 100) + "%");
+  const rscale = {el: h("div", {}, h("label", {class: "f"}, "Fine-tune text size (on top of Text size above)"), h("div", {class: "ctrl"}, rscaleIn, rscaleVal)), get: () => Number(rscaleIn.value)};
+  const fontPrevImg = h("img", {alt: "Receipt preview with the chosen font", style: "max-width:100%;background:#fff;border:1px solid #ccc"});
+  const fontPrevErr = h("div", {class: "hint"});
+  let fpTimer = 0, fpTok = 0;
+  const fontPreview = async () => {
+    const tok = ++fpTok;
+    const q = new URLSearchParams({layout: layout.get(), face: rface.get(), pct: String(rscale.get()), font: rfont.get(),
+      width: String(s.paper_width || 576), t: Date.now()});
+    try {
+      const r = await raw("/api/admin/humor/preview.png?" + q);
+      if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || "Preview failed"); }
+      const url = URL.createObjectURL(await r.blob());
+      if (tok !== fpTok) return URL.revokeObjectURL(url);
+      const old = fontPrevImg.src; fontPrevImg.src = url; if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+      fontPrevErr.textContent = "";
+    } catch (e) { if (e instanceof AuthError) return boot(); fontPrevErr.textContent = "Preview: " + e.message; }
+  };
+  const schedFont = () => { clearTimeout(fpTimer); fpTimer = setTimeout(fontPreview, 200); };
+  rscaleIn.addEventListener("input", () => { rscaleVal.textContent = rscaleIn.value + "%"; schedFont(); });
+  for (const f of [rface, rfont, layout]) f.sel.addEventListener("change", schedFont);
+  setTimeout(fontPreview, 0);
+  const fontCard = h("div", {}, h("label", {class: "f"}, "Preview (not saved yet; sample photo and random lines)"), fontPrevImg, fontPrevErr,
+    h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: fontPreview}, "New sample")));
   const oneLine = fChk("Each item on one line with its price (a long name wraps to 2-3 lines in the same text size)", s.item_one_line);
   const theme = fSel("Occasion theme", s.theme, [["", "None"], ...A.themes.map(t => [t, t])]);
   const snap = fSel("How the photo is taken", s.snap_mode, [["tap", "Customer taps Snap (time to place stickers)"], ["auto", "Countdown starts by itself"]]);
@@ -411,7 +437,7 @@ function bizView() {
   if (A.has_logo) loadBlob("/api/admin/logo.png").then(u => logoImg.src = u).catch(() => {});
 
   const collect = () => ({business_name: name.get(), header_mode: mode.get(), promo_text: promoT.get(),
-    promo_url: promoU.get(), layout: layout.get(), photo_size: photoSize.get(), receipt_margin: margin.get(), receipt_font: rfont.get(), item_one_line: oneLine.get(), privacy_notice: privOn.get(), privacy_text: privBox.value.trim() === privDefault.trim() ? "" : privBox.value, stickers_enabled: soloComp.get(), sticker_max: stkMax.get(), sticker_off: stickerOff(), companion_builtin: compBuiltin.get(), accessories_enabled: accOn.get(), theme: theme.get(), snap_mode: snap.get(), countdown: count.get(), retakes: retakes.get(),
+    promo_url: promoU.get(), layout: layout.get(), photo_size: photoSize.get(), receipt_margin: margin.get(), receipt_font: rfont.get(), receipt_face: rface.get(), receipt_scale: rscale.get(), item_one_line: oneLine.get(), privacy_notice: privOn.get(), privacy_text: privBox.value.trim() === privDefault.trim() ? "" : privBox.value, stickers_enabled: soloComp.get(), sticker_max: stkMax.get(), sticker_off: stickerOff(), companion_builtin: compBuiltin.get(), accessories_enabled: accOn.get(), theme: theme.get(), snap_mode: snap.get(), countdown: count.get(), retakes: retakes.get(),
     idle_seconds: idle.get(), rotate: Number(rot.get()),
     ...(A.platform === "win32" ? {win_fullscreen: winFs.get(), win_autostart: winAuto.get()} : {})});
   const soloComp = fChk("Floating stickers: customers place them on the live picture and swipe away the ones they do not want", A.settings.stickers_enabled);
@@ -457,7 +483,7 @@ function bizView() {
         h("button", {class: "ghost", hidden: !A.has_logo, onclick: () => run(async () => { A = await api("/api/admin/settings", collect()); A = await api("/api/admin/logo/clear", {}); bizDraft = null; show(); }, "Logo removed")}, "Remove"), file),
       h("p", {class: "hint"}, "Any picture works. It is turned into black and white dots for the thermal printer, so simple bold logos look best."),
       promoT.el, promoU.el),
-    card("Receipt look", layout.el, photoSize.el, margin.el, rfont.el, oneLine.el, theme.el,
+    card("Receipt look", layout.el, photoSize.el, margin.el, rfont.el, rface.el, rscale.el, fontCard, oneLine.el, theme.el,
       h("p", {class: "hint"}, "Save, then tap Print sample receipt in the Printer tab to see the change. \"Full\" layout looks most like a store receipt (subtotal, barcode).")),
     card("Booth behavior", count.el, retakes.el, idle.el),
     card("Privacy notice", privOn.el,
@@ -654,7 +680,12 @@ function coinView() {
 /* ---------- Digital copy ---------- */
 function copyView() {
   const s = A.settings;
-  const en = fChk("Offer a soft colored copy after printing (customer scans a QR). Photo strips get an animated GIF of all their photos.", s.copy_enabled);
+  const en = fChk("Offer colored copies after printing (customer scans a QR)", s.copy_enabled);
+  const oPhoto = fChk("Colored photo", s.copy_photo);
+  const oGif = fChk("Animated GIF of the pictures (only when there are 2 or more, e.g. photo strips)", s.copy_gif);
+  const oRcpt = fChk("Full receipt look, in color (static)", s.copy_receipt);
+  const oRgif = fChk("Full receipt look, animated GIF (the pictures swap frame by frame; 2 or more pictures)", s.copy_receipt_gif);
+  const wifiQr = fChk("Show the \"join Wi-Fi\" QR first (two QRs). Turn off to show one QR only: \"Scan to open your photo\".", s.copy_wifi_qr);
   const ttl = fNum("Link lasts (minutes)", s.copy_ttl_minutes, 3, 30);
   const dl = fNum("Downloads allowed per link", s.copy_max_downloads, 1, 20);
   const ssid = fText("Booth Wi-Fi name", s.hotspot_ssid, {max: 32});
@@ -665,10 +696,13 @@ function copyView() {
         .concat(A.lan_ips.map(x => [x, x])))
     : fText("Booth address on that Wi-Fi", s.hotspot_ip, {max: 15});
   const port = fNum("Share port", s.copy_port, 1024, 65535);
-  const save = () => saveSettings({copy_enabled: en.get(), copy_ttl_minutes: ttl.get(), copy_max_downloads: dl.get(),
+  const save = () => saveSettings({copy_enabled: en.get(), copy_photo: oPhoto.get(), copy_gif: oGif.get(), copy_receipt: oRcpt.get(),
+    copy_receipt_gif: oRgif.get(), copy_wifi_qr: wifiQr.get(), copy_ttl_minutes: ttl.get(), copy_max_downloads: dl.get(),
     hotspot_ssid: ssid.get(), hotspot_password: pw.get(), hotspot_ip: ip.get(), copy_port: port.get()});
   return h("div", {}, card("Digital copy over the booth Wi-Fi", en.el,
-    h("div", {class: "note"}, "Photo only, no humor. Never saved on the booth: it stays in memory, the link expires, and ending the session erases it. Customers join the booth's own Wi-Fi first, then open the link. This needs a USB Wi-Fi adapter that can act as an access point (not tested on real hardware yet)."),
+    h("label", {class: "f"}, "What the customer can pick on their phone (one, two or all; two or more come as a ZIP)"),
+    oPhoto.el, oGif.el, oRcpt.el, oRgif.el, wifiQr.el,
+    h("div", {class: "note"}, "The phone can only open the link while it is on the same network as the booth, so the internet alone cannot replace the Wi-Fi QR. If your customers' phones are already on your shop Wi-Fi (the one this PC is on), turn the Wi-Fi QR off and set the address below to this PC's address on that network. The receipt copies show the printed receipt text too. Never saved on the booth: it stays in memory, the link expires, and ending the session erases it. Customers join the booth's own Wi-Fi first, then open the link. This needs a USB Wi-Fi adapter that can act as an access point (not tested on real hardware yet)."),
     ttl.el, dl.el, ssid.el, pw.el, ip.el, port.el,
     A.copy_server.error ? h("p", {class: "bad"}, A.copy_server.error) : "",
     h("div", {class: "ctrl"}, h("button", {class: "primary", onclick: save}, "Save"),
@@ -788,8 +822,20 @@ function humorKind(kind) {
       tagChips(b.tags)))) : h("div", {class: "empty"}, "No match."));
   }
   fill();
+  const offKinds = HS.settings.builtin_off || [];
+  const kindOn = !offKinds.includes(kind);
+  const master = h("input", {type: "checkbox", class: "sw", checked: kindOn, "aria-label": "Use built-in " + K.label,
+    onchange: ev => hact("settings", {builtin_off: ev.target.checked ? offKinds.filter(k => k !== kind) : [...offKinds, kind]})});
+  const needsOwn = ["stores", "items", "closings"].includes(kind);
+  const masterHint = kindOn ? (kind === "stores" ? "Your business name from the Business tab always prints as the store name when it is filled in."
+      : "Turn this off to print only your own lines for this part of the receipt.")
+    : (K.custom.length ? "Built-in lines are off here: only your own lines print." : needsOwn
+      ? "Nothing of yours here yet, so the built-in lines still print until you add one." + (kind === "stores" ? " A filled-in business name is used first." : "")
+      : "Built-in lines are off: this part of the receipt is left out unless you add your own.");
   return h("div", {}, add, mine, h("div", {class: "card"}, h("h2", {}, `Built-in lines (${on} of ${K.builtin.length} on)`),
-    h("p", {class: "hint"}, "Switch a line off if it does not suit your shop."), si, listBox));
+    h("label", {class: "check"}, master, h("span", {}, "Use built-in " + K.label.toLowerCase())),
+    h("p", {class: "hint"}, masterHint),
+    h("p", {class: "hint"}, "Or switch single lines off if they do not suit your shop."), si, listBox));
 }
 
 function humorSettings() {

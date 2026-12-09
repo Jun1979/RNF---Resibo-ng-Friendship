@@ -343,8 +343,8 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
   <section class="screen col hasSteps" id="copy">
     <h2>Colored copy on your phone</h2>
     <div class="qrs">
-      <figure><img id="qrWifi" alt="Wi-Fi QR"><figcaption><span class="step">1</span>Scan to join <b id="ssid"></b></figcaption></figure>
-      <figure><img id="qrUrl" alt="Photo QR"><figcaption><span class="step">2</span>Then scan to open your photo</figcaption></figure>
+      <figure id="figWifi"><img id="qrWifi" alt="Wi-Fi QR"><figcaption><span class="step">1</span>Scan to join <b id="ssid"></b></figcaption></figure>
+      <figure><img id="qrUrl" alt="Photo QR"><figcaption><span class="step" id="stepUrl">2</span><span id="capUrl">Then scan to open your photo</span></figcaption></figure>
     </div>
     <p class="small" id="copyNote"></p>
     <button class="btn" id="copyDone">Done</button>
@@ -656,7 +656,11 @@ function show(name){
   else { DEMO.camStop(); }
   if (name === "review"){ $("photo").src = DEMO.photoURL(); }
   if (name === "copy"){
-    $("qrWifi").src = DEMO.qr("wifi");
+    const wifi = !S || S.copy_wifi !== false;
+    $("figWifi").style.display = wifi ? "" : "none";
+    $("stepUrl").style.display = wifi ? "" : "none";
+    $("capUrl").textContent = wifi ? "Then scan to open your photo" : "Scan to open your photo";
+    if (wifi) $("qrWifi").src = DEMO.qr("wifi"); else $("qrWifi").removeAttribute("src");
     $("qrUrl").src = DEMO.qr("url");
   }
 }
@@ -673,9 +677,12 @@ async function api(path, body){ return DEMO.api(path, body); }
 async function act(name, body){
   if (busy) return;
   busy = true;
-  try { S = await api("/api/kiosk/" + name, body || {}); render(); }
+  let got = false;
+  try { S = await api("/api/kiosk/" + name, body || {}); got = true; }
   catch (e){ banner(e.message); }
   finally { busy = false; }
+  // render after busy is cleared, so a follow-up action (the mode picked on the first screen) is not dropped
+  if (got) { try { render(); } catch (e){ banner(e.message); } }
 }
 
 function render(){
@@ -704,13 +711,13 @@ function render(){
   $("bgBtn2").style.display = S.mode === "event" && S.bg_on && S.state === "review" ? "" : "none";
   $("retakeLeft").textContent = S.retakes_left > 1 ? "(" + S.retakes_left + ")" : "";
   $("copyBtn").style.display = S.copy_enabled ? "" : "none";
-  $("copyBtn").textContent = S.copy_gif ? "Get a colored GIF of your photos on your phone" : "Get a colored copy on your phone";
+  $("copyBtn").textContent = "Get your colored copy on your phone";
   $("simBtn").style.display = S.sim_receipt ? "" : "none";
   if (!S.sim_receipt) $("simView").style.display = "none";
   $("ssid").textContent = S.ssid || "";
   const aiTxt = S.smart_roast ? "The photo is checked online for the receipt jokes. It is not saved." : "";
   $("aiNoteShoot").textContent = aiTxt; $("aiNoteReview").textContent = aiTxt;
-  $("copyNote").textContent = "Link expires in " + S.ttl_minutes + " minutes. " + (S.copy_gif ? "An animated GIF of your photos, no text." : "Photo only, no humor.");
+  $("copyNote").textContent = "Link expires in " + S.ttl_minutes + " minutes. Pick one, two or all of the copies on your phone.";
   if (S.error) banner(S.error);
 
   switch (S.state){

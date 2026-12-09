@@ -229,10 +229,10 @@ def test_copy_server_serves_the_gif_page():
     base = f"http://127.0.0.1:{srv.server_address[1]}"
     try:
         page = urllib.request.urlopen(f"{base}/c/{tok}").read().decode()
-        assert f"/c/{tok}.gif" in page and "Save GIF" in page
+        assert f"/c/{tok}.gif" in page and "Save what is ticked" in page
         r = urllib.request.urlopen(f"{base}/c/{tok}.gif")
         assert r.headers["Content-Type"] == "image/gif" and r.read() == gif
-        assert "Save GIF" not in urllib.request.urlopen(f"{base}/c/{plain}").read().decode()
+        assert "Animated photos" not in urllib.request.urlopen(f"{base}/c/{plain}").read().decode()
         with pytest.raises(urllib.error.HTTPError):
             urllib.request.urlopen(f"{base}/c/{plain}.gif")
     finally:

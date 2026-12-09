@@ -16,6 +16,8 @@ import re
 import secrets
 import threading
 import time
+import zipfile
+from urllib.parse import parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PIL import Image, ImageEnhance, ImageOps
@@ -65,6 +67,80 @@ def make_gif(photos: list, ms: int = GIF_MS) -> bytes:
     raise ValueError("animation too large")
 
 
+def _soft(img: Image.Image) -> Image.Image:
+    img = ImageOps.autocontrast(img.convert("RGB"), cutoff=1)
+    return ImageEnhance.Color(img).enhance(1.08)
+
+
+def _tile_color(photo: Image.Image, w: int, h: int, mode: str) -> Image.Image:
+    """The colour version of a tile, cut the same way as the printed one."""
+    rgb = photo.convert("RGB")
+    if mode == "pad":                                # receipt: the whole picture, white bars
+        return _soft(ImageOps.pad(rgb, (w, h), Image.LANCZOS, color=(255, 255, 255)))
+    return _soft(ImageOps.fit(rgb, (w, h), Image.LANCZOS, centering=(0.5, 0.4)))
+
+
+def color_receipt(printed: Image.Image, slots: list, photos: list, shift: int = 0) -> Image.Image:
+    """The printed receipt/strip (1-bit) with the colour photos put back where the dots were.
+    `shift` rotates which picture each frame shows (used for the animated version)."""
+    base = printed.convert("RGB")
+    usable = [p for p in photos if p is not None]
+    if not usable:
+        return base
+    for x, y, w, h, idx, mode in slots:
+        photo = usable[(idx + shift) % len(usable)]
+        base.paste(_tile_color(photo, w, h, mode), (x, y))
+    return base
+
+
+def receipt_jpeg(printed: Image.Image, slots: list, photos: list) -> bytes:
+    img = color_receipt(printed, slots, photos)
+    for q in (90, 82, 72, 60):
+        b = io.BytesIO()
+        img.save(b, "JPEG", quality=q, optimize=True, subsampling=0)
+        if b.tell() <= MAX_BYTES:
+            return b.getvalue()
+    raise ValueError("receipt picture too large")
+
+
+def receipt_gif(printed: Image.Image, slots: list, photos: list, ms: int = GIF_MS) -> bytes:
+    """Animated GIF of the full receipt/strip look: the photos swap in the same frames, one step per GIF frame."""
+    n = len([p for p in photos if p is not None])
+    if n < 2:
+        raise ValueError("need at least 2 pictures")
+    for side in (560, 440, 340, 260):
+        frames = []
+        for k in range(n):
+            im = color_receipt(printed, slots, photos, shift=k)
+            if im.width > side:
+                im = im.resize((side, max(1, round(im.height * side / im.width))), Image.LANCZOS)
+            frames.append(im.quantize(colors=96, method=Image.MEDIANCUT, dither=Image.FLOYDSTEINBERG))
+        b = io.BytesIO()
+        frames[0].save(b, "GIF", save_all=True, append_images=frames[1:], duration=ms, loop=0,
+                       optimize=False, disposal=1)
+        if b.tell() <= MAX_BYTES * 2:
+            return b.getvalue()
+    raise ValueError("receipt animation too large")
+
+
+# What a visitor can pick on the share page: id -> (file name, content type, label, hint)
+KINDS = {
+    "jpg": ("photo.jpg", "image/jpeg", "Colored photo", "Just your picture, in color"),
+    "gif": ("photos.gif", "image/gif", "Animated photos", "Your pictures one after another"),
+    "rjpg": ("receipt.jpg", "image/jpeg", "Receipt, in color", "The full receipt look with your colored photo"),
+    "rgif": ("receipt.gif", "image/gif", "Receipt, animated", "The full receipt look, the pictures swap frame by frame"),
+}
+_KIND_ORDER = ("jpg", "gif", "rjpg", "rgif")
+
+
+def make_zip(files: list[tuple[str, bytes]]) -> bytes:
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w", zipfile.ZIP_STORED) as z:       # images are compressed already
+        for name, data in files:
+            z.writestr(zipfile.ZipInfo(name, date_time=(2020, 1, 1, 0, 0, 0)), data)   # no real timestamp stored
+    return b.getvalue()
+
+
 class CopyStore:
     def __init__(self, ttl_minutes: int = 10, max_downloads: int = 5,
                  max_items: int = 20, clock=time.monotonic):
@@ -85,15 +161,23 @@ class CopyStore:
                   if v["exp"] < now or v["n"] >= self.max_downloads]:
             del self.items[t]
 
-    def add(self, jpeg: bytes, gif: bytes | None = None) -> str:
-        if not jpeg or len(jpeg) > MAX_BYTES or (gif is not None and (not gif.startswith(b"GIF8") or len(gif) > MAX_BYTES)):
+    def add(self, jpeg: bytes | None = None, gif: bytes | None = None, rjpg: bytes | None = None,
+            rgif: bytes | None = None) -> str:
+        if not (jpeg or gif or rjpg or rgif):
+            raise ValueError("bad picture")
+        if (jpeg is not None and (not jpeg or len(jpeg) > MAX_BYTES)) or \
+           (gif is not None and (not gif.startswith(b"GIF8") or len(gif) > MAX_BYTES)):
+            raise ValueError("bad picture")
+        if (rjpg is not None and (not rjpg.startswith(b"\xff\xd8") or len(rjpg) > MAX_BYTES)) or \
+           (rgif is not None and (not rgif.startswith(b"GIF8") or len(rgif) > MAX_BYTES * 2)):
             raise ValueError("bad picture")
         with self.lock:
             self._purge()
             while len(self.items) >= self.max_items:      # drop the oldest
                 del self.items[min(self.items, key=lambda t: self.items[t]["exp"])]
             token = secrets.token_urlsafe(12)
-            self.items[token] = {"jpg": jpeg, "gif": gif, "exp": self.clock() + self.ttl, "n": 0}
+            self.items[token] = {"jpg": jpeg, "gif": gif, "rjpg": rjpg, "rgif": rgif,
+                                 "exp": self.clock() + self.ttl, "n": 0}
             return token
 
     def exists(self, token: str) -> bool:
@@ -107,16 +191,36 @@ class CopyStore:
             v = self.items.get(token)
             return bool(v and v.get("gif"))
 
-    def get(self, token: str, count: bool = True, kind: str = "jpg"):
-        """JPEG (or GIF) bytes, or None. Only the main picture counts as a download: the GIF when there is one."""
+    def kinds(self, token: str) -> list[str]:
+        """Which pictures this link offers, in page order."""
         with self.lock:
             self._purge()
             v = self.items.get(token)
-            if v is None or (kind == "gif" and not v.get("gif")):
+            return [k for k in _KIND_ORDER if v and v.get(k)] if v else []
+
+    def get(self, token: str, count: bool = True, kind: str = "jpg"):
+        """Picture bytes, or None. count=False is for the preview pictures on the page."""
+        with self.lock:
+            self._purge()
+            v = self.items.get(token)
+            if v is None or kind not in KINDS or not v.get(kind):
                 return None
-            if count and (kind == "gif" or not v.get("gif")):
+            others = any(v.get(k) for k in _KIND_ORDER if k != "jpg")
+            if count and not (kind == "jpg" and others):     # the plain photo is free while richer copies exist
                 v["n"] += 1
-            return v["gif"] if kind == "gif" else v["jpg"]
+            return v[kind]
+
+    def get_many(self, token: str, kinds: list[str]):
+        """(files, ) for a multi-pick: counts as ONE download. None if the link is gone."""
+        with self.lock:
+            self._purge()
+            v = self.items.get(token)
+            if v is None:
+                return None
+            out = [(KINDS[k][0], v[k]) for k in _KIND_ORDER if k in kinds and v.get(k)]
+            if out:
+                v["n"] += 1
+            return out
 
     def revoke(self, token: str) -> None:
         with self.lock:
@@ -136,9 +240,15 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Your photo</title>
 <style>body{{margin:0;background:#111;color:#fff;font:16px system-ui,sans-serif;text-align:center}}
-img{{max-width:100%;height:auto;display:block;margin:0 auto}}
-a.b{{display:inline-block;margin:14px;padding:14px 22px;border-radius:12px;background:#ffd23f;color:#111;
-font-weight:700;text-decoration:none}}p{{margin:10px 16px;opacity:.8}}</style></head><body>
+h1{{font-size:20px;margin:18px 12px 6px}}
+form{{display:flex;flex-direction:column;gap:12px;padding:8px 14px}}
+label.o{{display:grid;grid-template-columns:28px 1fr;gap:4px 10px;align-items:center;text-align:left;background:#1d1d1d;
+border-radius:14px;padding:12px}}
+label.o input{{grid-row:1/4;width:22px;height:22px}}
+label.o img{{grid-column:2;max-width:100%;max-height:260px;height:auto;border-radius:8px;background:#fff;justify-self:start}}
+label.o span{{opacity:.7;font-size:14px}}
+button.b{{margin:10px auto;padding:14px 22px;border-radius:12px;border:0;background:#ffd23f;color:#111;
+font-weight:700;font-size:16px}}p{{margin:10px 16px;opacity:.8}}</style></style></head><body>
 {body}
 <p>{note}</p></body></html>"""
 
@@ -159,31 +269,64 @@ def make_handler(store: CopyStore, note: str = "Link expires in a few minutes.")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Security-Policy",
-                             "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'")
+                             "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'")
             self.end_headers()
             self.wfile.write(body)
 
+        def _file(self, data, ctype, name):
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            self.wfile.write(data)
+
         def do_GET(self):
-            path = self.path.split("?", 1)[0]
-            m = re.match(r"^/c/([A-Za-z0-9_-]+?)(\.jpg|\.gif)?$", path)
+            path, _, query = self.path.partition("?")
+            q = parse_qs(query)
+            m = re.match(r"^/c/([A-Za-z0-9_-]+?)(\.jpg|\.gif|-receipt\.jpg|-receipt\.gif|/get)?$", path)
             if not m or not _TOKEN.match(m.group(1)):
                 return self._send(404, b"Not found", "text/plain; charset=utf-8")
             token, ext = m.group(1), m.group(2)
+            gone = (b"Link expired", "text/plain; charset=utf-8")
+            if ext == "/get":                                 # the form: one pick = that file, several = one zip
+                picked = [k for k in q.get("k", []) if k in KINDS][:4]
+                if self.command == "HEAD":
+                    return self._send(200, b"", "text/plain; charset=utf-8")
+                files = store.get_many(token, picked)
+                if files is None:
+                    return self._send(404, *gone)
+                if not files:
+                    return self._send(400, b"Pick at least one", "text/plain; charset=utf-8")
+                if len(files) == 1:
+                    kind = next(k for k in KINDS if KINDS[k][0] == files[0][0])
+                    return self._file(files[0][1], KINDS[kind][1], files[0][0])
+                return self._file(make_zip(files), "application/zip", "photos.zip")
             if ext:
-                kind = ext[1:]
-                data = store.get(token, kind=kind)
+                kind = {".jpg": "jpg", ".gif": "gif", "-receipt.jpg": "rjpg", "-receipt.gif": "rgif"}[ext]
+                preview = "p" in q
+                data = store.get(token, count=not preview, kind=kind)
                 if data is None:
-                    return self._send(404, b"Link expired", "text/plain; charset=utf-8")
-                return self._send(200, data, "image/gif" if kind == "gif" else "image/jpeg")
-            if not store.exists(token):
-                return self._send(404, b"Link expired", "text/plain; charset=utf-8")
-            if store.has_gif(token):
-                body = (f'<img src="/c/{token}.gif" alt="Your animated photos">'
-                        f'<a class="b" href="/c/{token}.gif" download="photos.gif">Save GIF</a>'
-                        f'<a class="b" href="/c/{token}.jpg" download="photo.jpg">Save first photo</a>')
-            else:
-                body = (f'<img src="/c/{token}.jpg" alt="Your photo">'
-                        f'<a class="b" href="/c/{token}.jpg" download="photo.jpg">Save photo</a>')
+                    return self._send(404, *gone)
+                return self._send(200, data, KINDS[kind][1])
+            have = store.kinds(token)
+            if not have:
+                return self._send(404, *gone)
+            url = {"jpg": f"/c/{token}.jpg", "gif": f"/c/{token}.gif",
+                   "rjpg": f"/c/{token}-receipt.jpg", "rgif": f"/c/{token}-receipt.gif"}
+            cards = []
+            for k in have:
+                _, _, label, hint = KINDS[k]
+                cards.append(
+                    f'<label class="o"><input type="checkbox" name="k" value="{k}" checked>'
+                    f'<img src="{url[k]}?p=1" alt="{html.escape(label)}">'
+                    f'<b>{html.escape(label)}</b><span>{html.escape(hint)}</span></label>')
+            body = (f'<h1>Your photos</h1><form method="get" action="/c/{token}/get">' + "".join(cards)
+                    + '<button class="b" type="submit">Save what is ticked</button></form>'
+                    + '<p>Tick one, two or all. One pick saves that file; more than one comes as a ZIP.</p>')
             page = PAGE.format(body=body, note=html.escape(note))
             self._send(200, page.encode(), "text/html; charset=utf-8")
 

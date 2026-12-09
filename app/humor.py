@@ -194,9 +194,17 @@ def load_theme(theme: str, humor_dir: Path = HUMOR_DIR):
 # --------------------------------------------------------------------------
 def _default_data() -> dict:
     return {"version": 1,
-            "settings": {"include_builtin": True, "custom_boost": 3},
+            "settings": {"include_builtin": True, "custom_boost": 3,
+                         "builtin_off": []},
             "custom": {k: [] for k in KINDS},
             "disabled": {k: [] for k in KINDS}}
+
+
+def _kinds_off(raw) -> list[str]:
+    """Kinds whose built-in lines are switched off (unknown names dropped)."""
+    if not isinstance(raw, (list, tuple, set)):
+        return []
+    return [k for k in KINDS if k in {str(x) for x in raw}]
 
 
 class CustomStore:
@@ -234,6 +242,7 @@ class CustomStore:
         st = raw.get("settings", {})
         data["settings"]["include_builtin"] = bool(st.get("include_builtin", True))
         data["settings"]["custom_boost"] = _clamp_boost(st.get("custom_boost", 3))
+        data["settings"]["builtin_off"] = _kinds_off(st.get("builtin_off", []))
         for kind in KINDS:
             seen = set()
             for entry in raw.get("custom", {}).get(kind, [])[:MAX_CUSTOM]:
@@ -300,9 +309,12 @@ class CustomStore:
         self.data["disabled"][kind] = sorted(cur)
         self.save()
 
-    def set_settings(self, include_builtin=None, custom_boost=None) -> None:
+    def set_settings(self, include_builtin=None, custom_boost=None,
+                     builtin_off=None) -> None:
         if include_builtin is not None:
             self.settings["include_builtin"] = bool(include_builtin)
+        if builtin_off is not None:
+            self.settings["builtin_off"] = _kinds_off(builtin_off)
         if custom_boost is not None:
             self.settings["custom_boost"] = _clamp_boost(custom_boost)
         self.save()
@@ -389,12 +401,13 @@ def load_pool(humor_dir: Path = HUMOR_DIR, theme: str | None = None,
               custom: CustomStore | None = None) -> Pool:
     built = load_builtin(humor_dir)
     include = custom.settings["include_builtin"] if custom else True
+    kinds_off = set(custom.settings.get("builtin_off", [])) if custom else set()
     lists: dict[str, list[Line]] = {}
     for kind in KINDS:
         off = {t.casefold() for t in custom.data["disabled"][kind]} if custom \
             else set()
         base = [l for l in built[kind] if l.text.casefold() not in off] \
-            if include else []
+            if include and kind not in kinds_off else []
         mine = []
         if custom:
             for e in custom.entries(kind):
@@ -405,6 +418,11 @@ def load_pool(humor_dir: Path = HUMOR_DIR, theme: str | None = None,
         lists[kind] = base + mine
 
     for kind in ("stores", "items", "closings"):
+        # A kind switched off with nothing of the owner's in it still needs a
+        # line to print, so the built-in lines stay as a safety net.
+        if not lists[kind] and kind in kinds_off and include:
+            off = {t.casefold() for t in custom.data["disabled"][kind]}
+            lists[kind] = [l for l in built[kind] if l.text.casefold() not in off]
         if not lists[kind]:
             raise ValueError(
                 f"no {KIND_LABEL[kind].lower()} left: turn on built-in lines "

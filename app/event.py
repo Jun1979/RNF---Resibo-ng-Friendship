@@ -91,6 +91,7 @@ def _place(p: "R._Page", tpl: dict, photos: list, fw: int, fh: int, *, frame_out
             w, h = max(8, int(fw * rw) // 8 * 8), max(8, int(fw * rh))
             x, y = x0 + int(fw * rx), p.y + int(fw * ry)
             p.img.paste(_tile(photos[i] if i < len(photos) else None, w, h, p.look.tune), (x, y))
+            p.slots.append((x, y, w, h, i, "fit"))
             if frame_outline:
                 p.d.rectangle([x - 2, y - 2, x + w + 1, y + h + 1], outline=0, width=2)
         p.y += fh + GAP
@@ -103,13 +104,14 @@ def _place(p: "R._Page", tpl: dict, photos: list, fw: int, fh: int, *, frame_out
         for k, i in enumerate(row):
             x = x0 + k * (fw + GAP)
             p.img.paste(_tile(photos[i] if i < len(photos) else None, fw, fh, p.look.tune), (x, p.y))
+            p.slots.append((x, p.y, fw, fh, i, "fit"))
             if frame_outline:
                 p.d.rectangle([x - 2, p.y - 2, x + fw + 1, p.y + fh + 1], outline=0, width=2)
         p.y += fh + GAP
 
 
 def _big(p: "R._Page", text: str, scale: float):
-    return ImageFont.truetype(R._find_fonts()[1], int(p._size * scale))
+    return ImageFont.truetype(R._find_fonts(p.look.face)[1], int(p._size * scale))
 
 
 def _when_text(when: dt.datetime) -> str:
@@ -128,7 +130,8 @@ def _footer(p: "R._Page", when, name, footer, brand) -> None:
 
 
 def render_strip(tpl: dict, photos: list, when: dt.datetime, *, name: str = "", tagline: str = "", footer: str = "",
-                 width: int = 576, look: "R.Look | None" = None, brand: "R.Brand | None" = None) -> Image.Image:
+                 width: int = 576, look: "R.Look | None" = None, brand: "R.Brand | None" = None,
+                 slots: list | None = None) -> Image.Image:
     """The printable strip, 1-bit, `width` dots wide. photos[i] may be None (a hatched empty frame, used for previews)."""
     p = R._Page(width, look)
     style = tpl["style"]
@@ -181,6 +184,7 @@ def render_strip(tpl: dict, photos: list, when: dt.datetime, *, name: str = "", 
         p.y = top + GAP
         for i in range(tpl["frames"]):
             p.img.paste(_tile(photos[i] if i < len(photos) else None, fw, fh, p.look.tune), (x0 + 34, p.y))
+            p.slots.append((x0 + 34, p.y, fw, fh, i, "fit"))
             p.y += fh + GAP
         p.y = top + total_h + 10
         _footer(p, when, name, footer, brand)
@@ -190,6 +194,7 @@ def render_strip(tpl: dict, photos: list, when: dt.datetime, *, name: str = "", 
         x0 = (p.w - bw) // 2
         p.d.rectangle([x0, p.y, x0 + bw, p.y + bh], outline=0, width=3)
         p.img.paste(_tile(photos[0] if photos else None, fw, fh, p.look.tune), (x0 + 15, p.y + 15))
+        p.slots.append((x0 + 15, p.y + 15, fw, fh, 0, "fit"))
         p.d.rectangle([x0 + 13, p.y + 13, x0 + 15 + fw + 1, p.y + 15 + fh + 1], outline=0, width=2)
         cap = (name or tagline or "Memories").upper()
         font = p.fh if p.fh.getlength(cap) < bw - 20 else p.fb
@@ -207,6 +212,8 @@ def render_strip(tpl: dict, photos: list, when: dt.datetime, *, name: str = "", 
         p.gap(6)
         _place(p, tpl, photos, fw, fh)
         _footer(p, when, name, footer, brand)
+    if slots is not None:
+        slots.extend(p.slots)
     return p.finish()
 
 

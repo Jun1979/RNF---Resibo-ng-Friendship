@@ -7,6 +7,7 @@ synthetic demo photo; no customer photo is touched.
 from __future__ import annotations
 
 import datetime as dt
+import dataclasses
 import io
 import random
 import re
@@ -104,7 +105,8 @@ class Api:
     def settings(self, b: dict) -> dict:
         with self.lock:
             self.store.set_settings(b.get("include_builtin"),
-                                    b.get("custom_boost"))
+                                    b.get("custom_boost"),
+                                    b.get("builtin_off"))
         return self.state()
 
     def import_(self, b: dict) -> dict:
@@ -140,8 +142,26 @@ class Api:
         r = R.make_receipt(pool, rng, number=rng.randint(1, 9999),
                            when=dt.datetime.now(), people=people, kind=kind)
         brand = self.brand_provider() if self.brand_provider else None
-        img = R.render(r, _demo_photo(), layout, width, brand,
-                       look=self.look_provider() if self.look_provider else None)
+        look = self.look_provider() if self.look_provider else None
+        # Unsaved choices from the Business tab (font face / size) preview live.
+        face = q.get("face", [""])[0]
+        if face:
+            if face not in R.FACES:
+                raise ValueError("unknown font")
+            look = dataclasses.replace(look or R.Look(), face=face)
+        for key, lo, hi in (("pct", 70, 150),):
+            raw = q.get(key, [""])[0]
+            if raw:
+                v = _int(raw)
+                if not lo <= v <= hi:
+                    raise ValueError("size must be 70-150")
+                look = dataclasses.replace(look or R.Look(), pct=v)
+        size = q.get("font", [""])[0]
+        if size:
+            if size not in R.FONT_FACTORS:
+                raise ValueError("font must be small, normal or large")
+            look = dataclasses.replace(look or R.Look(), font=size)
+        img = R.render(r, _demo_photo(), layout, width, brand, look=look)
         buf = io.BytesIO()
         img.save(buf, "PNG")
         return buf.getvalue()

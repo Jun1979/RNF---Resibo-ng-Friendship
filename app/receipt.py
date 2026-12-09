@@ -233,14 +233,24 @@ def code128b_modules(data: str) -> str:
 # --------------------------------------------------------------------------
 # Rendering
 # --------------------------------------------------------------------------
-def _find_fonts() -> tuple[str, str, str]:
-    """(regular, bold, oblique) DejaVu Sans Mono paths."""
-    for d in FONT_DIRS:
-        reg = Path(d) / "DejaVuSansMono.ttf"
-        bold = Path(d) / "DejaVuSansMono-Bold.ttf"
-        obl = Path(d) / "DejaVuSansMono-Oblique.ttf"
-        if reg.is_file() and bold.is_file():
-            return str(reg), str(bold), str(obl if obl.is_file() else reg)
+FACES = {   # id -> (label, regular, bold, italic); every face has the peso sign
+    "dejavu": ("DejaVu Sans Mono", "DejaVuSansMono.ttf",
+               "DejaVuSansMono-Bold.ttf", "DejaVuSansMono-Oblique.ttf"),
+    "liberation": ("Liberation Mono (typewriter look)", "LiberationMono-Regular.ttf",
+                   "LiberationMono-Bold.ttf", "LiberationMono-Italic.ttf"),
+}
+DEFAULT_FACE = "dejavu"
+
+
+def _find_fonts(face: str = DEFAULT_FACE) -> tuple[str, str, str]:
+    """(regular, bold, italic) paths for a face. An unknown or missing face
+    falls back to DejaVu Sans Mono so the booth always prints."""
+    for fid in ((face, DEFAULT_FACE) if face in FACES else (DEFAULT_FACE,)):
+        _, r, b, i = FACES[fid]
+        for d in FONT_DIRS:
+            reg, bold, obl = Path(d) / r, Path(d) / b, Path(d) / i
+            if reg.is_file() and bold.is_file():
+                return str(reg), str(bold), str(obl if obl.is_file() else reg)
     raise FileNotFoundError(
         "DejaVu Sans Mono not found; install fonts-dejavu-core or bundle the "
         "font in the repo (it is free to redistribute).")
@@ -401,6 +411,8 @@ class Look:
     """How the receipt is drawn (owner settings). Defaults = the original compact look."""
     margin: int | None = None         # blank dots left and right; None = automatic
     font: str = "normal"              # small / normal / large
+    face: str = DEFAULT_FACE          # see FACES
+    pct: int = 100                    # fine size, 70..150 percent on top of `font`
     photo_scale: float = 0.62         # photo width as a share of the space between the margins
     one_line_items: bool = False      # shrink or cut an item name so name + price fit on one line
     tune: PhotoTune = field(default_factory=PhotoTune)
@@ -409,6 +421,7 @@ class Look:
     def from_settings(s: dict) -> "Look":
         sizes = {"small": 0.62, "medium": 0.8, "large": 1.0}
         return Look(margin=s.get("receipt_margin"), font=s.get("receipt_font", "normal"),
+                    face=s.get("receipt_face", DEFAULT_FACE), pct=int(s.get("receipt_scale", 100)),
                     photo_scale=sizes.get(s.get("photo_size", "small"), 0.62),
                     one_line_items=bool(s.get("item_one_line", False)),
                     tune=PhotoTune.from_settings(s))
@@ -425,9 +438,9 @@ class _Page:
         self.pad = max(8, min(self.pad, width // 4))
         self.avail = width - 2 * self.pad
         base = 26 if width >= 576 else 22
-        size = max(12, round(base * FONT_FACTORS.get(look.font, 1.0)))
+        size = max(12, round(base * FONT_FACTORS.get(look.font, 1.0) * look.pct / 100))
         self._size = size
-        reg, bold, obl = _find_fonts()
+        reg, bold, obl = _find_fonts(look.face)
         self._reg = reg
         self.f = ImageFont.truetype(reg, size)
         self.fi = ImageFont.truetype(obl, size)
@@ -438,6 +451,7 @@ class _Page:
         self.d = ImageDraw.Draw(self.img)
         self.d.fontmode = "1"  # no anti-aliasing: pure black/white dots
         self.y = self.pad
+        self.slots: list[tuple] = []   # (x, y, w, h, photo index, "pad"|"fit") for the colour copy
 
     def cols(self, font: ImageFont.FreeTypeFont) -> int:
         return max(1, int(self.avail // font.getlength("M")))
@@ -512,6 +526,7 @@ class _Page:
         tile = prepare_photo(photo, w, h, self.look.tune)
         x = (self.w - w) // 2
         self.img.paste(tile, (x, self.y))
+        self.slots.append((x, self.y, w, h, 0, "pad"))
         self.d.rectangle([x - 2, self.y - 2, x + w + 1, self.y + h + 1],
                          outline=0, width=2)
         self.y += h + 6
@@ -560,8 +575,9 @@ class _Page:
 def render(r: Receipt, photo: Image.Image, layout: str = "short",
            width: int = 576, brand: Brand | None = None,
            photo_scale: float | None = None, look: Look | None = None,
-           companion: str | None = None) -> Image.Image:
-    """Render a receipt to a 1-bit PIL image `width` dots wide."""
+           companion: str | None = None, slots: list | None = None) -> Image.Image:
+    """Render a receipt to a 1-bit PIL image `width` dots wide.
+    If `slots` is a list it is filled with where the photo went (see _Page.slots)."""
     if layout not in ("short", "full"):
         raise ValueError("layout must be 'short' or 'full'")
     legacy = look is None and photo_scale is None
@@ -633,6 +649,8 @@ def render(r: Receipt, photo: Image.Image, layout: str = "short",
         p.gap(8)
         stamp = f"{r.number:04d}{r.when:%d%m%Y}"
         p.barcode(stamp, f"{r.number:04d} {r.when:%d%m} {r.when:%Y}")
+    if slots is not None:
+        slots.extend(p.slots)
     return p.finish()
 
 
