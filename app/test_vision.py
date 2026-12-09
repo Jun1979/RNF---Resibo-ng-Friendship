@@ -520,3 +520,17 @@ def test_booth_bills_each_check_to_the_meter(bench):
     b.note_tokens(res)
     s = b.vision_meter.snapshot("deepseek")
     assert s["tokens"]["deepseek"] == [968, 400] and 0 < s["spent_php"] < 0.1 and b.vision_tokens == [968, 400]
+
+
+def test_token_cap_is_roomy_and_a_cutoff_is_named(fake):
+    fake.reply = json.dumps({"content": [{"type": "text", "text": '{"items": ["Ilaw na'}], "stop_reason": "max_tokens",
+                             "usage": {"input_tokens": 968, "output_tokens": 2000}})
+    res = V.analyze(photo(), people=2, provider="anthropic", key=KEY, timeout=5, base_url=fake.url)
+    assert fake.calls[0]["body"]["max_tokens"] == V.MAX_OUT_TOKENS >= 1500
+    assert not res.lines and "cut off at the token limit" in res.error and res.tokens_out == 2000
+    fake.reply = _chat_reply([])                               # OpenAI style: finish_reason "length"
+    fake.reply = json.dumps({"choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+                             "usage": {"prompt_tokens": 900, "completion_tokens": 2400}})
+    res = V.analyze(photo(), people=2, provider="deepseek", key=KEY, timeout=5, base_url=fake.url)
+    assert "cut off at the token limit" in res.error
+    assert fake.calls[-1]["body"]["max_tokens"] == V.MAX_OUT_TOKENS

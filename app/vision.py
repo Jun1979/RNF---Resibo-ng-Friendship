@@ -148,12 +148,26 @@ def prep_jpeg(photo: Image.Image) -> bytes:
     return buf.getvalue()
 
 
+MAX_OUT_TOKENS = 2000       # only the tokens really used are billed; a low cap cut the answer off while the model was still thinking
+
+
+class Reply(str):
+    """The model's text, plus whether the service stopped it at the token limit."""
+    truncated = False
+
+
+def _reply(text: str, truncated: bool) -> "Reply":
+    r = Reply(text)
+    r.truncated = bool(truncated)
+    return r
+
+
 def call_anthropic(jpeg: bytes, people: int | None, key: str, model: str,
                    timeout: float, base_url: str = API_URL, system: str = SYSTEM_PROMPT):
     """Returns (reply text, (input tokens, output tokens))."""
     body = json.dumps({
         "model": model,
-        "max_tokens": 400,
+        "max_tokens": MAX_OUT_TOKENS,
         "system": system,
         "messages": [{"role": "user", "content": [
             {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
@@ -180,7 +194,8 @@ def call_anthropic(jpeg: bytes, people: int | None, key: str, model: str,
         data = json.loads(raw.decode("utf-8"))
         u = data.get("usage") or {}
         used = (int(u.get("input_tokens", 0) or 0), int(u.get("output_tokens", 0) or 0))
-        return "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text"), used
+        text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
+        return _reply(text, data.get("stop_reason") == "max_tokens"), used
     except (ValueError, AttributeError, TypeError):
         raise VisionError("unreadable reply") from None
 
@@ -198,9 +213,9 @@ def call_openai_compatible(jpeg: bytes, people: int | None, key: str, model: str
                                          f"{people if people else 'unknown'}. Write the receipt lines now."}]}],
     }
     if provider == "openai":
-        payload["max_completion_tokens"] = 1200       # GPT-5 style models count their thinking tokens too
+        payload["max_completion_tokens"] = 2400       # GPT-5 style models count their thinking tokens too
     else:
-        payload["max_tokens"] = 1200       # DeepSeek may think first; 400 cut the answer off before any line was written
+        payload["max_tokens"] = MAX_OUT_TOKENS       # DeepSeek may think first; 400 cut the answer off before any line was written
     req = urllib.request.Request(
         base_url.rstrip("/") + "/chat/completions" if provider == "deepseek" else base_url.rstrip("/") + "/v1/chat/completions",
         data=json.dumps(payload).encode("utf-8"), method="POST",
@@ -219,11 +234,13 @@ def call_openai_compatible(jpeg: bytes, people: int | None, key: str, model: str
         raise VisionError("reply too large")
     try:
         data = json.loads(raw.decode("utf-8"))
-        msg = data["choices"][0]["message"]["content"]
+        ch = data["choices"][0]
+        msg = ch["message"]["content"]
         if isinstance(msg, list):
             msg = "".join(p.get("text", "") for p in msg if isinstance(p, dict))
         u = data.get("usage") or {}
-        return str(msg or ""), (int(u.get("prompt_tokens", 0) or 0), int(u.get("completion_tokens", 0) or 0))
+        return (_reply(str(msg or ""), ch.get("finish_reason") == "length"),
+                (int(u.get("prompt_tokens", 0) or 0), int(u.get("completion_tokens", 0) or 0)))
     except (ValueError, AttributeError, TypeError, KeyError, IndexError):
         raise VisionError("unreadable reply") from None
 
@@ -269,6 +286,9 @@ def analyze(photo: Image.Image, *, people: int | None, provider: str, key: str,
         lines, sent = _parse(text)
         if lines:
             why = ""
+        elif getattr(text, "truncated", False):
+            why = ("the AI was cut off at the token limit before it finished the lines "
+                   f"({used[1]} tokens used; it may be thinking too long: try another model)")
         elif sent == 0:
             why = "the AI answered but sent no lines (it found nothing to joke about, or the reply was unreadable)"
         else:
