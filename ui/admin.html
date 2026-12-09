@@ -202,6 +202,24 @@ function download(blob, name) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }
 
+/* Any size picture in: shrink it to what the booth really uses and send it as WebP (keeps see-through parts). */
+async function pictureB64(file, maxW, maxH) {
+  const read = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(f); });
+  if (file.size > 60_000_000) throw new Error("That file is far too big (over 60 MB)");
+  try {
+    const bmp = await createImageBitmap(file, {imageOrientation: "from-image"});
+    const k = Math.min(1, maxW / bmp.width, maxH / bmp.height);
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k));
+    const g = c.getContext("2d"); g.imageSmoothingQuality = "high"; g.drawImage(bmp, 0, 0, c.width, c.height);
+    if (bmp.close) bmp.close();
+    const blob = await new Promise(res => c.toBlob(res, "image/webp", 0.9));
+    if (blob && blob.size < file.size) return await read(blob);
+  } catch (e) { /* the browser could not read it: send the original and let the booth decide */ }
+  if (file.size > 1_400_000) throw new Error("This browser could not shrink the picture. Use a smaller file.");
+  return await read(file);
+}
+
 /* form field builders (each returns {el, get}) */
 function fText(label, value, o = {}) {
   const i = h("input", {type: o.type || "text", value: value ?? "", maxlength: o.max, placeholder: o.ph || "", autocomplete: "off"});
@@ -296,8 +314,8 @@ function bgControls(st) {
   const file = h("input", {type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true});
   file.addEventListener("change", async () => {
     const f = file.files[0]; file.value = ""; if (!f) return;
-    if (f.size > 2_400_000) return toast("Picture is too big (max 2.4 MB)", "bad");
-    const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(f); });
+    
+    let b64; try { b64 = await pictureB64(f, 1280, 960); } catch (e) { return toast(e.message, "bad"); }
     run(async () => { A = await api("/api/admin/background/add", {name: nameBox.get(), data_b64: b64}); bizDraft = null; show(); }, "Background added");
   });
   const el = h("div", {},
@@ -429,8 +447,8 @@ function bizView() {
   const file = h("input", {type: "file", accept: "image/png,image/jpeg,image/gif,image/webp", hidden: true});
   file.addEventListener("change", async () => {
     const f = file.files[0]; file.value = ""; if (!f) return;
-    if (f.size > 2_000_000) return toast("Logo file is too big (max 2 MB)", "bad");
-    const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(f); });
+    
+    let b64; try { b64 = await pictureB64(f, 720, 280); } catch (e) { return toast(e.message, "bad"); }
     run(async () => { A = await api("/api/admin/settings", collect()); A = await api("/api/admin/logo", {data_b64: b64}); bizDraft = null; show(); }, "Logo and settings saved");
   });
   const logoImg = h("img", {alt: "Logo", hidden: !A.has_logo});
@@ -463,8 +481,8 @@ function bizView() {
   const compFile = h("input", {type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true});
   compFile.addEventListener("change", async () => {
     const f = compFile.files[0]; compFile.value = ""; if (!f) return;
-    if (f.size > 1_500_000) return toast("Picture is too big (max 1.5 MB)", "bad");
-    const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(f); });
+    
+    let b64; try { b64 = await pictureB64(f, 480, 720); } catch (e) { return toast(e.message, "bad"); }
     run(async () => { const keep = compName.get(); A = await api("/api/admin/settings", collect()); A = await api("/api/admin/companion/add", {name: keep, data_b64: b64}); bizDraft = null; show(); }, "Sticker added");
   });
   const privOn = fChk("Show a privacy notice after Tap to start (the customer must agree to continue)", s.privacy_notice);

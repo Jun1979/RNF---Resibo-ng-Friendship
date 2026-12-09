@@ -267,3 +267,7 @@ Business and content:
 ## Camera guide that follows the frame shape (Dec 2026)
 - Event shoot screen: the live preview now shows a white window plus dimmed outside area with the exact part of the picture the current frame keeps (1:1, 4:3, portrait, and per-frame shapes of the free layouts). Same vertical bias as the print crop (`event.FIT_CENTER_Y`). Hidden when nothing would be cut. Friendship receipts are not cropped (whole picture fits), so no guide there.
 - Verified in a browser with the test-pattern camera (grid 1:1 and tall layouts). Not yet seen with a real webcam. Stickers are still placed on the whole picture, not only the window.
+
+## Upload any picture size (Dec 2026)
+- Admin uploads (own sticker, background, logo) are shrunk in the browser to what the booth really uses and sent as WebP (transparency kept), so the old "Picture is too big (max 1.5 MB)" no longer appears for normal photos. Limit now 60 MB original. Server limits are unchanged (a safety net for other clients). Files on disk are still PNG/JPG after the booth's own processing.
+- Tested in headless Chromium with a 27.5 MB transparent PNG: stored as 480x480 PNG, 0.46 MB, corner stays transparent. Not tested on the Windows test PC's browser yet; if its browser cannot shrink a picture it says so and asks for a smaller file.
