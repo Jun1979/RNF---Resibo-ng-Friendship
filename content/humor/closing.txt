@@ -8,56 +8,54 @@
 # --- 1 person ---
 [solo] Mag-isa ka man, may tropa ka dito.
 [solo] Next time, isama mo ang barkada!
-[solo] Solo mo ito, pero ikaw pa rin ang bida.
-[solo] Hindi ka nag-iisa, suki. Welcome sa tropa.
+[solo] Ikaw lang ang bida.
+[solo] Hindi ka nag-iisa, suki. We're always here.
 [solo] Be kind to yourself today. Libre yan.
-[solo] Isang ngiti mo, may nagbago na sa araw ko.
-[solo] Balik ka with a friend. Sagot ng resibo ang tawa.
+[solo] Isang ngiti mo lang, nagbago na ang araw ko.
+[solo] Balik ka with a friend. Sagot ng resibo at saya.
 [solo] Proud kami sa'yo. Seryoso.
-[solo] Ingat ka, suki. May naghihintay na magandang balita.
+[solo] Ingat ka, suki. May naghihintay sa'yo.
 [solo] Good things happen to people who show up. Ikaw yan.
 [solo] Ikaw ang paborito naming customer ngayong {oras}.
 [solo] Salamat, balik ka ha!
-[solo] Ang ganda mo, hindi na kailangan ng discount.
+[solo] Ikaw lang sapat ba, hindi na kailangan ng discount.
 [solo] Paalala: ikaw ang pinakamagandang item dito.
 [solo] Thank you, babalik ka rin for sure!
 [solo] Isa pa? Balik ka lang anytime!
-[solo] Itago mo ito sa wallet, lucky charm na.
-[solo] Walang refund sa kilig. Sa'yo na yan.
-[solo] Hindi ito BIR receipt, pero legit ang saya mo.
+[solo] Itago mo ito sa wallet mo, lucky ito sa'yo.
+[solo] Walang refund sa maorag. Ika lang an.
+[solo] Hindi ito BIR receipt, pero legit remembrance nito.
 [solo] Pang-scrapbook mo na ito.
 [solo] Tandaan: ikaw ang main character.
 [solo] Sulit ang araw mo ngayon, suki.
-[solo] Libre ang ngiti, libre ang tawa, libre ang resibo mo.
 [solo] Ingat sa uwi, suki. Ikaw lang ang may ganyang ngiti.
 [solo] Kung may magtanong kung saan galing ang ngiti mo, ituro mo kami.
-[solo] Tindahan lang kami, pero suki ka na namin.
 [solo] Ang ganda ng ngiti mo ngayon. I-save mo yan.
-[solo] Wala kang kasama, pero buo ang saya mo.
+[solo] Wala kang kasama, pero and tindi ng aura mo.
 [solo] Pasalamat ka sa sarili mo, suki. Ang tapang mo.
 [solo umaga] Magandang umaga! Ang aga ng ngiti mo.
 [solo tanghali] Tanghali pa lang pero full charge ka na.
-[solo hapon] Hapon pa lang, ang saya mo na agad.
-[solo gabi] Ingat sa biyahe pauwi, suki. Malalim na ang gabi.
+[solo hapon] Hapon na, Taas pa din ng energy ah!.
+[solo gabi] Ingat sa biyahe pauwi, suki. Gabi na.
 [solo gabi] Pahinga ka na mamaya. Ginawa mo na ang best mo ngayon.
 [solo weekend] Weekend mo ito, suki. Enjoy mo.
 [solo weekday] Pahinga muna sa trabaho. Tama lang yan sa'yo.
-[solo weekday] Ang saya ng {araw} mo ha.
+[solo weekday] Alright! Me time naman.
 
 # --- 2 or more people ---
 [many] Walang palitan ng mukha.
-[many] Bawal ang utang sa pagkakaibigan.
+[many] Bawal ang utang sa friendship. Ayos?
 [many] Keep this receipt. Proof na masaya tayo.
-[many] Walang refund sa kilig.
-[many] Hindi ito BIR receipt, pero legit ang saya.
+[many] Walang refund sa bukag.
+[many] Hindi ito BIR receipt, pero legit ang masaya.
 [many] Ipakita sa barkada para may ebidensya.
 [many] Friendship has no expiry date.
 [many] Walang bawian ng tawa.
 [many] No serious faces allowed dito.
-[many] Present this receipt for one free hirit.
+[many] Present this receipt for one free hug.
 [many] Hindi nakakain, pero nakakabusog sa saya.
 [many] Walang return policy sa tropa.
-[many] Paalala: ang tropa, hindi nauubos.
+[many] Paalala: ang tropa ay mapagpasensya.
 [many] Ingat sa uwi, may utang pa kayong tawa.
 [many] Next time, bagong pose naman.
 [many] This is your official proof of saya.
@@ -70,6 +68,7 @@
 [many] Tandaan: kayo ang main character.
 [many] Ibang klase talaga kayo.
 [many] Sulit ang araw na ito.
+[many] Yung iba group lang, kayo, Tropa!
 [many] Show this at your next reunion.
 [many] Nawala ang resibo? Balik lang, picture ulit.
 [many] Thanks for the tiwala (and the tawa).

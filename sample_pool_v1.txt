@@ -1,0 +1,44 @@
+# Sample pool v1 (for review). Format: component | styles | categories | text
+# components: item, closing, reminder, quote
+# styles: funny witty sweet roast heart life
+# categories: solo duo many couple group date (date = couple date)
+item|funny,witty|solo|1x Solo Flight, Walang Delay, Walang Kasabay ..... P0.00
+item|funny,sweet|duo|2x Kulitan Pack, Good Until Forever ..... P0.00
+item|funny,heart,roast|many,group|1x Barkada Bundle (Maingay, Walang Tipid sa Tawa) ..... P0.00
+item|funny,sweet|couple,date|1x Kilig Combo, No Return No Exchange ..... P0.00
+item|witty,heart|duo,group|1x Utang na Loob sa Kaibigan (Bayad na ng Tawa) ..... P0.00
+item|roast,funny|group,many|3x Late Dumating, Libre Pa Rin Isama ..... P0.00
+item|witty,funny,roast|date|1x Date Night Special, Walang Ghosting Fee ..... P0.00
+item|witty,life|solo|1x Me Time, Naka-Sale Ngayon ..... P0.00
+item|life,witty|solo,many|1x Pag-asa, Bagong Stock, Sulit ..... P0.00
+item|witty,sweet|couple|1x Forever Pack (Sabi Nila Wala Nito, Meron Pala) ..... P0.00
+closing|funny|duo,group,many|Thank you po! Balik kayo, may utang pa kayong isang picture.
+closing|witty,roast|solo|Salamat sa tiwala. Ikaw lang ang customer na walang drama sa counter.
+closing|sweet,heart|duo|Thank you, bes. Next time, kayong dalawa ulit, wala nang kulang.
+closing|funny,heart,roast|group,many|Salamat, mga ka-barkada. Sagot namin ang tawa, sagot niyo ang pamasahe.
+closing|funny,sweet|couple,date|Thank you sa kilig. Wala pong refund sa nahulog nang loob.
+closing|sweet,funny|couple,date|Salamat sa date! Please rate us: 5 stars sa puso.
+closing|life|solo,many|Tapos na ang picture, tuloy pa rin ang laban. Kaya mo 'yan.
+closing|roast,funny|group,many|Salamat po. Sa susunod, mas maaga naman ang dating, ha.
+closing|life,heart|solo|Thank you for choosing yourself today. Sulit ang sarili.
+closing|heart,sweet|couple|Salamat sa pagpunta, kayong dalawa. Sana ganito pa rin kayo next year.
+reminder|sweet,heart|solo,duo|Itago mo 'tong resibo. Proof na masaya ka ngayon.
+reminder|witty,life|solo|Reminder: uminom ng tubig. Hindi lang kape ang buhay.
+reminder|funny,witty|duo,group|Keep this receipt. Pang-ebidensya kapag nag-deny kayong close kayo.
+reminder|roast,funny|group,many|Reminder: i-send na sa group chat, bago ka pa i-seen ng lahat.
+reminder|sweet|couple|Keep this. Pagdating ng anniversary, ito ang unang ipapakita.
+reminder|roast,witty|many,group|Reminder: bayaran ang utang. Hindi kasama dito ang utang na loob.
+reminder|funny,heart|duo,couple,date|Itago sa wallet. Mas mahalaga 'to kaysa sa lumang resibo ng load.
+reminder|witty,sweet,roast|date|Reminder: kayo ang bida ngayong gabi. Ibaba muna ang phone, ha.
+reminder|life,heart|solo|Reminder: hindi ka behind. Iba lang ang oras mo.
+reminder|heart,life|many,group|Itago mo para sa araw na nakalimutan mong ganito kalakas tumawa ang barkada mo.
+quote|heart,life|solo,duo|Hindi mo kailangan ng kasama para maging masaya, pero iba pa rin kapag may kasabay kang tumawa.
+quote|sweet,witty|duo,group|Ang tunay na kaibigan, sila 'yung hindi na kailangan ng filter.
+quote|funny,sweet,roast|duo,group|Pag may tumatawa sa corny mong joke, keeper na 'yan.
+quote|sweet|couple,date|Love is not about perfect timing. Minsan, sakto lang na andyan siya.
+quote|sweet,heart|couple,date,duo|Sa dami ng tao sa mundo, kayo ang pinili kong kasama sa picture.
+quote|sweet,life|couple,date|Ang forever, hindi pangako. Desisyon 'yan, araw-araw.
+quote|life,funny|solo|Hindi ka kulang. Under construction ka lang, pero bukas ang tindahan.
+quote|witty,heart|many,group|Kapag marami kayong magkakasama, ang problema, nagiging kuwento.
+quote|funny,sweet|date|Date night tip: ang pinakamasarap na ulam, 'yung may kasamang tawa.
+quote|life,heart|solo,many|Tandaan: pagod ka na, pero andito ka pa. Panalo ka na doon.
