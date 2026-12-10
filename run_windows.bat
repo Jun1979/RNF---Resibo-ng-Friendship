@@ -47,10 +47,12 @@ if /i "%~1"=="setup" (
   exit /b 0
 )
 
-rem ---- stop an old booth that is still running (it would keep the old program in memory) ----
+rem ---- stop an old supervisor and old booth that are still running (they would keep the old program in memory) ----
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'python*' -and $_.CommandLine -like '*supervisor.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" 2>nul
 powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue | ForEach-Object { $p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue; if ($p -and $p.ProcessName -like 'python*') { Write-Host ('Stopping the old booth (PID ' + $_.OwningProcess + ')...'); Stop-Process -Id $_.OwningProcess -Force } }" 2>nul
 rem  Optional: run_windows.bat event   (or friendship / both) sets the booth type before starting
-".venv-win\Scripts\python.exe" app\run_windows.py %1
+rem  The supervisor starts the booth and starts it again if it crashes or stops answering (log: data\watchdog.log)
+".venv-win\Scripts\python.exe" app\supervisor.py --data data --health-port 8765 -- ".venv-win\Scripts\python.exe" app\run_windows.py %1
 echo.
 echo Booth closed. Kung may error sa itaas, i-screenshot.
 pause

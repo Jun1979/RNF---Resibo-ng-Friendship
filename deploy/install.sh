@@ -37,8 +37,9 @@ find /opt/rnf/app -name 'test_*.py' -delete
 find /opt/rnf -name '__pycache__' -type d -prune -exec rm -rf {} +
 chown -R root:root /opt/rnf && chmod -R a+rX,go-w /opt/rnf
 
-echo "== 4/7 Hotspot helper"
+echo "== 4/7 Root helpers (hotspot, screen restart)"
 install -m 0755 -o root -g root "$HERE/deploy/rnf-hotspot-apply" /usr/local/sbin/rnf-hotspot-apply
+install -m 0755 -o root -g root "$HERE/deploy/rnf-display-restart" /usr/local/sbin/rnf-display-restart
 install -m 0440 -o root -g root "$HERE/deploy/rnf-sudoers" /etc/sudoers.d/rnf
 visudo -cf /etc/sudoers.d/rnf >/dev/null || { rm -f /etc/sudoers.d/rnf; echo "sudoers check failed" >&2; exit 1; }
 if [ ! -f /etc/rnf/hotspot.env ]; then

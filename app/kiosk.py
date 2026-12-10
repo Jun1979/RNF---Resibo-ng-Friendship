@@ -18,8 +18,10 @@ from __future__ import annotations
 
 import argparse
 import base64
+import datetime as dt
 import io
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -41,6 +43,7 @@ import copy_share  # noqa: E402
 import humor as H  # noqa: E402
 import humor_api  # noqa: E402
 import printer as printer_mod  # noqa: E402
+import watchdog as wd  # noqa: E402
 import winstartup  # noqa: E402
 import qr as qr_mod  # noqa: E402
 import settings as settings_mod  # noqa: E402
@@ -175,6 +178,11 @@ class App:
         self.humor = humor_api.Api(self.humor_store, self.booth.brand, look_provider=self.booth.look)
         self.hotspot_apply = hotspot_apply
         self.stop = threading.Event()
+        self.t0 = time.monotonic()
+        self.journal = wd.Journal(self.data_dir)
+        self.monitor = None                 # the watchdog thread; main() starts it (tests do not)
+        self.ui_seen = None                 # ("kiosk" | "admin", when): who on the screen last spoke to the booth
+        self.exit_fn = os._exit             # tests replace this
         self.copy_runner = CopyRunner(self.settings, self.copy_store, copy_bind_host)
         if start_copy:
             self.copy_runner.start()
@@ -194,7 +202,28 @@ class App:
         self.booth.close()
 
     # -- customer -------------------------------------------------------
+    def note_ui(self, kind: str) -> None:
+        self.ui_seen = (kind, time.monotonic())
+
+    def health(self, timeout: float = 2.0) -> dict:
+        """Answer for /api/health (the watchdog's self-check). Fails if the booth's main lock is stuck."""
+        got = self.booth.lock.acquire(timeout=timeout)
+        if got:
+            self.booth.lock.release()
+        return {"ok": got, "up": int(time.monotonic() - self.t0)}
+
+    def watchdog_info(self) -> dict:
+        midnight = dt.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        bad = ("hung", "crash", "crash_loop", "print_unstuck", "screen_restart", "screen_restart_failed", "watchdog_error")
+        return {"supervised": wd.supervised(),
+                "running": bool(self.monitor and self.monitor.is_alive()),
+                "up_seconds": int(time.monotonic() - self.t0),
+                "starts_today": self.journal.count_since(("start",), midnight),
+                "problems_today": self.journal.count_since(bad, midnight),
+                "events": self.journal.recent(10)}
+
     def kiosk_state(self) -> dict:
+        self.note_ui("kiosk")
         st = self.booth.public_state()
         url = self.booth.copy_url()
         st["copy_url"] = url is not None
@@ -334,6 +363,7 @@ class App:
                         "photoprinters": printer_mod.list_windows_printers() or printer_mod.list_cups_printers()},
             "event_templates": [{"id": t["id"], "name": t["name"], "frames": t["frames"]} for t in __import__("event").TEMPLATES],
             "platform": sys.platform,
+            "watchdog": self.watchdog_info(),
             "lan_ips": lan_ips(),
             "copy_server": {"error": self.copy_runner.error},
             "camera_error": self.booth.preview.error, "camera_note": self.booth.preview.note, "camera_black_restarts": self.booth.preview.black_restarts,
@@ -500,6 +530,24 @@ class App:
         self.booth.coin.refund_all()
         return self.admin_state()
 
+    def _exit_now(self, code: int) -> None:
+        try:
+            self.close()                    # give coin credit back, release the camera
+        except Exception:      # noqa: BLE001
+            pass
+        self.exit_fn(code)
+
+    def admin_restart(self, body: dict) -> dict:
+        if not wd.supervised():
+            raise ValueError("This booth was not started by a supervisor, so it cannot restart itself. Close it and open it again.")
+        if self.booth.state != "idle":
+            raise ValueError("A customer is using the booth. Try again when the screen shows Tap to start.")
+        self.journal.add("restart_asked", "the owner pressed Restart in Admin")
+        t = threading.Timer(1.0, self._exit_now, args=(wd.EXIT_ASKED,))
+        t.daemon = True
+        t.start()
+        return {"message": "Restarting. The booth screen comes back in a few seconds."}
+
     def admin_hotspot(self, body: dict) -> dict:
         return {"message": self.hotspot_apply()}
 
@@ -533,7 +581,7 @@ ADMIN_POST = {
     "background/add": "admin_background_add", "background/remove": "admin_background_remove",
     "printer/test": "admin_printer_test", "printer/receipt": "admin_receipt_test",
     "coin/simulate": "admin_coin_simulate", "coin/refund": "admin_coin_refund",
-    "hotspot/apply": "admin_hotspot", "counters": "admin_counters_reset",
+    "hotspot/apply": "admin_hotspot", "counters": "admin_counters_reset", "restart": "admin_restart",
     "photo/preview": "admin_photo_preview", "camera/rescan": "admin_camera_rescan", "vision/key": "admin_vision_key", "vision/meter": "admin_vision_meter", "vision/test": "admin_vision_test",
 }
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
@@ -577,6 +625,7 @@ def make_handler(app: App, allowed_hosts: set):
 
         def _admin_ok(self):
             if app.auth.check(self._token()):
+                app.note_ui("admin")
                 return True
             self._json(401, {"error": "login required"})
             return False
@@ -601,7 +650,11 @@ def make_handler(app: App, allowed_hosts: set):
                 if p in ("/", "/kiosk"):
                     return self._send(200, (UI_DIR / "kiosk.html").read_bytes(),
                                       "text/html; charset=utf-8")
+                if p == "/api/health":
+                    h = app.health()
+                    return self._json(200 if h["ok"] else 503, h)
                 if p == "/admin":
+                    app.note_ui("admin")
                     return self._send(200, (UI_DIR / "admin.html").read_bytes(),
                                       "text/html; charset=utf-8")
                 if p in ASSETS:     # fixed list of bundled files, never a path from the request
@@ -776,6 +829,14 @@ def create_server(app: App, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
     return srv
 
 
+def start_watchdog(app: App, port: int) -> None:
+    """Log the start, begin the self-checks and tell systemd (if it started us) that the booth is up."""
+    app.journal.add("start", "booth started" + (" (supervised)" if wd.supervised() else " (no supervisor)"))
+    app.monitor = wd.Monitor(app, port)
+    app.monitor.start()
+    wd.sd_notify("READY=1")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="RNF kiosk server")
     ap.add_argument("--data", type=Path, default=ROOT / "data")
@@ -784,6 +845,7 @@ def main(argv=None) -> int:
     app = App(a.data)
     srv = create_server(app, a.port)
     print(f"RNF kiosk: http://127.0.0.1:{srv.server_address[1]}/  (data: {a.data})", flush=True)
+    start_watchdog(app, srv.server_address[1])
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

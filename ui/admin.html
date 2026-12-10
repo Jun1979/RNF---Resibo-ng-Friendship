@@ -748,6 +748,33 @@ function copyView() {
       A.platform === "linux" ? h("button", {class: "ghost", onclick: () => run(async () => (await api("/api/admin/hotspot/apply", {})).message, "Wi-Fi settings applied")}, "Apply Wi-Fi settings now") : "")));
 }
 
+/* ---------- Watchdog: is the booth healthy, and what did it fix by itself ---------- */
+const WD_KIND = {start: "Started", hung: "Stopped answering", crash: "Crashed", crash_loop: "Crashing again and again", recovered: "Answers again",
+  print_unstuck: "Printer did not answer", screen_restart: "Screen browser restarted", screen_restart_failed: "Screen restart failed",
+  restart_asked: "Restart requested", closed: "Closed", supervisor_start: "Supervisor started", supervisor_stop: "Supervisor stopped",
+  watchdog_error: "Watchdog problem", cannot_start: "Could not start"};
+function watchdogCard() {
+  const W = A.watchdog || {supervised: false, running: false, up_seconds: 0, starts_today: 0, problems_today: 0, events: []};
+  const on = fChk("Watchdog on: check the booth every few seconds, restart it when it freezes, and free a screen stuck on \"printing\"", A.settings.watchdog_enabled !== false);
+  const mins = Math.floor(W.up_seconds / 60);
+  const upText = mins < 60 ? mins + " min" : Math.floor(mins / 60) + " h " + (mins % 60) + " min";
+  const evs = W.events || [];
+  return card("Watchdog",
+    h("div", {class: "stat"}, h("b", {}, upText), "running since last start"),
+    h("div", {class: "stat"}, h("b", {}, String(W.starts_today)), "starts today"),
+    h("div", {class: "stat"}, h("b", {class: W.problems_today ? "bad" : ""}, String(W.problems_today)), "problems today"),
+    h("p", {class: "hint"}, W.supervised
+      ? "A supervisor will start the booth again if it stops. It will also restart it when it stops answering."
+      : "Nothing will start the booth again after a freeze (it was not started by the supervisor or the Linux service), so problems are only written to the log."),
+    evs.length ? h("table", {style: "width:100%;font-size:14px;margin-top:6px"}, ...evs.map(e => h("tr", {},
+      h("td", {style: "white-space:nowrap;color:var(--muted);padding-right:10px"}, e.at), h("td", {}, h("b", {}, WD_KIND[e.kind] || e.kind), e.text ? " \u2013 " + e.text : ""))))
+      : h("p", {class: "hint"}, "Nothing to report yet."),
+    on.el,
+    h("div", {class: "ctrl"},
+      h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/settings", {watchdog_enabled: on.get()}); show(); }, "Saved")}, "Save"),
+      h("button", {class: "ghost", disabled: !W.supervised, onclick: () => { if (confirm("Restart the booth software now? You will need to log in to Admin again.")) run(async () => (await api("/api/admin/restart", {})).message, "Restarting"); }}, "Restart the booth software")));
+}
+
 /* ---------- Security & counters ---------- */
 function securityView() {
   const old = fText("Current PIN", "", {type: "password", max: 12});
@@ -759,6 +786,7 @@ function securityView() {
       h("div", {class: "stat"}, h("b", {}, String(A.counters.prints)), "receipts printed"),
       h("div", {class: "stat"}, h("b", {}, String(A.counters.copies)), "colored copies"),
       next.el, h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/counters", {next_number: next.get()}); show(); }, "Saved")}, "Set number"))),
+    watchdogCard(),
     card("Change PIN", old.el, n1.el, n2.el, h("div", {style: "margin-top:10px"},
       h("button", {class: "primary", onclick: () => run(async () => {
         if (n1.get() !== n2.get()) throw new Error("New PINs do not match");

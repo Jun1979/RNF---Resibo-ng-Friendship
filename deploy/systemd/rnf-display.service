@@ -18,8 +18,8 @@ StandardError=journal
 EnvironmentFile=-/etc/rnf/display.env
 Environment=XDG_RUNTIME_DIR=/run/user/%U
 Environment=WLR_LIBINPUT_NO_DEVICES=1
-# Wait until the booth software answers, then start Chromium full screen on the local page only.
-ExecStartPre=/bin/sh -c 'for i in $(seq 1 60); do curl -fs http://127.0.0.1:8765/api/kiosk/state >/dev/null && exit 0; sleep 1; done; exit 1'
+# Wait until the booth software answers (the health page does not count as a screen for the watchdog), then start Chromium full screen on the local page only.
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 60); do curl -fs http://127.0.0.1:8765/api/health >/dev/null && exit 0; sleep 1; done; exit 1'
 ExecStart=/usr/bin/cage $CAGE_ARGS -- $BROWSER --kiosk --incognito --no-first-run --noerrdialogs \
   --disable-infobars --disable-translate --disable-pinch --overscroll-history-navigation=0 \
   --autoplay-policy=no-user-gesture-required --user-data-dir=/tmp/rnf-chromium \

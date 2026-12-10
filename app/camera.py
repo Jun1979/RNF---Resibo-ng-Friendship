@@ -26,6 +26,7 @@ os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")     # OpenCV prints a warning
 PREVIEW_SIZE = (640, 480)
 BLACK_MEAN = 1.5          # a picture this dark for BLACK_FRAMES reads in a row is a stuck webcam, not a dark room
 BLACK_FRAMES = 75
+STALE_SECONDS = 6.0        # no new picture for this long = the camera froze (the read thread is stuck)
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
 
@@ -92,6 +93,7 @@ class OpenCVCamera:
         self.cap = None
         self.lock = threading.Lock()
         self.latest = None
+        self.stamp = time.monotonic()           # when the newest picture arrived (a frozen camera stops updating it)
         self.stop_flag = threading.Event()
         self.thread = None
         self.error = ""
@@ -155,6 +157,7 @@ class OpenCVCamera:
                 self.cap.release()
             raise CameraError("camera opened but gives no picture")
         self.latest = fr
+        self.stamp = time.monotonic()
         self.thread = threading.Thread(target=self._loop, daemon=True)
         self.thread.start()
         return self
@@ -187,6 +190,7 @@ class OpenCVCamera:
                     return
             with self.lock:
                 self.latest = fr
+                self.stamp = time.monotonic()
             if self.is_file:
                 time.sleep(1 / 25)
 
@@ -202,9 +206,11 @@ class OpenCVCamera:
         if self.error:
             raise CameraError(self.error)
         with self.lock:
-            fr = self.latest
+            fr, stamp = self.latest, self.stamp
         if fr is None:
             raise CameraError("no frame yet")
+        if not self.is_file and time.monotonic() - stamp > STALE_SECONDS:
+            raise CameraError("camera stopped sending pictures")       # Preview closes it and reopens on the next request
         import cv2
         return Image.fromarray(cv2.cvtColor(fr, cv2.COLOR_BGR2RGB))
 

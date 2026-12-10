@@ -1,2 +1,3 @@
-# Lets the booth software run ONE fixed helper as root (no arguments accepted).
+# Lets the booth software run two FIXED helpers as root (no arguments accepted).
 rnf ALL=(root) NOPASSWD: /usr/local/sbin/rnf-hotspot-apply ""
+rnf ALL=(root) NOPASSWD: /usr/local/sbin/rnf-display-restart ""

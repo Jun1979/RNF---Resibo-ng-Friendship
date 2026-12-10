@@ -61,6 +61,7 @@ DEFAULTS: dict = {
     "companion_builtin": True,    # include the built-in drawings (turn off to use only the owner's own pictures)
     "win_fullscreen": False,      # Windows test copy: open the booth full screen (kiosk)
     "win_autostart": False,       # Windows test copy: start the booth when Windows starts
+    "watchdog_enabled": True,     # self-check, restart when stuck, release a stuck "printing" screen (Admin: Security)
     "smart_roast": False,         # online photo jokes (needs an API key in the admin screen); OFF by default
     "vision_provider": "anthropic",
     "vision_model": "claude-haiku-5-5",
@@ -221,7 +222,7 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             if v not in ("small", "normal", "large"):
                 raise ValueError("receipt_font: small, normal or large")
             out[key] = v
-        elif key in ("stickers_enabled", "companion_builtin", "accessories_enabled", "print_sticker_names", "event_bg", "win_fullscreen", "win_autostart"):
+        elif key in ("stickers_enabled", "companion_builtin", "accessories_enabled", "print_sticker_names", "event_bg", "win_fullscreen", "win_autostart", "watchdog_enabled"):
             out[key] = _bool(v, key)
         elif key == "item_one_line":
             out[key] = _bool(v, key)

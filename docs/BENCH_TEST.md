@@ -33,3 +33,12 @@ Nothing below has been run on real hardware yet. Do these in order on the mini P
 
 16. Run 50 receipts with real people (with their OK), note which humor lines flop, and switch them off in Admin > Humor.
 17. Change the default look (business name, logo) to the demo shop's.
+
+## F. Watchdog (all UNVERIFIED on the real mini PC; written and simulated on a Linux test machine only)
+
+18. `systemctl show rnf-kiosk -p Type -p WatchdogUSec` must say `Type=notify` and 30 s. After boot the service is `active (running)`.
+19. Freeze test: `sudo kill -STOP $(systemctl show -p MainPID --value rnf-kiosk)`. Within about 35 seconds systemd must restart the booth (`journalctl -u rnf-kiosk` shows "Watchdog timeout" and a new start). The touch screen should show the first screen again by itself.
+20. Screen helper: `sudo -u rnf sudo -n /usr/local/sbin/rnf-display-restart` must restart the browser without asking for a password. Then freeze the browser (`sudo pkill -STOP chromium`) and wait about 2 minutes: the screen must come back by itself and `/var/lib/rnf/watchdog.log` gets a `screen_restart` line. If it says `screen_restart_failed`, the sudoers file or helper is not installed.
+21. Admin > Security > Watchdog shows the starts and problems. Press "Restart the booth software" while the screen is on the first screen: the booth comes back in a few seconds and you log in to Admin again.
+22. Pull the USB cable of the webcam while the preview is open, plug it back: the picture must come back without restarting the booth (the 6 second frozen-picture check reopens it).
+23. Not covered: a frozen PC or kernel hang. That needs a hardware or BIOS watchdog, which depends on the mini PC model (not checked).

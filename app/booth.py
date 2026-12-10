@@ -180,6 +180,8 @@ class Booth:
         self.last_touch = self.clock()
         self.done_at = None
         self.last_print_ok = False
+        self._job = getattr(self, "_job", 0) + 1    # a print job that finishes after the session ended (or was released) is ignored
+        self.printing_since = None
 
     def _touch(self):
         self.last_touch = self.clock()
@@ -673,6 +675,8 @@ class Booth:
         with self.lock:
             if self.mode == "event" and self.state == "review" and self.frames and all(f is not None for f in self.frames):
                 self.state = "printing"
+                self.printing_since = self.clock()
+                job = self._job
                 self.error = ""
                 self._touch()
                 strip = (self.template, [f.copy() for f in self.frames])
@@ -684,24 +688,28 @@ class Booth:
                 strip = None
         if strip is not None:
             if self.sync_print:
-                self._print_job(photo, people, companion, vision, kind, strip=strip)
+                self._print_job(photo, people, companion, vision, kind, strip=strip, job=job)
             else:
-                threading.Thread(target=self._print_job, args=(photo, people, companion, vision, kind, strip), daemon=True).start()
+                threading.Thread(target=self._print_job, args=(photo, people, companion, vision, kind, strip),
+                                 kwargs={"job": job}, daemon=True).start()
             return
         with self.lock:
             if self.state != "review" or self.photo is None:
                 raise BoothError("Not now")
             self.state = "printing"
+            self.printing_since = self.clock()
+            job = self._job
             self.error = ""
             self._touch()
             photo, people, companion, kind = self.photo.copy(), self.people, self.companion, self.kind
             vision = self._vision
         if self.sync_print:
-            self._print_job(photo, people, companion, vision, kind)
+            self._print_job(photo, people, companion, vision, kind, job=job)
         else:
-            threading.Thread(target=self._print_job, args=(photo, people, companion, vision, kind), daemon=True).start()
+            threading.Thread(target=self._print_job, args=(photo, people, companion, vision, kind),
+                             kwargs={"job": job}, daemon=True).start()
 
-    def _print_job(self, photo, people, companion=None, vision=None, kind=None, strip=None):
+    def _print_job(self, photo, people, companion=None, vision=None, kind=None, strip=None, job=None):
         s = self.settings.get()
         ok = False
         try:
@@ -736,10 +744,12 @@ class Booth:
                 buf = io.BytesIO()
                 img.convert("1").save(buf, "PNG")
                 with self.lock:
-                    self.sim_png = buf.getvalue()
+                    if job is None or job == self._job:
+                        self.sim_png = buf.getvalue()
             self.counters.bump("prints")
             with self.lock:
-                self.printed = (img.copy(), slots)
+                if job is None or job == self._job:
+                    self.printed = (img.copy(), slots)
             ok = True
         except HumorError as e:
             msg = "Receipt text problem. Please tell the owner."
@@ -751,6 +761,9 @@ class Booth:
             msg = "Something went wrong. Please tell the owner."
             detail = repr(e)
         with self.lock:
+            if job is not None and job != self._job:
+                return                          # the watchdog released the screen, or a new customer is here: do not touch it
+            self.printing_since = None
             if ok:
                 self.state = "done"
                 self.last_print_ok = True
@@ -763,6 +776,25 @@ class Booth:
                     self.paid = 0
                 self.state = "review"                     # photo kept so they can try again
             self._touch()
+
+    def unstick_printing(self, max_seconds: float) -> bool:
+        """Watchdog: the screen has said "printing" for too long (the printer never answered).
+        Put the customer back on the review screen with the usual printer error. Returns True if it did."""
+        with self.lock:
+            if self.state != "printing" or self.printing_since is None:
+                return False
+            if self.clock() - self.printing_since < max_seconds:
+                return False
+            self._job += 1                      # whatever the stuck job does later is ignored
+            self.printing_since = None
+            self.error = "Printer problem. Please tell the owner."
+            self.last_error_detail = "the printer did not answer in time (watchdog released the screen)"
+            if getattr(self, "paid", 0):
+                self.coin.give_back(self.paid)
+                self.paid = 0
+            self.state = "review"
+            self._touch()
+            return True
 
     def make_copy(self) -> str:
         """Customer opted in: build the soft-colour copy; returns the link token."""

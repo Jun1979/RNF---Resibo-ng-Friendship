@@ -21,11 +21,13 @@ def startup_dir() -> Path:
 
 def _script_text(root: Path) -> str:
     py = root / ".venv-win" / "Scripts" / "pythonw.exe"
+    sup = root / "app" / "supervisor.py"
     run = root / "app" / "run_windows.py"
     q = lambda p: '"""' + str(p) + '"""'          # a VBScript string holding a quoted path
+    # supervisor.py starts run_windows.py and starts it again if it dies or stops answering
     return ('Set sh = CreateObject("WScript.Shell")\r\n'
             f'sh.CurrentDirectory = "{root}"\r\n'
-            f'sh.Run {q(py)} & " " & {q(run)}, 0, False\r\n')
+            f'sh.Run {q(py)} & " " & {q(sup)} & " --data " & {q(root / "data")} & " --health-port 8765 -- " & {q(py)} & " " & {q(run)}, 0, False\r\n')
 
 
 def apply(enabled: bool, root: Path | None = None) -> str:

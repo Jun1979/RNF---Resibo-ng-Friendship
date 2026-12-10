@@ -84,8 +84,10 @@ def main() -> int:
     print("Admin : tap the small 'Admin' button on the first screen (first time: you set a PIN)")
     print("Close this window to stop the booth.")
     fullscreen = bool(app.settings.get().get("win_fullscreen"))
-    threading.Thread(target=lambda: (time.sleep(1.0), _open_window(url, data / "browser-profile", fullscreen)),
-                     daemon=True).start()
+    kiosk.start_watchdog(app, srv.server_address[1])
+    if os.environ.get("RNF_RESTARTED") != "1":      # after a watchdog restart the window is still open and reconnects by itself
+        threading.Thread(target=lambda: (time.sleep(1.0), _open_window(url, data / "browser-profile", fullscreen)),
+                         daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

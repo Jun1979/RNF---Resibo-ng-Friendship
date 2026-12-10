@@ -71,6 +71,15 @@ def test_paths_agree_between_files():
     assert (DEPLOY / "systemd" / "rnf-hostapd.service").exists()
     # sudoers allows no arguments at all
     assert (DEPLOY / "rnf-sudoers").read_text().split("NOPASSWD:")[1].split("\n")[0].strip().endswith('""')
+    # every sudo line allows only a fixed helper with no arguments, and the screen-restart helper is wired everywhere
+    import watchdog
+    assert watchdog.DISPLAY_CMD == ["sudo", "-n", "/usr/local/sbin/rnf-display-restart"]
+    sudo_lines = [l for l in (DEPLOY / "rnf-sudoers").read_text().splitlines() if "NOPASSWD" in l]
+    assert len(sudo_lines) == 2 and all(l.strip().endswith('""') for l in sudo_lines)
+    assert "/usr/local/sbin/rnf-display-restart" in install and "/usr/local/sbin/rnf-display-restart" in (DEPLOY / "rnf-sudoers").read_text()
+    helper = DEPLOY / "rnf-display-restart"
+    assert os.access(helper, os.X_OK) and "systemctl restart rnf-display.service" in helper.read_text()
+    assert "$" not in helper.read_text().replace("#", "")                  # no variables or arguments can reach the root command
     # installer must not ship tests or customer data
     assert "test_*.py" in install and "data" not in install.split("cp -r")[1].split("\n")[0]
 

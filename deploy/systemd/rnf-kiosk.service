@@ -2,9 +2,15 @@
 Description=RNF Resibo ng Friendship booth software
 After=local-fs.target
 Wants=rnf-hotspot.service
+StartLimitIntervalSec=0
 
 [Service]
-Type=simple
+# Type=notify + WatchdogSec: the booth tells systemd "READY" and then "still alive" every few seconds, but only
+# while it really answers its own web page. If it freezes, systemd kills it and Restart=always starts a new one.
+Type=notify
+NotifyAccess=main
+WatchdogSec=30
+Environment=RNF_SUPERVISED=1
 User=rnf
 Group=rnf
 SupplementaryGroups=lp dialout video

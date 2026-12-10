@@ -1,0 +1,5 @@
+#!/bin/sh
+# Restart the touch screen's browser (rnf-display.service). Runs as root through sudo; takes NO arguments,
+# so the booth software cannot pass anything to it. Installed in /usr/local/sbin by deploy/install.sh.
+# Used by the watchdog when the booth page on the touch screen stopped contacting the booth.
+exec /usr/bin/systemctl restart rnf-display.service
