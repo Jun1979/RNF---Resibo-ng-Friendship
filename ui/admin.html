@@ -760,9 +760,9 @@ function aifunView() {
   const limit = fNum("Most AI pictures per day (0 = no limit)", st.aifun_daily_limit, 0, 100000);
   const minBright = fNum("Darkest photo still sent to the AI (0-120; 20 = default, 0 = send even black)", st.aifun_min_brightness, 0, 120);
   const minDetail = fNum("Flattest photo still sent to the AI (0-60; 6 = default)", st.aifun_min_detail, 0, 60);
-  const scenes = aiArea(st.aifun_scenes, d.scenes, 8, 4000);
-  const chars = aiArea(st.aifun_characters, d.characters, 8, 4000);
-  const props = aiArea(st.aifun_props, d.props, 8, 4000);
+  const scenes = aiArea(st.aifun_scenes, d.scenes, 12, 8000);
+  const chars = aiArea(st.aifun_characters, d.characters, 8, 8000);
+  const props = aiArea(st.aifun_props, d.props, 8, 8000);
   const style = aiArea(st.aifun_style, d.style, 4, 400);
   const consent = fChk("Ask the customer to agree before the photo is sent (recommended)", st.aifun_consent);
   const cdef = (v.consent_default || []).join("\n");
@@ -798,7 +798,7 @@ function aifunView() {
     });
   }}, "Compare all 3 Gemini models");
   syncProv();
-  const listHint = "One choice per line: the word on the button, then = and what the AI should draw. 2 to 16 lines. Example: Astronaut = a white space suit with a helmet under the arm";
+  const listHint = "One choice per line: the word on the button, then = and what the AI should draw. 2 to 40 lines (the booth shows 12 per page). Example: Astronaut = a white space suit with a helmet under the arm";
   return h("div", {},
     card("AI Photo Fun",
       h("p", {class: "hint"}, "OFF by default. When it is on, the first screen shows three choices: Friendship Receipt, Photo Strip and AI Photo Fun. The customer picks a scene, a character and something to hold, takes one photo, and the booth sends the photo with those choices to the AI service. The AI picture comes back in about 10 to 60 seconds and prints in one frame, or the customer scans a QR to get it on the phone."),

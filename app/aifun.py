@@ -155,7 +155,7 @@ def gemini_price_php(model_id: str, size: str, usd_php: float) -> float | None:
 MAX_SIDE_IN = 1024              # the photo is shrunk before it leaves the booth
 MAX_SIDE_OUT = 1536             # the picture that comes back is kept at most this big (RAM)
 MAX_REPLY_BYTES = 30_000_000    # a 2K PNG in base64 is well under this
-MIN_OPTIONS, MAX_OPTIONS = 2, 16
+MIN_OPTIONS, MAX_OPTIONS = 2, 40         # the kiosk shows them in pages of 12, so a long list stays easy to tap
 LABEL_MAX, DESC_MAX = 24, 140
 
 # "Label = what the AI is told". The label is what the customer taps; the description goes into the prompt.
@@ -166,7 +166,29 @@ Under the sea = a colorful coral reef under the sea with fish and bubbles
 Jungle adventure = a green jungle with waterfalls and giant leaves, like an adventure movie
 Beach sunset = a tropical beach at sunset with palm trees
 Snowy mountain = a snowy mountain top with soft snowflakes falling
-Superhero city = a comic-book city at night with bright lights and a big full moon"""
+Superhero city = a comic-book city at night with bright lights and a big full moon
+Mayon Volcano = green fields in Albay with the perfect cone of Mayon Volcano under a clear blue sky
+Chocolate Hills = the Chocolate Hills of Bohol, rows of round brown hills under a sunny sky
+Banaue Rice Terraces = the green Banaue rice terraces climbing up the mountains in soft morning light
+Boracay beach = the white sand of Boracay with clear blue water and sailboats with colorful sails
+El Nido lagoon = a calm turquoise lagoon in El Nido, Palawan, with tall limestone cliffs
+Intramuros = the historic stone walls and cobblestone streets of Intramuros, Manila, with a horse carriage
+Vigan street = the Spanish-era heritage houses and stone street of Calle Crisologo in Vigan with a kalesa
+Jeepney ride = a busy Philippine street with a shiny, colorful jeepney full of bright decorations
+Sari-sari store = the front of a cheerful neighborhood sari-sari store with snacks, candies and a small window
+Rice farm = a green Philippine rice field with a friendly carabao and nipa huts far behind
+Town fiesta = a happy Philippine town fiesta with colorful banderitas, street dancers and lights
+Manila Bay sunset = the Manila Bay boardwalk at golden sunset with boats on the water
+Candy land = a sweet candy land with lollipop trees, gumdrop hills and a chocolate river
+Dinosaur park = a green valley with friendly cartoon-style dinosaurs walking far behind
+Pirate ship = the deck of a wooden pirate ship on the open sea with big white sails
+Wild West town = a dusty western town street with wooden buildings and a bright sun
+Ancient Egypt = the desert with great pyramids and palm trees under a bright sun
+Snow land with penguins = a sparkling ice land with friendly penguins and soft snow
+Cloud castle = a castle on fluffy clouds high in the sky with a big rainbow
+Robot city = a shiny future city with flying cars and friendly robots
+Circus show = the inside of a bright circus tent with lights, balloons and a red curtain
+Safari = an African safari plain with giraffes and elephants far away at sunset"""
 
 DEFAULT_CHARACTERS = """King = a king with a golden crown and a red royal cape
 Queen = a queen with a sparkling tiara and a royal gown

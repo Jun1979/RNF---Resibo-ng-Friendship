@@ -297,7 +297,7 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             out[key] = _int(v, key, 0, 100000)
         elif key in ("aifun_scenes", "aifun_characters", "aifun_props"):
             import aifun
-            if not isinstance(v, str) or len(v) > 4000:
+            if not isinstance(v, str) or len(v) > 8000:
                 raise ValueError(f"{key}: too long")
             text = "\n".join(" ".join(x.split()) for x in v.replace("\r", "").split("\n") if x.strip())
             if text:

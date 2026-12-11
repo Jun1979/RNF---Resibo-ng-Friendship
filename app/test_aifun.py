@@ -102,16 +102,16 @@ def test_builtin_lists_parse_and_have_the_asked_words():
         assert w in labels["character"]
     for w in ("Sword", "Fire ball", "Hammer"):
         assert w in labels["prop"]
-    assert all(2 <= len(v) <= 16 for v in opts.values())
+    assert all(2 <= len(v) <= A.MAX_OPTIONS for v in opts.values())
 
 
 def test_owner_list_parsing_and_refusals():
     got = A.parse_options("Moon = a quiet moon base\nCandy land\n\n", "scene")
     assert got[0] == {"label": "Moon", "desc": "a quiet moon base"} and got[1]["label"] == "Candy land"
     with pytest.raises(ValueError):
-        A.parse_options("Only one", "scene")                         # needs 2 to 16
+        A.parse_options("Only one", "scene")                         # needs 2 to 40
     with pytest.raises(ValueError):
-        A.parse_options("\n".join(f"Place {i}" for i in range(17)), "scene")
+        A.parse_options("\n".join(f"Place {i}" for i in range(41)), "scene")
     for bad in ("Sexy = a sexy outfit", "Gun = holding a real gun", "Slim = make everyone slimmer",
                 "Priest = a church priest robe", "Mickey Mouse = the famous mouse", "Beer = a glass of beer"):
         with pytest.raises(ValueError):
@@ -927,3 +927,36 @@ def test_booth_uses_a_model_the_openai_key_can_use(bench, fake):
     to_review(b)
     assert b.state == "review"
     assert b"gpt-image-2.6-sunburst" in fake.calls[-1]["raw"] and b"gpt-image-1-mini" not in fake.calls[-1]["raw"]
+
+
+def test_thirty_scenes_with_philippine_places_and_room_for_forty(tmp_path):
+    scenes = A.parse_options(A.DEFAULT_SCENES, "Scenes")
+    labels = [o["label"] for o in scenes]
+    assert len(scenes) == 30
+    assert labels[:8] == ["Fantasy kingdom", "Outer space", "Real world city", "Under the sea", "Jungle adventure",
+                          "Beach sunset", "Snowy mountain", "Superhero city"]          # the first eight are kept as they were
+    for place in ("Mayon Volcano", "Chocolate Hills", "Banaue Rice Terraces", "Boracay beach", "Sari-sari store", "Jeepney ride"):
+        assert place in labels
+    assert all(len(o["label"]) <= A.LABEL_MAX and len(o["desc"]) <= A.DESC_MAX for o in scenes)
+    forty = "\n".join(f"Place {i} = a sunny place number {i}" for i in range(40))
+    assert len(A.parse_options(forty, "Scenes")) == 40
+    with pytest.raises(ValueError):
+        A.parse_options(forty + "\nPlace 40 = one too many", "Scenes")
+    st = Settings(tmp_path)
+    st.update({"aifun_scenes": A.DEFAULT_SCENES + "\n" + "\n".join(f"Extra {i} = a sunny park {i}" for i in range(10))})
+    assert len(A.options(st.get())["scene"]) == 40
+    with pytest.raises(ValueError):
+        st.update({"aifun_scenes": "x" * 8001})
+
+
+def test_customer_can_pick_the_last_of_thirty_scenes(bench):
+    b, st, d = bench
+    mock_on(st, edition="both")
+    b.start()
+    b.set_mode("aifun")
+    assert len(b.public_state()["ai"]["options"]["scene"]) == 30
+    b.ai_choose(29)
+    assert b.ai_pick["scene"]["label"] == "Safari" and b.state == "ai_char"
+    b.ai_back()
+    with pytest.raises(B.BoothError):
+        b.ai_choose(30)
