@@ -294,44 +294,167 @@ function show() {
 async function refresh() { A = await api("/api/admin/state"); }
 
 /* ---------- Booth type: Friendship Receipt, Event (photo strip) or both ---------- */
-function bgControls(st) {
-  const bg = A.backgrounds || {available: false, own: [], builtin: []};
-  const on = fChk("Let the customer change the background (the person is cut out of the camera picture)", st.event_bg);
-  const offSet = new Set(st.event_bg_off || []);
+/* names from file names, same rule as the booth (backdrops.name_from_file) */
+function nameFromFile(fn) {
+  let st = String(fn).replace(/\\/g, "/").split("/").pop().replace(/\.[^.]*$/, "");
+  st = st.replace(/_+/g, " ").replace(/[^A-Za-z0-9 .'!-]/g, "").split(/\s+/).join(" ").replace(/^[ .'!-]+|[ .'!-]+$/g, "");
+  return st.slice(0, 24).replace(/^[ .'!-]+|[ .'!-]+$/g, "");
+}
+/* add many pictures at once (files picked one by one, or a whole folder): each gets its file's name */
+async function importMany(files, kind) {
+  const isFrame = kind === "pframe";
+  const list = [...files].filter(f => (isFrame ? /\.(png|webp)$/i : /\.(png|jpe?g|webp)$/i).test(f.name)).slice(0, 40);
+  if (!list.length) return toast(isFrame ? "No PNG frames found there" : "No pictures found there", "bad");
+  let ok = 0; const bad = [];
+  toast("Adding " + list.length + " picture" + (list.length === 1 ? "" : "s") + "...");
+  for (const f of list) {
+    const name = nameFromFile(f.name);
+    if (!name) { bad.push(f.name + ": no usable name"); continue; }
+    try {
+      const b64 = await pictureB64(f, isFrame ? 1400 : 1280, isFrame ? 1400 : 960);
+      A = await api("/api/admin/" + kind + "/add", {name, data_b64: b64}); ok++;
+    } catch (e) {
+      if (e instanceof AuthError) { setToken(""); boot(); return; }
+      bad.push(name + ": " + e.message);
+    }
+  }
+  bizDraft = null; show();
+  toast(ok + " added" + (bad.length ? ". Skipped " + bad.length + ": " + bad.slice(0, 2).join("; ") : ""), bad.length ? "bad" : "ok");
+}
+function importButtons(kind, nameBox, maxW, maxH) {
+  const accept = kind === "pframe" ? "image/png,image/webp" : "image/png,image/jpeg,image/webp";
+  const one = h("input", {type: "file", accept, hidden: true});
+  const many = h("input", {type: "file", accept, multiple: true, hidden: true});
+  const folder = h("input", {type: "file", multiple: true, webkitdirectory: true, hidden: true});
+  one.addEventListener("change", async () => {
+    const f = one.files[0]; one.value = ""; if (!f) return;
+    const name = nameBox.get().trim() || nameFromFile(f.name);
+    let b64; try { b64 = await pictureB64(f, maxW, maxH); } catch (e) { return toast(e.message, "bad"); }
+    run(async () => { A = await api("/api/admin/" + kind + "/add", {name, data_b64: b64}); bizDraft = null; show(); }, "Added");
+  });
+  many.addEventListener("change", () => { const fs = [...many.files]; many.value = ""; importMany(fs, kind); });
+  folder.addEventListener("change", () => { const fs = [...folder.files]; folder.value = ""; importMany(fs, kind); });
+  return h("div", {class: "ctrl"},
+    h("button", {class: "ghost", onclick: () => one.click()}, "Browse for one picture…"),
+    h("button", {class: "ghost", onclick: () => many.click()}, "Browse for many…"),
+    h("button", {class: "ghost", onclick: () => folder.click()}, "Browse a folder…"), one, many, folder);
+}
+function pickTiles(groups, offList, thumbUrl, removePath) {
+  const offSet = new Set(offList || []);
   const tiles = [];
   const tile = (id, name, own) => {
     const box = h("input", {type: "checkbox", class: "sw", checked: !offSet.has(name), "aria-label": name});
-    const img = h("img", {alt: name, style: "width:80px;height:60px;object-fit:cover;background:#eef2f7;border-radius:8px"});
-    loadBlob("/api/admin/background/" + encodeURIComponent(id) + ".png").then(u => img.src = u).catch(() => {});
+    const img = h("img", {alt: name, style: "width:96px;height:72px;object-fit:cover;background:#eef2f7;border-radius:8px"});
+    loadBlob(thumbUrl(id)).then(u => img.src = u).catch(() => {});
     tiles.push({name, box});
-    let dress = "";
-    if (own) {
-      const db = h("input", {type: "checkbox", "aria-label": name + " is a dress-up", checked: dressSet.has(name), onclick: ev => ev.stopPropagation()});
-      dressBoxes.push({name, box: db});
-      dress = h("span", {style: "display:flex;gap:4px;align-items:center;font-size:11px", onclick: ev => ev.stopPropagation()}, db, "Dress up");
-    }
-    return h("label", {style: "display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border:1px solid var(--line);border-radius:10px;width:104px;font-size:12px;text-align:center;cursor:pointer;position:relative"},
-      img, h("span", {}, name), box, dress,
-      own ? h("button", {class: "x", type: "button", title: "Remove", onclick: ev => { ev.preventDefault(); run(async () => { A = await api("/api/admin/background/remove", {name}); bizDraft = null; show(); }, "Removed"); }}, "\u00d7") : "");
+    return h("label", {style: "display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border:1px solid var(--line);border-radius:10px;width:112px;font-size:12px;text-align:center;cursor:pointer;position:relative"},
+      img, h("span", {}, name), box,
+      own ? h("button", {class: "x", type: "button", title: "Remove", style: "position:absolute;top:0;right:0",
+        onclick: ev => { ev.preventDefault(); run(async () => { A = await api(removePath, {name}); bizDraft = null; show(); }, "Removed"); }}, "×") : "");
   };
-  const grid = h("div", {style: "display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px"},
-    ...bg.builtin.map(n => tile("g:" + n, n, false)), ...bg.own.map(n => tile("o:" + n, n, true)));
-  const nameBox = fText("Name of your own background", "", {max: 24, ph: "e.g. Tarpaulin ng Event"});
-  const file = h("input", {type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true});
-  file.addEventListener("change", async () => {
-    const f = file.files[0]; file.value = ""; if (!f) return;
-    
-    let b64; try { b64 = await pictureB64(f, 1280, 960); } catch (e) { return toast(e.message, "bad"); }
-    run(async () => { A = await api("/api/admin/background/add", {name: nameBox.get(), data_b64: b64}); bizDraft = null; show(); }, "Background added");
-  });
+  const el = h("div", {}, ...groups.filter(g => g.names.length).map(g => h("div", {},
+    h("div", {class: "grp"}, g.title),
+    h("div", {style: "display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px"}, ...g.names.map(n => tile(g.prefix + n, n, g.own))))));
+  return {el, off: () => tiles.filter(t => !t.box.checked).map(t => t.name)};
+}
+const hex2 = c => "#" + c.map(v => Math.max(0, Math.min(255, v | 0)).toString(16).padStart(2, "0")).join("");
+const rgbOf = x => { const m = /^#?([0-9a-f]{6})$/i.exec(String(x).trim()); return m ? [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)) : null; };
+function fRange(label, value, min, max, hint) {
+  const out = h("b", {}, String(value));
+  const i = h("input", {type: "range", min, max, value: String(value), style: "width:100%"});
+  i.addEventListener("input", () => { out.textContent = i.value; });
+  return {el: h("div", {}, h("label", {class: "f"}, label, " ", out), i, hint ? h("p", {class: "hint"}, hint) : ""), get: () => Number(i.value), input: i};
+}
+
+function bgControls(st) {
+  const bg = A.backgrounds || {available: false, own: [], builtin: [], groups: {}};
+  const on = fChk("Let the customer change the background (the person is cut out of the camera picture)", st.event_bg);
+  const cut = fSel("How the person is cut out", st.event_cut, [["ai", "Cut-out program (no cloth needed, any plain wall)"],
+    ["green", "Green screen cloth (cleanest edges, needs a green cloth behind the people)"]]);
+  const allIds = [["none", "Keep the real background"], ["blur", "Blurred"]]
+    .concat(bg.builtin.map(n => ["g:" + n, n]), bg.own.map(n => ["o:" + n, n + " (yours)"]));
+  const start = fSel("Background each new strip starts with", st.event_bg_default, allIds);
+  const groups = Object.entries(bg.groups || {}).map(([g, names]) => ({title: g, names, prefix: "g:", own: false}));
+  groups.push({title: "Yours", names: bg.own, prefix: "o:", own: true});
+  const tiles = pickTiles(groups, st.event_bg_off, id => "/api/admin/background/" + encodeURIComponent(id) + ".png", "/api/admin/background/remove");
+  /* green screen */
+  const col = h("input", {type: "color", value: hex2(st.chroma_color), style: "width:64px;height:40px;padding:2px"});
+  const tol = fRange("How much green to remove", st.chroma_tolerance, 5, 95, "Raise it if bits of the cloth (folds, shadows) stay. Lower it if parts of people disappear.");
+  const soft = fRange("Edge softness", st.chroma_softness, 0, 100, "Softer edges look natural on hair. Lower it if a faint halo shows.");
+  const spill = fRange("Remove green glow on hair and shoulders", st.chroma_spill, 0, 100, "");
+  const pvBg = fSel("Preview on", "checker", [["checker", "Checkerboard (see what is removed)"], ["g:Beach", "Beach"], ["g:Studio White", "Studio White"], ["g:City Night", "City Night"]]);
+  const pv = h("img", {alt: "Green screen preview", style: "width:100%;max-width:480px;border-radius:10px;background:#dfe6f0;min-height:120px;display:block"});
+  const pvMsg = h("p", {class: "hint"}, "");
+  let pvBusy = false, pvTimer = null, pvSeen = false;
+  const refreshPv = async () => {
+    if (!pv.isConnected) { if (pvSeen) clearInterval(pvTimer); return; }   // stop once the admin page moved on
+    pvSeen = true;
+    if (pvBusy || cut.get() !== "green") return;
+    pvBusy = true;
+    const c = rgbOf(col.value) || st.chroma_color;
+    const q = "c=" + c.join(",") + "&t=" + tol.get() + "&s=" + soft.get() + "&p=" + spill.get() + "&bg=" + encodeURIComponent(pvBg.get());
+    try { const u = await loadBlob("/api/admin/chroma.jpg?" + q); if (pv.src) URL.revokeObjectURL(pv.src); pv.src = u; pvMsg.textContent = ""; }
+    catch (e) { pvMsg.textContent = "No camera picture for the preview right now."; }
+    pvBusy = false;
+  };
+  [tol.input, soft.input, spill.input, col, pvBg.sel].forEach(x => x.addEventListener("input", refreshPv));
+  pvBg.sel.addEventListener("change", refreshPv);
+  pvTimer = setInterval(refreshPv, 1500);
+  const calib = h("button", {class: "primary", onclick: () => run(async () => {
+    const r = await api("/api/admin/chroma/calibrate", {});
+    A = await api("/api/admin/settings", {event_cut: "green", chroma_color: r.color, chroma_tolerance: r.tolerance});
+    show();
+    return true;
+  }, "Green screen calibrated and saved")}, "Calibrate green screen");
+  const green = h("div", {class: "note"},
+    h("b", {}, "Green screen"),
+    h("p", {class: "hint"}, "1) Hang the green cloth flat, light it evenly (no strong shadows), and have people stand 1 to 2 meters in front of it. "
+      + "2) Make sure nobody is in the camera view, then press Calibrate: the booth measures the empty cloth and saves its color. "
+      + "3) Check the preview with a person, and fine-tune below. Green clothes will disappear too, so ask guests not to wear green."),
+    h("div", {class: "ctrl"}, calib, h("label", {class: "f", style: "margin:0"}, "Cloth color"), col),
+    tol.el, soft.el, spill.el, pvBg.el, pv, pvMsg);
+  const aiWarn = h("p", {class: "hint", style: "color:var(--bad)"}, "The cut-out program is not available on this PC (the webcam package or the model file is missing). Choose Green screen, or customers will not see the Background button.");
+  const sync = () => { green.style.display = cut.get() === "green" ? "" : "none"; aiWarn.style.display = cut.get() === "ai" && !bg.available ? "" : "none"; refreshPv(); };
+  cut.sel.addEventListener("change", sync);
+  const nameBox = fText("Name of your own background (empty = the file's name)", "", {max: 24, ph: "e.g. Event tarpaulin"});
   const el = h("div", {},
     h("div", {class: "grp"}, "Background changer"),
-    bg.available ? "" : h("p", {class: "hint", style: "color:var(--bad)"}, "Not available on this PC: the webcam package (OpenCV) or the cut-out model file is missing, so customers will not see the Background button."),
-    on.el,
-    h("p", {class: "hint"}, "The customer taps Background, picks one (plain colors, gradients, patterns, or yours), and sees it live. It works best with a plain wall and good light. Nothing is saved. Check = customers can pick it."),
-    grid, nameBox.el,
-    h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { if (!nameBox.get()) return toast("Type a name first", "bad"); file.click(); }}, "Browse for picture…"), file));
-  return {el, on, off: () => tiles.filter(t => !t.box.checked).map(t => t.name)};
+    on.el, cut.el, aiWarn, green, start.el,
+    h("p", {class: "hint"}, "The customer taps Background, picks one (studio, scenery, party, or yours), and sees it live. Nothing is saved. Check = customers can pick it."),
+    tiles.el, nameBox.el,
+    importButtons("background", nameBox, 1280, 960),
+    h("p", {class: "hint"}, "Browse a folder adds every PNG / JPG in it (up to 40), named after each file."));
+  sync();
+  return {el, on, off: tiles.off, patch: () => {
+    const c = rgbOf(col.value);
+    const p = {event_bg: on.get(), event_bg_off: tiles.off(), event_cut: cut.get(), event_bg_default: start.get(),
+      chroma_tolerance: tol.get(), chroma_softness: soft.get(), chroma_spill: spill.get()};
+    if (c && (c[0] !== st.chroma_color[0] || c[1] !== st.chroma_color[1] || c[2] !== st.chroma_color[2])) p.chroma_color = c;
+    return p;
+  }};
+}
+
+function frameControls(st) {
+  const pf = A.pframes || {own: [], builtin: [], captions: {}};
+  const opts = [["none", "No frame"]].concat(pf.builtin.map(n => ["g:" + n, n + (pf.captions[n] ? " (" + pf.captions[n] + ")" : "")]),
+    pf.own.map(n => ["o:" + n, n + " (yours)"]));
+  const start = fSel("Frame on every photo (for this event)", st.event_frame, opts);
+  const pick = fChk("Let the customer change the frame", st.event_frame_pick);
+  const text = fText("Words on the built-in frames (empty = each frame's own words)", st.event_frame_text, {max: 32, ph: "e.g. Happy 7th Birthday!"});
+  const events = pf.builtin.filter(n => pf.captions[n]), simple = pf.builtin.filter(n => !pf.captions[n]);
+  const tiles = pickTiles([{title: "Event frames", names: events, prefix: "g:"}, {title: "Simple frames", names: simple, prefix: "g:"},
+    {title: "Yours", names: pf.own, prefix: "o:", own: true}], st.event_frame_off,
+    id => "/api/admin/pframe/" + encodeURIComponent(id) + ".png", "/api/admin/pframe/remove");
+  const nameBox = fText("Name of your own frame (empty = the file's name)", "", {max: 24, ph: "e.g. Company party"});
+  const el = h("div", {},
+    h("div", {class: "grp"}, "Event frames"),
+    h("p", {class: "hint"}, "A frame is laid over each photo of the strip (birthday balloons, wedding gold lines, Christmas holly ...). The customer sees it live while posing. Sticker sheets have no frame."),
+    start.el, text.el, pick.el,
+    h("p", {class: "hint"}, "Check = customers can pick it. The frame chosen above is always used for new strips, even when it is unchecked here."),
+    tiles.el, nameBox.el,
+    importButtons("pframe", nameBox, 1400, 1400),
+    h("p", {class: "hint"}, "Your own frames must be PNG pictures with a see-through middle (where the photo shows). Browse a folder adds every PNG in it, named after each file."));
+  return {el, patch: () => ({event_frame: start.get(), event_frame_pick: pick.get(), event_frame_text: text.get(), event_frame_off: tiles.off()})};
 }
 
 function eventCard() {
@@ -340,11 +463,12 @@ function eventCard() {
   const ed = A.edition_locked ? {el: h("p", {class: "hint"}, "This copy was installed as: " + lockNames[A.edition_locked] + ". The type is fixed by the installer."), get: () => A.edition_locked}
     : fSel("What does this booth offer?", st.edition, [["friendship", "Friendship Receipt only (joke receipt with a photo)"],
     ["event", "Event type only (photo strip with several frames)"], ["both", "Both: the customer chooses"]]);
-  const nm = fText("Event name (printed on the strip; empty = business name)", st.event_name, {max: 40, ph: "e.g. Anna and Ben's wedding"});
+  const nm = fText("Event name (printed on the strip; empty = business name)", st.event_name, {max: 40, ph: "e.g. Wedding reception"});
   const tg = fText("Small line under the title (empty = the layout's own wording)", st.event_tagline, {max: 40, ph: ""});
   const ft = fText("Thank-you line at the bottom", st.event_footer, {max: 40, ph: "e.g. Salamat sa pagdalo!"});
   const off = new Set(st.event_templates_off || []);
   const bgSection = bgControls(st);
+  const pfSection = frameControls(st);
   const tpls = (A.event_templates || []).map(t => ({t, c: fChk(t.name + " (" + t.frames + (t.frames === 1 ? " photo)" : " photos)"), !off.has(t.id))}));
   return card("Booth type and event strips",
     ed.el,
@@ -353,11 +477,12 @@ function eventCard() {
     h("div", {class: "grp"}, "Layouts the customer can choose"),
     ...tpls.map(x => x.c.el),
     bgSection.el,
+    pfSection.el,
     h("div", {class: "ctrl"}, h("button", {class: "primary", onclick: () => {
       const offNow = tpls.filter(x => !x.c.get()).map(x => x.t.id);
       if (offNow.length >= tpls.length) { toast("Keep at least one layout on", "bad"); return; }
       saveSettings({edition: ed.get(), event_name: nm.get(), event_tagline: tg.get(), event_footer: ft.get(), event_templates_off: offNow,
-        event_bg: bgSection.on.get(), event_bg_off: bgSection.off()});
+        ...bgSection.patch(), ...pfSection.patch()});
     }}, "Save")));
 }
 

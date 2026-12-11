@@ -40,6 +40,8 @@ import printer as printer_mod  # noqa: E402
 import qr as qr_mod  # noqa: E402
 import receipt as R  # noqa: E402
 import segment as segment_mod  # noqa: E402
+import chroma as chroma_mod  # noqa: E402
+import photoframes as photoframes_mod  # noqa: E402
 import vision as vision_mod  # noqa: E402
 import aifun as aifun_mod  # noqa: E402
 
@@ -140,6 +142,7 @@ class Booth:
         self.companions = companions_mod.Store(self.dir / "companions")
         self.backgrounds = backdrops_mod.Store(self.dir / "backgrounds")
         self.segmenter = segment_mod.Segmenter()
+        self.pframes = photoframes_mod.Store(self.dir / "photoframes")
         self.picker = H.Picker(self.dir / "history.json")
         self.copy = copy_store or copy_share.CopyStore()
         self.preview = camera_mod.Preview(settings.get()["camera"]["source"], camera_opener)
@@ -189,6 +192,7 @@ class Booth:
         self.photo_full = None          # friendship mode: the whole picture with stickers, before zoom / move
         self.view = (1.0, 0.5, 0.5)     # friendship mode: (zoom, ox, oy)
         self.bg = "none"                # event mode: chosen background id ("none" = the real one)
+        self.pframe = "none"            # event mode: the event frame laid on each photo ("none" = no frame)
         self.strip_cache = None
         self.frame_i = 0                # event mode: which frame is being taken now
         self.companion = None           # name of the made-up companion stuck on a solo photo
@@ -424,6 +428,8 @@ class Booth:
                 out["frame_views"] = [list(v) for v in self.frames_view]
                 out["bg_on"] = self.bg_enabled(s)
                 out["bg"] = self.bg
+                out["pf_on"] = self.pf_enabled(s)
+                out["pf"] = self.pframe
                 out["smart_roast"] = False
                 out["copy_gif"] = True                 # the digital copy of a strip is a colour GIF of its photos
             out["can_start"] = (not s["require_coin"]) or cs["credit"] >= s["price_pesos"]
@@ -643,7 +649,8 @@ class Booth:
             self.frames_alpha = [None] * tpl["frames"]
             self.frames_full = [None] * tpl["frames"]
             self.frames_view = [(1.0, 0.5, event_mod.FIT_CENTER_Y)] * tpl["frames"]
-            self.bg = "none"
+            self.bg = self._start_bg(s)
+            self.pframe = self._start_frame(s, tpl)
             self.frame_i = 0
             self.state = "shoot"
             self._touch()
@@ -765,37 +772,88 @@ class Booth:
                 continue
         return placed, names
 
-    # -- event backgrounds ------------------------------------------------
+    # -- event backgrounds and frames ------------------------------------
     def bg_enabled(self, s=None) -> bool:
         s = s or self.settings.get()
-        return bool(s["event_bg"]) and self.segmenter.available()
+        if not s["event_bg"]:
+            return False
+        return s["event_cut"] == "green" or self.segmenter.available()
 
     def bg_items(self, s=None) -> list:
         s = s or self.settings.get()
         return backdrops_mod.items(self.backgrounds, s["event_bg_off"])
 
-    def _apply_bg(self, photo, alpha, bg_id=None):
-        """The person from `photo` on the chosen background."""
+    def _start_bg(self, s) -> str:
+        """The background a new strip starts with: the owner's pick, if it can be used."""
+        want = s["event_bg_default"]
+        if want != "none" and self.bg_enabled(s) and want in {i for i, _ in self.bg_items(s)}:
+            return want
+        return "none"
+
+    def pf_items(self, s=None) -> list:
+        s = s or self.settings.get()
+        return photoframes_mod.items(self.pframes, s["event_frame_off"])
+
+    def pf_allowed(self, tpl=None) -> bool:
+        """Sticker sheets are cut round / rounded, so a frame would be cut off: no frames there."""
+        tpl = tpl if tpl is not None else self.template
+        return bool(tpl) and tpl.get("style") != "sticker"
+
+    def pf_enabled(self, s=None) -> bool:
+        """The customer may change the frame of this strip."""
+        s = s or self.settings.get()
+        return bool(s["event_frame_pick"]) and self.pf_allowed()
+
+    def _start_frame(self, s, tpl) -> str:
+        want = s["event_frame"]
+        if want != "none" and self.pf_allowed(tpl):
+            ids = {i for i, _ in photoframes_mod.items(self.pframes)}       # the owner's default is used even if hidden from the picker
+            if want in ids:
+                return want
+        return "none"
+
+    def _framed(self, img, s=None):
+        """A cropped photo with the event frame on top."""
+        if self.pframe == "none":
+            return img
+        s = s or self.settings.get()
+        return photoframes_mod.apply(img, self.pframe, self.pframes, s["event_frame_text"])
+
+    def _view(self, i, s=None):
+        """Frame i as it goes on the strip: the customer's zoom / move, then the event frame."""
+        crop = crop_view(self.frames_full[i], event_mod.frame_aspect(self.template, i), self.frames_view[i])
+        return self._framed(crop, s)
+
+    def _cutout(self, img, s=None):
+        """(picture to use, person alpha) by the owner's method: the offline model, or the green screen."""
+        s = s or self.settings.get()
+        if s["event_cut"] == "green":
+            return chroma_mod.cut(img, chroma_mod.Params.from_settings(s))
+        return img, self.segmenter.alpha(img)
+
+    def _apply_bg(self, photo, cut, bg_id=None):
+        """The person from `photo` on the chosen background. cut = (picture, alpha) from _cutout."""
         bg_id = bg_id or self.bg
-        if bg_id == "none" or alpha is None:
+        if bg_id == "none" or cut is None:
             return photo
+        src, alpha = cut
         if bg_id == "blur":
             back = photo.filter(ImageFilter.GaussianBlur(max(6, photo.width / 40)))
         else:
             back = backdrops_mod.render(bg_id, photo.size, self.backgrounds)
-        return segment_mod.composite(photo, alpha, back)
+        return segment_mod.composite(src, alpha, back)
 
     def _render_frame(self, i):
-        """Frame i = camera picture + background + stickers. Caller holds the lock."""
+        """Frame i = camera picture + background + stickers (+ the event frame). Caller holds the lock."""
         raw = self.frames_raw[i]
-        alpha = self.frames_alpha[i]
-        if self.bg != "none" and alpha is None:
-            alpha = self.frames_alpha[i] = self.segmenter.alpha(raw)
-        photo = self._apply_bg(raw, alpha)
+        cut = self.frames_alpha[i]
+        if self.bg != "none" and cut is None:
+            cut = self.frames_alpha[i] = self._cutout(raw)
+        photo = self._apply_bg(raw, cut)
         placed = self.frames_stk[i] or []
         full = companions_mod.composite_many(photo, placed) if placed else photo
         self.frames_full[i] = full
-        return crop_view(full, event_mod.frame_aspect(self.template, i), self.frames_view[i])
+        return self._view(i)
 
     def set_background(self, bg_id):
         """Event mode: the customer picked a background. Photos already taken are redone with it."""
@@ -809,6 +867,21 @@ class Booth:
             for i, raw in enumerate(self.frames_raw):
                 if raw is not None:
                     self.frames[i] = self._render_frame(i)
+            self.strip_cache = None
+            self._touch()
+
+    def set_photo_frame(self, fid):
+        """Event mode: the customer picked an event frame. Photos already taken get it at once."""
+        s = self.settings.get()
+        with self.lock:
+            if self.mode != "event" or self.state not in ("shoot", "review") or not self.pf_enabled(s):
+                raise BoothError("Not now")
+            if str(fid) not in {i for i, _ in self.pf_items(s)}:
+                raise BoothError("That frame is not available")
+            self.pframe = str(fid)
+            for i, full in enumerate(self.frames_full):
+                if full is not None:
+                    self.frames[i] = self._view(i, s)
             self.strip_cache = None
             self._touch()
 
@@ -830,7 +903,7 @@ class Booth:
                         or self.frames_full[index] is None:
                     raise BoothError("Pick a photo")
                 self.frames_view[index] = view
-                self.frames[index] = crop_view(self.frames_full[index], event_mod.frame_aspect(self.template, index), view)
+                self.frames[index] = self._view(index)
                 self.strip_cache = None
             else:
                 if self.photo_full is None:
@@ -854,7 +927,7 @@ class Booth:
         if bg == "none" or self.mode != "event" or self.state != "shoot":
             return img
         try:
-            return self._apply_bg(img, self.segmenter.alpha(img), bg)
+            return self._apply_bg(img, self._cutout(img), bg)
         except Exception:                                  # noqa: BLE001
             return img                                     # a bad background never blanks the camera
 

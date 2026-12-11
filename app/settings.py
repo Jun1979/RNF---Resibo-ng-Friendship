@@ -44,6 +44,16 @@ DEFAULTS: dict = {
     "event_templates_off": [],    # template ids the owner switched off
     "event_bg": True,             # Event type: the customer may change the background (person cut-out)
     "event_bg_off": [],           # background names the owner switched off
+    "event_bg_default": "none",   # background each new strip starts with ("none" = the real one, "g:Beach", "o:<own>")
+    "event_cut": "ai",            # how the person is cut out: "ai" (offline model, any wall) or "green" (green screen cloth)
+    "chroma_color": [40, 170, 70],  # green screen: the cloth colour (set by Calibrate)
+    "chroma_tolerance": 50,       # green screen: 5-95, more = removes darker parts of the cloth too
+    "chroma_softness": 30,        # green screen: 0-100, width of the soft edge
+    "chroma_spill": 60,           # green screen: 0-100, how much green glow is taken off hair and shoulders
+    "event_frame": "none",        # event frame laid on each photo ("none", "g:Birthday", "o:<own>")
+    "event_frame_pick": True,     # the customer may change the frame
+    "event_frame_off": [],        # frame names the owner switched off
+    "event_frame_text": "",       # words on the built-in frames (empty = each frame's own words)
     "print_sticker_names": False,   # print a "Featuring: ..." line with the sticker names under the photo
     "accessories_enabled": True,  # hat, curly hair, band-aid, mustache ... stickers (both booth types)
     "layout": "short",
@@ -216,6 +226,34 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             if not isinstance(v, list) or len(v) > 60 or not all(isinstance(x, str) and 0 < len(x) <= 24 for x in v):
                 raise ValueError("event_bg_off: a list of background names")
             out[key] = sorted(set(v))
+        elif key == "event_frame_off":
+            if not isinstance(v, list) or len(v) > 80 or not all(isinstance(x, str) and 0 < len(x) <= 24 for x in v):
+                raise ValueError("event_frame_off: a list of frame names")
+            out[key] = sorted(set(v))
+        elif key in ("event_bg_default", "event_frame"):
+            if not isinstance(v, str) or not (v == "none" or v == "blur" and key == "event_bg_default"
+                                              or re.match(r"^[go]:[A-Za-z0-9][A-Za-z0-9 .'!-]{0,23}$", v)):
+                raise ValueError(f"{key}: none or a picked id")
+            out[key] = v
+        elif key == "event_cut":
+            if v not in ("ai", "green"):
+                raise ValueError("event_cut: ai or green")
+            out[key] = v
+        elif key == "chroma_color":
+            if not isinstance(v, list) or len(v) != 3 or not all(isinstance(x, int) and not isinstance(x, bool) and 0 <= x <= 255 for x in v):
+                raise ValueError("chroma_color: three numbers 0-255")
+            import chroma
+            if not chroma.usable(v):
+                raise ValueError("chroma_color: that is not a green or blue screen colour")
+            out[key] = list(v)
+        elif key == "chroma_tolerance":
+            out[key] = _int(v, key, 5, 95)
+        elif key in ("chroma_softness", "chroma_spill"):
+            out[key] = _int(v, key, 0, 100)
+        elif key == "event_frame_text":
+            if not isinstance(v, str) or len(v) > 32 or any(ord(c) < 32 for c in v):
+                raise ValueError("event_frame_text: up to 32 letters")
+            out[key] = " ".join(v.split())
         elif key == "sticker_dress":
             if not isinstance(v, list) or len(v) > 80 or not all(isinstance(x, str) and 0 < len(x) <= 24 for x in v):
                 raise ValueError("sticker_dress: a list of sticker names")
@@ -243,7 +281,7 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             if v not in ("small", "normal", "large"):
                 raise ValueError("receipt_font: small, normal or large")
             out[key] = v
-        elif key in ("stickers_enabled", "companion_builtin", "accessories_enabled", "print_sticker_names", "event_bg", "win_fullscreen", "win_autostart", "watchdog_enabled"):
+        elif key in ("stickers_enabled", "companion_builtin", "accessories_enabled", "print_sticker_names", "event_bg", "event_frame_pick", "win_fullscreen", "win_autostart", "watchdog_enabled"):
             out[key] = _bool(v, key)
         elif key == "item_one_line":
             out[key] = _bool(v, key)

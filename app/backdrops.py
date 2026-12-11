@@ -1,7 +1,7 @@
 """Backgrounds the customer can pick in the Event booth (the person is cut out and put on top).
 
-Built-in ones are drawn in code (plain colours, gradients, patterns): there are no picture files to ship,
-so nothing is "pre-loaded" and nothing is copyrighted. The owner can add backgrounds of their own
+Built-in ones are drawn in code (studio backdrops, plain colours, gradients, scenery, party scenes, patterns; see
+scenery.py): there are no picture files to ship, so nothing is "pre-loaded" and nothing is copyrighted. The owner can add backgrounds of their own
 (admin screen). Ids: "none" (keep the real background), "blur", "g:<name>" built-in, "o:<name>" owner's.
 """
 from __future__ import annotations
@@ -10,13 +10,17 @@ import io
 import math
 import random
 import re
+import threading
+from collections import OrderedDict
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
+import scenery
+
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .'!-]{0,23}$")
-MAX_OWN = 12
+MAX_OWN = 40
 MAX_BYTES = 2_400_000
 SPECIAL = [("none", "My own background"), ("blur", "Blurred")]
 
@@ -98,15 +102,53 @@ def _grid(d, size):
         d.line([0, y, w, y], fill=(120, 90, 220), width=max(2, w // 300))
 
 
-BUILTIN = {
+COLORS = {
     "White": _solid((255, 255, 255)), "Sky Blue": _solid((150, 205, 245)), "Bubblegum": _solid((255, 170, 205)),
     "Mint": _solid((165, 230, 205)), "Sunshine": _solid((255, 220, 90)), "Midnight": _solid((28, 34, 70)),
     "Sunset": _grad((255, 170, 70), (170, 60, 140)), "Ocean": _grad((120, 210, 240), (20, 80, 160)),
     "Candy": _grad((255, 190, 225), (150, 190, 255)),
+}
+PATTERNS = {
     "Polka Dots": _pattern((255, 120, 150), _dots), "Stripes": _pattern((90, 170, 235), _stripes),
     "Checker": _pattern((250, 190, 70), _checker), "Confetti": _pattern((250, 246, 238), _confetti),
     "Sunburst": _pattern((255, 190, 70), _sunburst), "Disco Grid": _pattern((30, 20, 70), _grid),
 }
+# group name shown on the customer's tabs -> backgrounds in it (the order is the order on screen)
+GROUPS = {
+    "Clean": {**scenery.CLEAN, **COLORS},
+    "Scenery": scenery.SCENERY,
+    "Party": {**scenery.PARTY, **PATTERNS},
+}
+BUILTIN = {n: f for g in GROUPS.values() for n, f in g.items()}
+GROUP_OF = {n: g for g, items_ in GROUPS.items() for n in items_}
+OWN_GROUP = "Yours"
+
+_cache: "OrderedDict[tuple, Image.Image]" = OrderedDict()
+_cache_lock = threading.Lock()
+CACHE_MAX = 24             # drawn scenes are kept (a scene takes 20-200 ms to draw; the live preview needs it 10x a second)
+
+
+def _cached(key, make):
+    with _cache_lock:
+        img = _cache.get(key)
+        if img is not None:
+            _cache.move_to_end(key)
+            return img.copy()
+    img = make()
+    with _cache_lock:
+        _cache[key] = img
+        while len(_cache) > CACHE_MAX:
+            _cache.popitem(last=False)
+    return img.copy()
+
+
+def name_from_file(filename: str) -> str:
+    """A tidy background / frame name from a file name ("my_beach-2.png" -> "my beach-2"), or "" if nothing is left."""
+    stem = str(filename).replace("\\", "/").rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    stem = re.sub(r"[_]+", " ", stem)
+    stem = re.sub(r"[^A-Za-z0-9 .'!-]", "", stem)
+    stem = " ".join(stem.split()).strip(" .'!-")
+    return stem[:24].strip(" .'!-")
 
 
 class Store:
@@ -124,7 +166,7 @@ class Store:
         name = " ".join(str(name).split())
         if not NAME_RE.match(name):
             raise ValueError("name: letters, numbers and spaces only (max 24)")
-        if name in BUILTIN or name in dict(SPECIAL).values():
+        if name.casefold() in {n.casefold() for n in BUILTIN} or name.casefold() in {n.casefold() for _, n in SPECIAL}:
             raise ValueError("that name is already used by a built-in background")
         if len(raw) > MAX_BYTES:
             raise ValueError("picture is too big (max 2.4 MB)")
@@ -170,13 +212,26 @@ def items(store: Store | None, off=()) -> list[tuple[str, str]]:
     return out
 
 
+def group_of(bg_id: str) -> str:
+    """Which tab the customer finds a background on."""
+    kind, _, name = bg_id.partition(":")
+    if kind == "o":
+        return OWN_GROUP
+    return GROUP_OF.get(name, "Clean")
+
+
 def render(bg_id: str, size: tuple[int, int], store: Store | None = None) -> Image.Image:
     """The backdrop picture at `size` (cover-fitted for the owner's pictures)."""
     kind, _, name = bg_id.partition(":")
+    size = (int(size[0]), int(size[1]))
     if kind == "g" and name in BUILTIN:
-        return BUILTIN[name](size)
+        return _cached(("g", name, size), lambda: BUILTIN[name](size))
     if kind == "o" and store is not None and name in store.names():
-        return ImageOps.fit(store.load(name), size, Image.LANCZOS)
+        try:
+            stamp = (store.dir / (name + ".jpg")).stat().st_mtime_ns
+        except OSError:
+            stamp = 0
+        return _cached(("o", str(store.dir), name, stamp, size), lambda: ImageOps.fit(store.load(name), size, Image.LANCZOS))
     raise LookupError("no such background")
 
 

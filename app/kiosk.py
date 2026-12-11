@@ -38,6 +38,8 @@ import booth as booth_mod  # noqa: E402
 import camera as camera_mod  # noqa: E402
 import accessories as accessories_mod  # noqa: E402
 import backdrops as backdrops_mod  # noqa: E402
+import chroma as chroma_mod  # noqa: E402
+import photoframes as photoframes_mod  # noqa: E402
 import companions as companions_mod  # noqa: E402
 import copy_share  # noqa: E402
 import humor as H  # noqa: E402
@@ -279,14 +281,50 @@ class App:
     def backgrounds_list(self) -> dict:
         s = self.settings.get()
         b = self.booth
-        return {"enabled": b.bg_enabled(s), "current": b.bg, "items": [{"id": i, "name": n} for i, n in b.bg_items(s)]}
+        items = [{"id": i, "name": n, "group": backdrops_mod.group_of(i)} for i, n in b.bg_items(s)]
+        order = [g for g in list(backdrops_mod.GROUPS) + [backdrops_mod.OWN_GROUP] if any(it["group"] == g for it in items)]
+        return {"enabled": b.bg_enabled(s), "current": b.bg, "items": items, "groups": order}
 
     def background_png(self, bg_id: str, admin: bool = False) -> bytes:
         b = self.booth
         if bg_id not in {i for i, _ in (backdrops_mod.items(b.backgrounds) if admin else b.bg_items())}:
             raise LookupError("no such background")
         buf = io.BytesIO()
-        backdrops_mod.thumb(bg_id, b.backgrounds).save(buf, "PNG")
+        backdrops_mod.thumb(bg_id, b.backgrounds, (240, 180)).save(buf, "PNG")
+        return buf.getvalue()
+
+    def frames_list(self) -> dict:
+        s = self.settings.get()
+        b = self.booth
+        items = [{"id": i, "name": n, "group": photoframes_mod.group_of(i) if i != "none" else "Simple"} for i, n in b.pf_items(s)]
+        order = [g for g in ("Events", "Simple", photoframes_mod.OWN_GROUP) if any(it["group"] == g for it in items)]
+        return {"enabled": b.pf_enabled(s), "current": b.pframe, "items": items, "groups": order}
+
+    def frame_png(self, fid: str, admin: bool = False) -> bytes:
+        b = self.booth
+        s = self.settings.get()
+        if fid not in {i for i, _ in (photoframes_mod.items(b.pframes) if admin else b.pf_items(s))}:
+            raise LookupError("no such frame")
+        buf = io.BytesIO()
+        photoframes_mod.thumb(fid, b.pframes, (240, 180), s["event_frame_text"]).save(buf, "PNG")
+        return buf.getvalue()
+
+    def frame_live_png(self, fid: str, aspect: str) -> bytes:
+        """The frame alone (see-through PNG) in the shape of the photo being taken, laid over the live camera."""
+        b = self.booth
+        s = self.settings.get()
+        if fid != b.pframe or fid == "none":
+            raise LookupError("no such frame")
+        try:
+            a = float(aspect)
+        except ValueError:
+            raise LookupError("bad shape") from None
+        if not 0.3 <= a <= 3.5:
+            raise LookupError("bad shape")
+        w, h = (720, max(8, int(720 / a))) if a >= 1 else (max(8, int(720 * a)), 720)
+        over = photoframes_mod.render(fid, (w, h), b.pframes, s["event_frame_text"])
+        buf = io.BytesIO()
+        over.save(buf, "PNG")
         return buf.getvalue()
 
     def kiosk_post(self, name: str, body: dict) -> dict:
@@ -305,6 +343,8 @@ class App:
             b.retake(body.get("index"))
         elif name == "background":
             b.set_background(body.get("id"))
+        elif name == "pframe":
+            b.set_photo_frame(body.get("id"))
         elif name == "reframe":
             b.reframe(body.get("z"), body.get("ox"), body.get("oy"), body.get("index"))
         elif name == "print":
@@ -364,7 +404,10 @@ class App:
             "companions": {"own": self.booth.companions.names(), "builtin": list(companions_mod.BUILTIN),
                            "accessories": list(accessories_mod.BUILTIN)},
             "backgrounds": {"available": self.booth.segmenter.available(), "own": self.booth.backgrounds.names(),
-                            "builtin": list(backdrops_mod.BUILTIN)},
+                            "builtin": list(backdrops_mod.BUILTIN),
+                            "groups": {g: list(v) for g, v in backdrops_mod.GROUPS.items()}},
+            "pframes": {"own": self.booth.pframes.names(), "builtin": list(photoframes_mod.BUILTIN),
+                        "captions": {n: v[1] for n, v in photoframes_mod.BUILTIN.items()}},
             "counters": self.booth.counters.snapshot(),
             "coin": {"credit": self.booth.coin.state()["credit"],
                      "total_pesos": self.booth.coin.total_pesos,
@@ -457,6 +500,63 @@ class App:
             raise ValueError("could not read the file") from None
         self.booth.backgrounds.add(str(body.get("name", "")), raw)
         return self.admin_state()
+
+    def admin_pframe_add(self, body: dict) -> dict:
+        try:
+            raw = base64.b64decode(str(body.get("data_b64", "")), validate=True)
+        except Exception:      # noqa: BLE001
+            raise ValueError("could not read the file") from None
+        self.booth.pframes.add(str(body.get("name", "")), raw)
+        return self.admin_state()
+
+    def admin_pframe_remove(self, body: dict) -> dict:
+        self.booth.pframes.remove(str(body.get("name", "")))
+        return self.admin_state()
+
+    def admin_chroma_calibrate(self, body: dict) -> dict:
+        """Look at the EMPTY green cloth now and return its colour and a tolerance (not saved: the owner presses Save)."""
+        try:
+            frame = self.booth.preview.frame()
+        except camera_mod.CameraError as e:
+            raise ValueError(str(e)) from None
+        try:
+            return chroma_mod.calibrate(frame)
+        except chroma_mod.CalibrationError as e:
+            raise ValueError(str(e)) from None
+
+    def admin_chroma_preview(self, q: dict) -> bytes:
+        """The camera picture keyed with the values on the admin screen (not saved yet), on a checkerboard or a background."""
+        def num(k, lo, hi, dflt):
+            try:
+                v = int(q.get(k, [str(dflt)])[0])
+            except ValueError:
+                return dflt
+            return min(hi, max(lo, v))
+        s = self.settings.get()
+        try:
+            color = [int(x) for x in q.get("c", [""])[0].split(",")]
+        except ValueError:
+            color = []
+        if not chroma_mod.usable(color):
+            color = s["chroma_color"]
+        p = chroma_mod.Params(tuple(color), num("t", 5, 95, s["chroma_tolerance"]), num("s", 0, 100, s["chroma_softness"]),
+                              num("p", 0, 100, s["chroma_spill"]))
+        try:
+            frame = self.booth.preview.frame().convert("RGB")
+        except camera_mod.CameraError as e:
+            raise ValueError(str(e)) from None
+        frame.thumbnail((640, 480))
+        bg_id = q.get("bg", ["none"])[0]
+        if bg_id.startswith(("g:", "o:")):
+            try:
+                back = backdrops_mod.render(bg_id, frame.size, self.booth.backgrounds)
+            except (LookupError, OSError):
+                back = chroma_mod.checker(frame.size)
+        else:
+            back = chroma_mod.checker(frame.size)
+        src, a = chroma_mod.cut(frame, p)
+        import segment as segment_mod
+        return camera_mod.to_jpeg(segment_mod.composite(src, a, back), 82, 640)
 
     def admin_background_remove(self, body: dict) -> dict:
         self.booth.backgrounds.remove(str(body.get("name", "")))
@@ -763,6 +863,7 @@ ADMIN_POST = {
     "settings": "admin_settings", "logo": "admin_logo", "logo/clear": "admin_logo_clear",
     "companion/add": "admin_companion_add", "companion/remove": "admin_companion_remove",
     "background/add": "admin_background_add", "background/remove": "admin_background_remove",
+    "pframe/add": "admin_pframe_add", "pframe/remove": "admin_pframe_remove", "chroma/calibrate": "admin_chroma_calibrate",
     "printer/test": "admin_printer_test", "printer/receipt": "admin_receipt_test",
     "coin/simulate": "admin_coin_simulate", "coin/refund": "admin_coin_refund",
     "hotspot/apply": "admin_hotspot", "counters": "admin_counters_reset", "restart": "admin_restart",
@@ -772,7 +873,7 @@ ADMIN_POST = {
 }
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
-KIOSK_POST = ("start", "mode", "template", "people", "capture", "retake", "background", "reframe", "print", "copy", "end", "ping",
+KIOSK_POST = ("start", "mode", "template", "people", "capture", "retake", "background", "pframe", "reframe", "print", "copy", "end", "ping",
               "ai_pick", "ai_back", "ai_agree", "ai_retry", "ai_plain")
 
 
@@ -887,6 +988,13 @@ def make_handler(app: App, allowed_hosts: set):
                     return self._json(200, app.backgrounds_list())
                 if p.startswith("/api/kiosk/background/") and p.endswith(".png"):
                     return self._send(200, app.background_png(unquote(p[len("/api/kiosk/background/"):-4])), "image/png")
+                if p == "/api/kiosk/frames":
+                    return self._json(200, app.frames_list())
+                if p.startswith("/api/kiosk/pframe/") and p.endswith(".png"):
+                    return self._send(200, app.frame_png(unquote(p[len("/api/kiosk/pframe/"):-4])), "image/png")
+                if p.startswith("/api/kiosk/pframe_live/") and p.endswith(".png"):
+                    aspect = parse_qs(url.query).get("a", [""])[0]
+                    return self._send(200, app.frame_live_png(unquote(p[len("/api/kiosk/pframe_live/"):-4]), aspect), "image/png")
                 if p == "/api/kiosk/stickers":
                     return self._json(200, app.stickers_list())
                 if p.startswith("/api/kiosk/sticker/") and p.endswith(".png"):
@@ -911,6 +1019,10 @@ def make_handler(app: App, allowed_hosts: set):
                         return self._send(200, buf.getvalue(), "image/png")
                     if p.startswith("/api/admin/background/") and p.endswith(".png"):
                         return self._send(200, app.background_png(unquote(p[len("/api/admin/background/"):-4]), admin=True), "image/png")
+                    if p.startswith("/api/admin/pframe/") and p.endswith(".png"):
+                        return self._send(200, app.frame_png(unquote(p[len("/api/admin/pframe/"):-4]), admin=True), "image/png")
+                    if p == "/api/admin/chroma.jpg":
+                        return self._send(200, app.admin_chroma_preview(parse_qs(url.query)), "image/jpeg")
                     if p == "/api/admin/logo.png":
                         return self._send(200, app.admin_logo_png(), "image/png")
                     if p == "/api/admin/camera.jpg":
@@ -954,7 +1066,8 @@ def make_handler(app: App, allowed_hosts: set):
                 n = int(self.headers.get("Content-Length", "0"))
             except ValueError:
                 return self._json(400, {"error": "bad length"})
-            limit = MAX_LOGO_BODY if p in ("/api/admin/logo", "/api/admin/companion/add", "/api/admin/background/add") else MAX_BODY
+            limit = MAX_LOGO_BODY if p in ("/api/admin/logo", "/api/admin/companion/add", "/api/admin/background/add",
+                                           "/api/admin/pframe/add") else MAX_BODY
             if n < 0 or n > limit:
                 self.close_connection = True
                 return self._json(413, {"error": "file too big"})

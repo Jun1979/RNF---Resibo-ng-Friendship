@@ -162,6 +162,18 @@ body.portrait .people{grid-template-columns:repeat(2,1fr)}
   background:rgba(255,255,255,.94);color:var(--ink);box-shadow:none;font-size:clamp(14px,2.6vmin,24px)}
 #bgBtn{position:absolute;right:2.5vmin;top:10vmin;z-index:4;padding:1.4vmin 3vmin;min-height:0;min-width:0;
   background:rgba(255,255,255,.94);color:var(--ink);box-shadow:none;font-size:clamp(14px,2.6vmin,24px)}
+#pfBtn{position:absolute;right:2.5vmin;top:17.5vmin;z-index:4;padding:1.4vmin 3vmin;min-height:0;min-width:0;
+  background:rgba(255,255,255,.94);color:var(--ink);box-shadow:none;font-size:clamp(14px,2.6vmin,24px)}
+#pfLive{position:absolute;display:none;z-index:3;pointer-events:none;-webkit-user-drag:none}
+#tray .tabs{display:flex;gap:1.2vmin;justify-content:center;flex-wrap:wrap}
+#tray .tabs[hidden],#tray .pager[hidden]{display:none!important}
+#tray .tab{appearance:none;border:0;border-radius:99px;padding:1.3vmin 3.4vmin;font:inherit;font-weight:800;font-size:clamp(15px,2.8vmin,26px);
+  background:#eef2f7;color:var(--ink);cursor:pointer;min-height:7vmin}
+#tray .tab.on{background:var(--blue);color:#fff}
+#tray .items.big .it{width:21vmin;font-size:clamp(13px,2.3vmin,21px);font-weight:700;padding:1.2vmin}
+#tray .items.big .it img{width:19vmin;height:14.2vmin;object-fit:cover;border-radius:1vmin;background:#e9eef5}
+#tray .pager{display:flex;align-items:center;justify-content:center;gap:2.4vmin;font-weight:700;font-size:clamp(14px,2.6vmin,24px)}
+#tray .pager .btn{min-width:24vmin;min-height:8vmin;padding:1vmin 3vmin;font-size:clamp(15px,2.8vmin,26px)}
 #tray{position:absolute;inset:0;z-index:20;display:none;align-items:flex-end;justify-content:center;background:rgba(8,20,38,.5)}
 #tray.on{display:flex}
 #tray .sheet{background:#fff;color:var(--ink);width:100%;max-height:78%;border-radius:3vmin 3vmin 0 0;padding:2.4vmin 3vmin 2.8vmin;display:flex;flex-direction:column;gap:1.6vmin;align-items:stretch}
@@ -357,6 +369,8 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
     <div id="stkTip"></div>
     <button class="btn" id="addStk" style="display:none">+ Sticker</button>
     <button class="btn" id="bgBtn" style="display:none">Background</button>
+    <button class="btn" id="pfBtn" style="display:none">Frame</button>
+    <img id="pfLive" alt="">
     <div id="count"></div>
     <div id="shootTip">Smile! Look at the camera</div>
     <div class="aiNote" id="aiNoteShoot"></div>
@@ -385,6 +399,7 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
       <button class="btn alt" id="aiQrBtn" style="display:none">Scan QR to get it on your phone</button>
       <button class="btn ghost" id="aiAgainBtn" style="display:none">New AI picture</button>
       <button class="btn ghost" id="bgBtn2" style="display:none">Change background</button>
+      <button class="btn ghost" id="pfBtn2" style="display:none">Change frame</button>
       <button class="btn ghost" id="retakeBtn">Retake <span id="retakeLeft"></span></button>
       <div class="aiNote" id="aiNoteReview"></div>
     </div>
@@ -419,7 +434,9 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
   <div class="bar"><span>Simulated receipt (no printer connected)</span><button class="btn" id="simClose">Close</button></div>
   <div class="scroll"><img id="simImg" alt="receipt"></div>
 </div>
-<div id="tray"><div class="sheet"><h3 id="trayTitle"></h3><div id="trayBody"></div><button class="btn" id="trayClose">Done</button></div></div>
+<div id="tray"><div class="sheet"><h3 id="trayTitle"></h3><div class="tabs" id="trayTabs" hidden></div><div id="trayBody"></div>
+  <div class="pager" id="trayPager" hidden><button class="btn ghost" id="trayPrev">&lsaquo; Previous</button><span id="trayPageNo"></span><button class="btn" id="trayNext">More &rsaquo;</button></div>
+  <button class="btn" id="trayClose">Done</button></div></div>
 <div id="banner" role="alert"></div>
 <div id="flash"></div>
 <div id="wait"><h2>One moment...</h2></div>
@@ -594,6 +611,7 @@ function render(){
   $("aiAgainBtn").style.display = ai && S.state === "review" && !S.ai.plain && S.ai.tries_left > 0 ? "" : "none";
   $("aiAgainBtn").textContent = "New AI picture" + (S.ai && S.ai.tries_left > 1 ? " (" + S.ai.tries_left + ")" : "");
   $("bgBtn2").style.display = S.mode === "event" && S.bg_on && S.state === "review" ? "" : "none";
+  $("pfBtn2").style.display = S.mode === "event" && S.pf_on && S.state === "review" ? "" : "none";
   $("retakeLeft").textContent = S.retakes_left > 1 ? "(" + S.retakes_left + ")" : "";
   $("copyBtn").style.display = S.copy_enabled ? "" : "none";
   $("copyBtn").textContent = "Get your colored copy on your phone";
@@ -672,13 +690,20 @@ function camRect(){                 // where the (contain-fitted) camera picture
 /* event: show the part of the picture the chosen frame keeps (the rest is cut on the strip) */
 function placeGuide(){
   const g = $("guide"), fa = S && S.mode === "event" && shown === "shoot" ? Number(S.frame_aspect) : 0;
-  if (!fa){ g.style.display = "none"; return; }
+  const pf = $("pfLive");
+  if (!fa){ g.style.display = "none"; pf.style.display = "none"; return; }
   const r = camRect(), ar = r.w / r.h;
   let w = r.w, h = r.h, x = r.x, y = r.y;
   if (fa > ar){ h = r.w / fa; y = r.y + (r.h - h) * 0.4; }          // 0.4 = same vertical bias as the print crop
   else { w = r.h * fa; x = r.x + (r.w - w) / 2; }
+  const box = "left:" + x + "px;top:" + y + "px;width:" + w + "px;height:" + h + "px";
+  if (S.pf && S.pf !== "none"){                                       // the event frame, laid over the live picture
+    const src = "/api/kiosk/pframe_live/" + encodeURIComponent(S.pf) + ".png?a=" + fa.toFixed(4);
+    if (pf.dataset.src !== src){ pf.dataset.src = src; pf.src = src; }
+    pf.style.cssText = "display:block;" + box;
+  } else pf.style.display = "none";
   if (Math.abs(w - r.w) < 2 && Math.abs(h - r.h) < 2){ g.style.display = "none"; return; }   // nothing is cut
-  g.style.cssText = "display:block;left:" + x + "px;top:" + y + "px;width:" + w + "px;height:" + h + "px";
+  g.style.cssText = "display:block;" + box;
 }
 addEventListener("resize", placeGuide);
 $("cam").addEventListener("load", placeGuide);
@@ -780,6 +805,7 @@ function updateStkUi(){
   const on = S && S.stickers_on && stkItems.length > 0;
   $("addStk").style.display = on && !counting && stk.length < (S.mode === "event" ? 12 : 6) ? "" : "none";
   $("bgBtn").style.display = S && S.mode === "event" && S.bg_on && !counting ? "" : "none";
+  $("pfBtn").style.display = S && S.mode === "event" && S.pf_on && !counting ? "" : "none";
   $("stkTip").textContent = on && !counting ? "Drag a sticker where you want it. Swipe it away to remove it. Pinch to resize, twist to turn (or use the mouse wheel; Shift + wheel turns; drag the round handle)." : "";
 }
 async function initShoot(){
@@ -798,6 +824,7 @@ async function initShoot(){
 }
 /* ---- tray: pick a sticker or a background (a big sheet from the bottom) ---- */
 function openTray(title, groups){
+  pick = null; $("trayTabs").hidden = true; $("trayPager").hidden = true;
   $("trayTitle").textContent = title;
   $("trayBody").replaceChildren(...groups.flatMap(g => {
     const out = [];
@@ -813,7 +840,48 @@ function openTray(title, groups){
   }));
   $("tray").classList.add("on"); act2ping();
 }
-function closeTray(){ $("tray").classList.remove("on"); }
+function closeTray(){ $("tray").classList.remove("on"); pick = null; }
+/* a long list (backgrounds, frames): tabs for the groups and pages of 12 big buttons, like the AI picks */
+const PICK_PAGE = 12;
+let pick = null;                    // {title, items:[{id,name,group}], groups, current, src(it), onPick(it), tab, page}
+function openPicker(o){
+  pick = Object.assign({page: 0}, o);
+  const cur = o.items.find(it => it.id === o.current);
+  pick.tab = o.startTab || (cur ? cur.group : (o.groups[0] || ""));
+  if (cur && cur.group === pick.tab && o.groups.length){   // open on the page that shows the current pick
+    const list = o.items.filter(it => it.group === pick.tab);
+    pick.page = Math.floor(Math.max(0, list.indexOf(cur)) / PICK_PAGE);
+  }
+  drawPicker();
+  $("tray").classList.add("on"); act2ping();
+}
+function drawPicker(){
+  const p = pick; if (!p) return;
+  $("trayTitle").textContent = p.title;
+  const tabs = $("trayTabs");
+  tabs.hidden = p.groups.length < 2;
+  tabs.replaceChildren(...p.groups.map(g => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "tab" + (g === p.tab ? " on" : ""); b.textContent = g;
+    b.onclick = () => { p.tab = g; p.page = 0; act2ping(); drawPicker(); }; return b;
+  }));
+  const list = p.groups.length > 1 ? p.items.filter(it => it.group === p.tab) : p.items;
+  const pages = Math.max(1, Math.ceil(list.length / PICK_PAGE));
+  p.page = Math.min(Math.max(0, p.page), pages - 1);
+  const box = document.createElement("div"); box.className = "items big";
+  list.slice(p.page * PICK_PAGE, (p.page + 1) * PICK_PAGE).forEach(it => {
+    const b = document.createElement("button"); b.className = "it" + (it.id === p.current ? " cur" : ""); b.type = "button";
+    const im = new Image(); im.src = p.src(it); im.alt = ""; im.draggable = false; im.loading = "lazy";
+    const t = document.createElement("span"); t.textContent = it.name;
+    b.append(im, t); b.onclick = () => { closeTray(); p.onPick(it); }; box.append(b);
+  });
+  $("trayBody").replaceChildren(box);
+  $("trayPager").hidden = pages < 2;
+  $("trayPageNo").textContent = (p.page + 1) + " / " + pages;
+  $("trayPrev").disabled = p.page === 0;
+  $("trayNext").disabled = p.page >= pages - 1;
+}
+$("trayPrev").onclick = () => { if (pick){ pick.page--; act2ping(); drawPicker(); } };
+$("trayNext").onclick = () => { if (pick){ pick.page++; act2ping(); drawPicker(); } };
 $("trayClose").onclick = closeTray;
 $("addStk").onclick = () => {
   if (!stkItems.length) return;
@@ -826,10 +894,18 @@ $("addStk").onclick = () => {
 async function pickBackground(){
   let j; try { j = await api("/api/kiosk/backgrounds"); } catch (e) { banner(e.message); return; }
   if (!j.enabled) return;
-  openTray("Pick a background", [{name: "", items: j.items.map(it => ({name: it.name, src: "/api/kiosk/background/" + encodeURIComponent(it.id) + ".png", cur: it.id === j.current,
-    pick: () => act("background", {id: it.id})}))}]);
+  openPicker({title: "Pick a background", items: j.items, groups: j.groups || [], current: j.current,
+    src: it => "/api/kiosk/background/" + encodeURIComponent(it.id) + ".png", onPick: it => act("background", {id: it.id})});
 }
 $("bgBtn").onclick = pickBackground; $("bgBtn2").onclick = pickBackground;
+async function pickFrame(){
+  let j; try { j = await api("/api/kiosk/frames"); } catch (e) { banner(e.message); return; }
+  if (!j.enabled) return;
+  openPicker({title: "Pick a frame", items: j.items, groups: j.groups || [], current: j.current,
+    startTab: j.current === "none" ? (j.groups || [])[0] : null,       // no frame yet: show the event frames first
+    src: it => "/api/kiosk/pframe/" + encodeURIComponent(it.id) + ".png", onPick: it => act("pframe", {id: it.id})});
+}
+$("pfBtn").onclick = pickFrame; $("pfBtn2").onclick = pickFrame;
 /*CAMWATCH*/
 /* ---- camera watch: if no picture arrives, say so, keep retrying, and let the owner reach admin ---- */
 let camT = null, camFixN = 0;
@@ -979,7 +1055,7 @@ let evSig = "";
 function buildEvFrames(){
   if (S.mode !== "event") return;
   const box = $("evFrames");
-  const sig = S.frame_ready.join(",") + "|" + S.retakes_left + "|" + S.bg + "|" + JSON.stringify(S.frame_views || []);
+  const sig = S.frame_ready.join(",") + "|" + S.retakes_left + "|" + S.bg + "|" + S.pf + "|" + JSON.stringify(S.frame_views || []);
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
   box.replaceChildren(...S.frame_ready.map((ok, i) => {
