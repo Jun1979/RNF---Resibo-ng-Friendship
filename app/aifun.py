@@ -35,7 +35,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 PROVIDERS = ("gemini", "openai", "mock")
 PROVIDER_LABEL = {"gemini": "Gemini (Google)", "openai": "GPT Image (OpenAI)", "mock": "Test picture (no internet)"}
-PROVIDER_MODEL = {"gemini": "gemini-3.1-flash-image", "openai": "gpt-image-1-mini", "mock": "mock"}
+PROVIDER_MODEL = {"gemini": "gemini-3.1-flash-image", "openai": "gpt-image-2.5-sunburst", "mock": "mock"}
 PROVIDER_URL = {"gemini": "https://generativelanguage.googleapis.com", "openai": "https://api.openai.com"}
 HOSTS = {"gemini": "generativelanguage.googleapis.com", "openai": "api.openai.com"}
 QUALITIES = ("low", "medium", "high")
@@ -51,6 +51,87 @@ GEMINI_SIZES = ("512", "1K")
 SIZE_LABEL = {"512": "0.5K", "1K": "1K"}
 QUOTA_MSG = ("Google refused: the quota is used up (429). These picture models have no free use, so the Google project "
              "of this key needs billing turned on (Google AI Studio, Billing). Then try again.")
+
+
+# OpenAI picture models the owner can pick (OpenAI docs read Dec 11, 2026; the gpt-image-1 family was shut down
+# Oct 23, 2026 and OpenAI now answers "model ... does not exist" for gpt-image-1-mini). OpenAI bills by tokens, not
+# per picture, so these are ESTIMATES for one 1024x1024 picture from one photo: output tokens at $30 per million
+# (low 196, medium 439, high 1756 tokens, a public Sep 2026 measurement for 2.5) plus about $0.008 for the photo and
+# the words. 2.6 has the same token rates but no published per-picture numbers, so no price is shown for it.
+OPENAI_MODELS = (
+    {"id": "gpt-image-2.5-sunburst", "label": "GPT Image 2.5 Sunburst (best at keeping faces)",
+     "usd": {"low": 0.014, "medium": 0.021, "high": 0.061}},
+    {"id": "gpt-image-2.5-flare", "label": "GPT Image 2.5 Flare (faster)",
+     "usd": {"low": 0.014, "medium": 0.021, "high": 0.061}},
+    {"id": "gpt-image-2.6-sunburst", "label": "GPT Image 2.6 Sunburst (newest)", "usd": None},
+    {"id": "gpt-image-2.6-flare", "label": "GPT Image 2.6 Flare (newest, faster)", "usd": None},
+)
+# Names OpenAI has shut down. A booth that saved one of these quietly uses the default instead.
+OPENAI_RETIRED = ("gpt-image-1", "gpt-image-1-mini", "dall-e-2", "dall-e-3")
+OPENAI_MODEL_MSG = ("OpenAI says the model \"{model}\" is not available to this key. Pick a current model in Admin > "
+                    "AI Photo Fun (the older gpt-image-1 models were shut down by OpenAI). If a current model also says "
+                    "this, the OpenAI organization of this key needs to be verified: on platform.openai.com open Settings, "
+                    "Organization, General, then Verify Organization. It can take a few minutes to start working.")
+OPENAI_VERIFY_MSG = ("OpenAI refused: the organization of this key must be verified before it can make pictures. On "
+                     "platform.openai.com open Settings, Organization, General, then Verify Organization. Then try again.")
+OPENAI_CREDIT_MSG = ("OpenAI refused: this key has no credit left (429). API use is paid separately from a ChatGPT Plus "
+                     "plan: add credit on platform.openai.com under Settings, Billing. Then try again.")
+OPENAI_KEY_MSG = ("OpenAI refused the API key (401). Use a key made on platform.openai.com under API keys (it starts "
+                  "with sk-); a ChatGPT login does not work here.")
+
+
+def list_openai_image_models(key: str, timeout: float = 20.0, base_url: str | None = None) -> list[str]:
+    """Ask OpenAI which picture models THIS key may use (GET /v1/models; free, makes no picture).
+    Different accounts see different models, so the Admin picker is filled from this answer."""
+    if not key:
+        raise AiFunError("no API key saved")
+    req = urllib.request.Request((base_url or PROVIDER_URL["openai"]).rstrip("/") + "/v1/models", method="GET",
+                                 headers={"Authorization": "Bearer " + key})
+    try:
+        data = _http(req, timeout, {401: "the API key was refused", 403: "the API key has no access"})
+    except AiFunError as e:
+        raise _openai_plain(e, "") from None
+    ids = []
+    for m in data.get("data") or []:
+        mid = m.get("id") if isinstance(m, dict) else None
+        if isinstance(mid, str) and re.fullmatch(r"(gpt-image|chatgpt-image)[a-z0-9.\-]{0,50}", mid) and mid not in OPENAI_RETIRED:
+            ids.append(mid)
+    known = [m["id"] for m in OPENAI_MODELS]
+    return sorted(set(ids), key=lambda x: (known.index(x) if x in known else len(known), x))[:30]
+
+
+def pick_openai_model(saved: str, usable: list) -> str:
+    """The model to use: the owner's pick when the key can use it; otherwise the best one the key can use;
+    with no list yet, the owner's pick or the general default."""
+    saved = (saved or "").strip()
+    if saved and saved not in OPENAI_RETIRED and not saved.startswith("gemini") and (not usable or saved in usable):
+        return saved
+    if usable:
+        for m in OPENAI_MODELS:
+            if m["id"] in usable:
+                return m["id"]
+        return usable[0]
+    return PROVIDER_MODEL["openai"]
+
+
+def openai_model(model_id: str) -> dict | None:
+    return next((m for m in OPENAI_MODELS if m["id"] == model_id), None)
+
+
+def openai_price_php(model_id: str, quality: str, usd_php: float) -> float | None:
+    """Estimated pesos for one picture, or None when OpenAI publishes no per-picture number for the model."""
+    m = openai_model(model_id)
+    if m is None or not m["usd"] or quality not in m["usd"]:
+        return None
+    return round(m["usd"][quality] * float(usd_php), 2)
+
+
+_SECRET = re.compile(r"(sk-|AIza)[A-Za-z0-9_\-\*\.]{3,}")
+
+
+def redact(text: str) -> str:
+    """Never keep or show an API key, even a masked one a service echoes back in an error."""
+    return _SECRET.sub(lambda m: m.group(1) + "...", str(text))
 
 
 def gemini_model(model_id: str) -> dict | None:
@@ -269,8 +350,8 @@ def effective_model(provider: str, model: str) -> str:
         return PROVIDER_MODEL.get(provider, "")
     if provider == "gemini" and not model.startswith("gemini"):
         return PROVIDER_MODEL["gemini"]                # a model left over from the other service
-    if provider == "openai" and model.startswith("gemini"):
-        return PROVIDER_MODEL["openai"]
+    if provider == "openai" and (model.startswith("gemini") or model in OPENAI_RETIRED):
+        return PROVIDER_MODEL["openai"]                # left over from the other service, or shut down by OpenAI
     return model
 
 
@@ -281,12 +362,17 @@ def _http(req: urllib.request.Request, timeout: float, hints: dict) -> dict:
     except urllib.error.HTTPError as e:
         try:
             detail = json.loads(e.read(20_000).decode("utf-8", "replace"))
-            msg = str((detail.get("error") or {}).get("message", ""))[:160] if isinstance(detail, dict) else ""
+            info = (detail.get("error") or {}) if isinstance(detail, dict) else {}
+            info = info if isinstance(info, dict) else {}
+            msg = redact(str(info.get("message", "")))[:200]
+            api_code = str(info.get("code") or info.get("status") or "")[:60]
         except Exception:      # noqa: BLE001
-            msg = ""
+            msg, api_code = "", ""
         hint = hints.get(e.code, "")
         err = AiFunError(f"service answered {e.code}" + (f" ({hint})" if hint else "") + (f": {msg}" if msg else ""))
         err.code = e.code
+        err.api_code = api_code
+        err.api_message = msg
         raise err from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise AiFunError("no internet or the service did not answer in time") from None
@@ -425,6 +511,27 @@ def _multipart(fields: dict, files: dict) -> tuple[bytes, str]:
     return out.getvalue(), f"multipart/form-data; boundary={boundary}"
 
 
+def _openai_plain(e: "AiFunError", model: str) -> "AiFunError":
+    """OpenAI's refusals in words the owner can act on (the fix is usually on the OpenAI account)."""
+    code, api, msg = getattr(e, "code", None), getattr(e, "api_code", ""), getattr(e, "api_message", "").lower()
+    text = None
+    if api == "model_not_found" or "does not exist" in msg or (code == 404 and "model" in msg):
+        text = OPENAI_MODEL_MSG.format(model=model[:60])
+    elif "verif" in msg:
+        text = OPENAI_VERIFY_MSG
+    elif code == 429 and (api == "insufficient_quota" or "quota" in msg or "billing" in msg or "credit" in msg):
+        text = OPENAI_CREDIT_MSG
+    elif code == 402 or api in ("billing_hard_limit_reached", "billing_not_active"):
+        text = OPENAI_CREDIT_MSG
+    elif code == 401:
+        text = OPENAI_KEY_MSG
+    if text is None:
+        return e
+    out = AiFunError(text)
+    out.code, out.api_code = code, api
+    return out
+
+
 def call_openai(jpeg: bytes, prompt: str, key: str, model: str, timeout: float, base_url: str,
                 quality: str = "medium") -> bytes:
     """OpenAI image edit (multipart upload, answer in data[0].b64_json)."""
@@ -434,10 +541,13 @@ def call_openai(jpeg: bytes, prompt: str, key: str, model: str, timeout: float, 
                              {"image": ("photo.jpg", "image/jpeg", jpeg)})
     req = urllib.request.Request(base_url.rstrip("/") + "/v1/images/edits", data=body, method="POST",
                                  headers={"Authorization": "Bearer " + key, "content-type": ctype})
-    data = _http(req, timeout, {400: "the request was refused (check the model name, or the photo was refused by the safety check)",
-                                401: "the API key was refused", 402: "no credit left",
-                                403: "the API key has no access (the organization may need verification for image models)",
-                                404: "model or address not found", 429: "too many requests or no credit"})
+    try:
+        data = _http(req, timeout, {400: "the request was refused (the photo may have been refused by the safety check)",
+                                    401: "the API key was refused", 402: "no credit left",
+                                    403: "the API key has no access", 404: "model or address not found",
+                                    429: "too many requests"})
+    except AiFunError as e:
+        raise _openai_plain(e, model) from None
     found = find_image_b64(data)
     if not found:
         raise AiFunError("the service answered but sent no picture")

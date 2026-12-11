@@ -160,6 +160,7 @@ class Booth:
         self.aifun_key = aifun_mod.KeyStore(self.dir / "aifun_key.json")
         self.aifun_limit = vision_mod.DailyLimit(self.dir / "aifun_usage.json")
         self.aifun_base_url = None                     # tests point this at a local fake server
+        self.aifun_openai_models = []                  # picture models the saved OpenAI key may use (asked from OpenAI; RAM)
         self.journal = None             # the watchdog's event journal (set by the kiosk app); None in tests
         self.aifun_log = collections.deque(maxlen=20)  # recent AI pictures (time, ok, seconds, picks, error); memory only, no photos
         self.aifun_error = ""                          # last AI Photo Fun problem, owner only
@@ -512,7 +513,8 @@ class Booth:
         src = self.ai_source.copy()
         self._ai_sent_size = f"{src.width}x{src.height}"         # shown in the admin log, so the owner can see a photo went
         prov = s["aifun_provider"]
-        args = dict(provider=prov, key=self.aifun_key.get(prov) if prov != "mock" else "", model=s["aifun_model"],
+        model = aifun_mod.pick_openai_model(s["aifun_model"], self.aifun_openai_models) if prov == "openai" else s["aifun_model"]
+        args = dict(provider=prov, key=self.aifun_key.get(prov) if prov != "mock" else "", model=model,
                     timeout=float(s["aifun_timeout"]), base_url=self.aifun_base_url, quality=s["aifun_quality"], size=s["aifun_gemini_size"],
                     labels=(pick["character"]["label"], pick["scene"]["label"], pick["prop"]["label"]))
 

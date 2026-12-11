@@ -717,20 +717,45 @@ function aifunView() {
     gm.map(m => [m.id, m.label + ": " + m.sizes.map(z => (m.sizes.length > 1 ? (z === "512" ? "0.5K " : z + " ") : "") + peso(m.php[z])).join(" or ")]).concat([["other", "Other (type the model name below)"]]));
   const gemSize = fSel("Picture size (Gemini 3.1 Flash Image only)", st.aifun_gemini_size, [["512", "0.5K (cheaper, enough for a receipt print)"], ["1K", "1K (sharper on a phone)"]]);
   const rate = fText("Pesos per US dollar (only for the prices shown here)", String(st.aifun_usd_php), {max: 10});
+  const om = v.openai_models || [], usable = v.openai_usable || [], retired = v.openai_retired || [];
+  const oaIds = om.map(m => m.id).concat(usable.filter(id => !om.some(m => m.id === id)));
+  const oaCur = st.aifun_provider === "openai" && st.aifun_model && !retired.includes(st.aifun_model)
+    ? (oaIds.includes(st.aifun_model) ? st.aifun_model : "other") : (v.openai_using || "gpt-image-2.5-sunburst");
+  const oaLabel = id => {
+    const m = om.find(x => x.id === id), q = quality.get();
+    const price = m && m.php && m.php[q] != null ? "about " + peso(m.php[q]) + " per picture at " + q + " quality (estimate)" : "price per picture not published, see your OpenAI usage page";
+    const can = usable.length ? (usable.includes(id) ? "your key can use it" : "NOT available to your key") : "";
+    return (m ? m.label : id) + ": " + price + (can ? " | " + can : "");
+  };
+  const oaModel = fSel("OpenAI picture model", oaCur, oaIds.map(id => [id, id]).concat([["other", "Other (type the model name below)"]]));
+  const oaRelabel = () => { [...oaModel.sel.options].forEach(o => { if (o.value !== "other") o.textContent = oaLabel(o.value); }); };
+  const oaCheck = h("button", {class: "ghost", onclick: () => run(async () => {
+    if (key.get().trim()) { A = await api("/api/admin/aifun/key", {key: key.get().trim(), provider: "openai"}); }
+    A = await api("/api/admin/aifun/models", {});
+    show();
+  }, "Checked with OpenAI")}, "Check which picture models my key can use (free)");
+  const oaNote = h("p", {class: "hint"}, usable.length ? "OpenAI says this key can use: " + usable.join(", ") + "."
+    : "Press the button to ask OpenAI which picture models this key can use. It is free and makes no picture. API use is paid separately from a ChatGPT Plus plan.");
   const syncProv = () => {
     const p = provs.find(x => x[0] === prov.get()) || provs[0];
     const mock = p[0] === "mock", saved = !!(v.has_keys || {})[p[0]], gem = p[0] === "gemini";
     key.el.hidden = mock;
+    const oa = p[0] === "openai";
     gemModel.el.hidden = !gem; gemSize.el.hidden = !gem || gemModel.get() !== "gemini-3.1-flash-image";
-    model.el.hidden = mock || (gem && gemModel.get() !== "other");
+    oaModel.el.hidden = oaCheck.hidden = oaNote.hidden = !oa;
+    quality.el.hidden = !oa;
+    model.el.hidden = mock || (gem && gemModel.get() !== "other") || (oa && oaModel.get() !== "other");
     compareBtn.hidden = !(gem || mock);
     keyInput.placeholder = saved ? "A key is saved for " + p[1] + ". Paste a new one to replace it." : "Paste the " + p[1] + " key here";
     modelInput.placeholder = p[2] || "";
     rmBtn.hidden = mock || !saved;
   };
   gemModel.sel.addEventListener("change", syncProv);
+  oaModel.sel.addEventListener("change", syncProv);
   prov.el.querySelector("select").addEventListener("change", syncProv);
   const quality = fSel("Picture quality (OpenAI only; higher costs more)", st.aifun_quality, [["low", "Low (cheapest)"], ["medium", "Medium (recommended)"], ["high", "High"]]);
+  quality.sel.addEventListener("change", oaRelabel);
+  oaRelabel();
   const wait = fNum("Wait for the AI picture (seconds)", st.aifun_timeout, 15, 180);
   const limit = fNum("Most AI pictures per day (0 = no limit)", st.aifun_daily_limit, 0, 100000);
   const minBright = fNum("Darkest photo still sent to the AI (0-120; 20 = default, 0 = send even black)", st.aifun_min_brightness, 0, 120);
@@ -744,7 +769,8 @@ function aifunView() {
   const ctext = aiArea(st.aifun_consent_text, cdef, 5, 1200);
   const same = (t, dv) => t.value.trim() === String(dv || "").trim() ? "" : t.value;
   const out = h("div", {id: "aifunOut"});
-  const pickedModel = () => prov.get() === "mock" ? "" : prov.get() === "gemini" ? (gemModel.get() === "other" ? model.get().trim() : gemModel.get()) : model.get().trim();
+  const pickedModel = () => prov.get() === "mock" ? "" : prov.get() === "gemini" ? (gemModel.get() === "other" ? model.get().trim() : gemModel.get())
+    : prov.get() === "openai" ? (oaModel.get() === "other" ? model.get().trim() : oaModel.get()) : model.get().trim();
   const compareCost = () => gm.reduce((a, m) => a + Number(m.php[m.sizes.includes(gemSize.get()) ? gemSize.get() : m.sizes[m.sizes.length - 1]] || 0), 0);
   const save = async () => {
     if (key.get().trim() && prov.get() !== "mock") { A = await api("/api/admin/aifun/key", {key: key.get().trim(), provider: prov.get()}); }
@@ -780,7 +806,7 @@ function aifunView() {
       h("div", {class: "stat"}, h("b", {}, v.online ? "Ready" : (st.aifun_enabled ? "Not reachable" : "Off")), "AI service now"),
       h("div", {class: "stat"}, h("b", {}, String(v.calls_today || 0)), "AI pictures today"),
       h("div", {class: "stat"}, h("b", {}, String((v.counts || {}).ok || 0) + " / " + String((v.counts || {}).fail || 0)), "worked / failed (all time)"),
-      on.el, offline.el, prov.el, key.el, gemModel.el, gemSize.el, model.el, h("div", {class: "ctrl"}, rmBtn), quality.el, rate.el, wait.el, limit.el, minBright.el, minDetail.el,
+      on.el, offline.el, prov.el, key.el, gemModel.el, gemSize.el, quality.el, oaModel.el, oaNote, model.el, h("div", {class: "ctrl"}, oaCheck, rmBtn), rate.el, wait.el, limit.el, minBright.el, minDetail.el,
       h("p", {class: "hint"}, "A black or blank camera photo is never sent: the AI would only make up people. The customer is asked to snap again, nothing is paid, and the Watchdog list shows it."),
       v.last_error ? h("p", {class: "bad"}, "Last problem: " + v.last_error) : ""),
     card("Choices the customer sees",

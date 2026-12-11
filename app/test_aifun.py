@@ -41,6 +41,9 @@ class Fake:
         outer = self
 
         class H_(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.do_POST()
+
             def do_POST(self):
                 n = int(self.headers.get("content-length", 0))
                 raw = self.rfile.read(n)
@@ -253,7 +256,7 @@ def test_openai_request_shape_and_picture(fake):
     assert c["path"] == "/v1/images/edits" and c["headers"]["authorization"] == "Bearer " + KEY
     assert c["headers"]["content-type"].startswith("multipart/form-data")
     raw = c["raw"]
-    for field, val in (("model", b"gpt-image-1-mini"), ("prompt", b"PROMPT"), ("size", b"1024x1024"), ("quality", b"low")):
+    for field, val in (("model", b"gpt-image-2.5-sunburst"), ("prompt", b"PROMPT"), ("size", b"1024x1024"), ("quality", b"low")):
         assert b'name="' + field.encode() + b'"' in raw and val in raw
     assert b'name="image"' in raw and b"\xff\xd8" in raw
 
@@ -819,3 +822,108 @@ def test_admin_test_refuses_a_black_camera_photo(tmp_path):
         assert code == 200 and r["png_b64"] and r["sent_b64"]
     finally:
         close(c)
+
+
+OA_LIST = {"object": "list", "data": [{"id": "gpt-5.5"}, {"id": "gpt-image-2.6-sunburst"}, {"id": "gpt-image-2.6-flare"},
+                                      {"id": "gpt-image-1-mini"}, {"id": "dall-e-3"}, {"id": "whisper-1"},
+                                      {"id": "chatgpt-image-latest"}, {"id": "gpt-image-<script>"}]}
+
+
+def test_retired_openai_models_are_never_sent():
+    for old in A.OPENAI_RETIRED:
+        assert A.effective_model("openai", old) == A.PROVIDER_MODEL["openai"]
+    assert A.PROVIDER_MODEL["openai"] not in A.OPENAI_RETIRED
+    assert A.pick_openai_model("gpt-image-1-mini", []) == A.PROVIDER_MODEL["openai"]
+    usable = ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare"]
+    assert A.pick_openai_model("", usable) == "gpt-image-2.6-sunburst"            # what this key can use
+    assert A.pick_openai_model("gpt-image-2.5-sunburst", usable) == "gpt-image-2.6-sunburst"
+    assert A.pick_openai_model("gpt-image-2.6-flare", usable) == "gpt-image-2.6-flare"
+    assert A.pick_openai_model("my-own-image-model", ["my-own-image-model"]) == "my-own-image-model"
+
+
+def test_openai_model_list_for_this_key(fake):
+    fake.reply["/v1/models"] = OA_LIST
+    got = A.list_openai_image_models(KEY, 5, fake.url)
+    assert got == ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "chatgpt-image-latest"]   # retired and odd names dropped
+    c = fake.calls[0]
+    assert c["path"] == "/v1/models" and c["headers"]["authorization"] == "Bearer " + KEY and c["raw"] == b""
+    fake.status["/v1/models"] = 401
+    fake.reply["/v1/models"] = {"error": {"message": "Incorrect API key provided: sk-proj-abcdef123***wxyz.", "code": "invalid_api_key"}}
+    with pytest.raises(A.AiFunError) as e:
+        A.list_openai_image_models(KEY, 5, fake.url)
+    assert "platform.openai.com" in str(e.value) and "sk-proj-abc" not in str(e.value)
+
+
+def test_openai_refusals_in_plain_words(fake):
+    cases = [
+        (400, {"error": {"message": "The model 'gpt-image-1-mini' does not exist.", "type": "invalid_request_error", "code": "model_not_found"}},
+         ("not available to this key", "Verify Organization", "gpt-image-2.5-sunburst")),
+        (403, {"error": {"message": "Your organization must be verified to use the model `gpt-image-2.6-sunburst`."}},
+         ("must be verified", "Verify Organization")),
+        (429, {"error": {"message": "You exceeded your current quota, please check your plan and billing details.", "code": "insufficient_quota"}},
+         ("no credit left", "ChatGPT Plus", "Billing")),
+        (401, {"error": {"message": "Incorrect API key provided: sk-proj-abcdef123***wxyz.", "code": "invalid_api_key"}},
+         ("refused the API key", "sk-")),
+    ]
+    for code, body, words in cases:
+        fake.status["/v1/images/edits"] = code
+        fake.reply["/v1/images/edits"] = body
+        res = A.generate(photo(), "P", provider="openai", key=KEY, model="gpt-image-2.5-sunburst", timeout=5, base_url=fake.url)
+        assert res.image is None
+        for w in words:
+            assert w in res.error, (code, res.error)
+        assert KEY not in res.error and "abcdef123" not in res.error
+    # an error that is not about the account keeps the service's own words (key-like text removed)
+    fake.status["/v1/images/edits"] = 500
+    fake.reply["/v1/images/edits"] = {"error": {"message": "server trouble near sk-live-zzzzzzzzzzzz"}}
+    res = A.generate(photo(), "P", provider="openai", key=KEY, model="gpt-image-2.5-sunburst", timeout=5, base_url=fake.url)
+    assert "500" in res.error and "zzzzzzzz" not in res.error
+
+
+def test_admin_openai_models_and_test_use_what_the_key_can(tmp_path, fake):
+    from test_kiosk import close, make_ctx
+    c = make_ctx(tmp_path, sync_print=True)
+    try:
+        c.login()
+        c.app.booth.aifun_base_url = fake.url
+        assert c.j("POST", "/api/admin/aifun/models", {})[0] == 400                        # no key yet
+        c.j("POST", "/api/admin/aifun/key", {"key": KEY, "provider": "openai"})
+        c.j("POST", "/api/admin/settings", {"aifun_provider": "openai", "aifun_model": "gpt-image-1-mini"})
+        fake.reply["/v1/models"] = OA_LIST
+        code, st = c.j("POST", "/api/admin/aifun/models", {})
+        assert code == 200 and st["aifun"]["openai_usable"] == ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "chatgpt-image-latest"]
+        assert st["aifun"]["openai_using"] == "gpt-image-2.6-sunburst"                     # the shut-down name is not used
+        assert KEY not in json.dumps(st)
+        prices = {m["id"]: m["php"] for m in st["aifun"]["openai_models"]}
+        assert prices["gpt-image-2.5-sunburst"] == {"low": 0.9, "medium": 1.35, "high": 3.91}
+        assert prices["gpt-image-2.6-sunburst"] == {"low": None, "medium": None, "high": None}
+        # a model this key cannot use is refused before anything is billed
+        c.j("POST", "/api/admin/settings", {"aifun_model": "gpt-image-2.5-flare"})
+        code, r = c.j("POST", "/api/admin/aifun/test", {})
+        assert code == 400 and "cannot use" in r["error"] and "gpt-image-2.6-sunburst" in r["error"]
+        assert not any(x["path"] == "/v1/images/edits" for x in fake.calls)
+        # a usable one goes through, with that model name
+        c.j("POST", "/api/admin/settings", {"aifun_model": "gpt-image-2.6-flare"})
+        fake.reply["/v1/images/edits"] = {"data": [{"b64_json": png_b64(size=(1024, 1024))}]}
+        code, r = c.j("POST", "/api/admin/aifun/test", {})
+        assert code == 200 and r["png_b64"] and r["model"] == "gpt-image-2.6-flare"
+        edit = [x for x in fake.calls if x["path"] == "/v1/images/edits"][-1]
+        assert b"gpt-image-2.6-flare" in edit["raw"]
+        # a key that sees no picture model gets plain steps
+        fake.reply["/v1/models"] = {"data": [{"id": "gpt-5.5"}]}
+        code, r = c.j("POST", "/api/admin/aifun/models", {})
+        assert code == 400 and "no picture model" in r["error"]
+    finally:
+        close(c)
+
+
+def test_booth_uses_a_model_the_openai_key_can_use(bench, fake):
+    b, st, d = bench
+    st.update({"edition": "both", "aifun_enabled": True, "aifun_provider": "openai", "aifun_model": "gpt-image-1-mini"})
+    b.aifun_key.set(KEY, "openai")
+    b.aifun_base_url = fake.url
+    b.aifun_openai_models = ["gpt-image-2.6-sunburst"]
+    fake.reply["/v1/images/edits"] = {"data": [{"b64_json": png_b64(size=(1024, 1024))}]}
+    to_review(b)
+    assert b.state == "review"
+    assert b"gpt-image-2.6-sunburst" in fake.calls[-1]["raw"] and b"gpt-image-1-mini" not in fake.calls[-1]["raw"]

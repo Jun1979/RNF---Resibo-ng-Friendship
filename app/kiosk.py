@@ -406,7 +406,13 @@ class App:
                 "consent_default": b.ai_consent_paragraphs({**s, "aifun_consent_text": ""}),
                 "gemini_models": [{"id": m["id"], "label": m["label"], "sizes": list(m["sizes"]),
                                    "php": {z: A.gemini_price_php(m["id"], z, s["aifun_usd_php"]) for z in m["sizes"]}}
-                                  for m in A.GEMINI_MODELS]}
+                                  for m in A.GEMINI_MODELS],
+                "openai_models": [{"id": m["id"], "label": m["label"],
+                                   "php": {q: A.openai_price_php(m["id"], q, s["aifun_usd_php"]) for q in A.QUALITIES}}
+                                  for m in A.OPENAI_MODELS],
+                "openai_retired": list(A.OPENAI_RETIRED),
+                "openai_usable": list(b.aifun_openai_models),
+                "openai_using": A.pick_openai_model(s["aifun_model"], b.aifun_openai_models)}
 
     def admin_settings(self, body: dict) -> dict:
         prov = body.get("vision_provider", self.settings.get()["vision_provider"])
@@ -549,6 +555,8 @@ class App:
         key = str(body.get("key", "")).strip()
         if key:
             self.booth.aifun_key.set(key, prov)
+            if prov == "openai":
+                self.booth.aifun_openai_models = []    # a new key may see other models: ask again
         else:
             self.booth.aifun_key.clear(prov)
             if prov == self.settings.get()["aifun_provider"]:
@@ -609,16 +617,44 @@ class App:
         for _ in range(n):
             self.booth.aifun_limit.take(lim)
 
+    def admin_aifun_models(self, body: dict) -> dict:
+        """Ask OpenAI which picture models the saved key may use (free; no picture is made)."""
+        import aifun as A
+        s = self.settings.get()
+        key = self.booth.aifun_key.get("openai")
+        if not key:
+            raise ValueError("Save the OpenAI API key first")
+        try:
+            found = A.list_openai_image_models(key, timeout=min(30.0, float(s["aifun_timeout"])), base_url=self.booth.aifun_base_url)
+        except A.AiFunError as e:
+            self.booth.aifun_error = str(e)
+            raise ValueError(str(e)) from None
+        self.booth.aifun_openai_models = found
+        if not found:
+            msg = ("This OpenAI key can use no picture model. On platform.openai.com check that the key's project allows "
+                   "image models, that the organization is verified (Settings, Organization, General) and that there is credit.")
+            self.booth.aifun_error = msg
+            raise ValueError(msg)
+        return self.admin_state()
+
     def admin_aifun_test(self, body: dict) -> dict:
         """Make one AI picture with the settings as saved (live camera, else the built-in sample picture)."""
         import aifun as A
         s = self.settings.get()
         photo, source = self._aifun_dark_check(self._aifun_sample(), s)
+        model = s["aifun_model"]
+        if s["aifun_provider"] == "openai":
+            self.admin_aifun_models({})                # what this key may use, before anything is billed
+            usable = self.booth.aifun_openai_models
+            if model and model not in usable and model not in A.OPENAI_RETIRED:
+                raise ValueError(f"This OpenAI key cannot use \"{model[:60]}\". It can use: " + ", ".join(usable) + ". Pick one of these.")
+            model = A.pick_openai_model(model, usable)
         self._aifun_ready_for_test(s, 1)
         opts = A.options(s)
         pick = {k: v[0] for k, v in opts.items()}
         prompt = A.build_prompt(pick["scene"], pick["character"], pick["prop"], s["aifun_style"])
-        out = self._aifun_one(photo, prompt, pick, s, s["aifun_model"], s["aifun_gemini_size"])
+        out = self._aifun_one(photo, prompt, pick, s, model, s["aifun_gemini_size"])
+        out["model"] = model
         self.booth.aifun_error = out["error"]
         out.update(prompt=prompt, source=source, sent_b64=self._aifun_thumb(photo, 320))   # the photo that went to the AI
         return out
@@ -729,6 +765,7 @@ ADMIN_POST = {
     "hotspot/apply": "admin_hotspot", "counters": "admin_counters_reset", "restart": "admin_restart",
     "photo/preview": "admin_photo_preview", "camera/rescan": "admin_camera_rescan", "vision/key": "admin_vision_key", "vision/meter": "admin_vision_meter", "vision/test": "admin_vision_test",
     "aifun/key": "admin_aifun_key", "aifun/test": "admin_aifun_test", "aifun/compare": "admin_aifun_compare",
+    "aifun/models": "admin_aifun_models",
 }
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
