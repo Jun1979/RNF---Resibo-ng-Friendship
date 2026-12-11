@@ -618,7 +618,9 @@ function render(){
       show("shoot");
       if (first) initShoot();
       if (first && S.mode === "aifun"){ $("shootTip").textContent = "Fit everyone in the picture and strike a pose!"; $("shootTip").style.opacity = 1; }
+      const aiDark = S.mode === "aifun" && S.ai && S.ai.dark > 0;   // the last photo was black: the customer taps Snap when ready
       if (S.mode === "event") evShoot(first);
+      else if (aiDark){ if (!counting){ $("snapBtn").style.display = ""; $("shootTip").textContent = "Face the light, then tap Snap"; $("shootTip").style.opacity = 1; } }
       else if (S.snap_mode === "auto") startCountdown();
       break;
     }

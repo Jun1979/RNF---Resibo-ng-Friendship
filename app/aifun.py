@@ -31,7 +31,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps, ImageStat
 
 PROVIDERS = ("gemini", "openai", "mock")
 PROVIDER_LABEL = {"gemini": "Gemini (Google)", "openai": "GPT Image (OpenAI)", "mock": "Test picture (no internet)"}
@@ -107,12 +107,17 @@ Guitar = an electric guitar
 Bouquet = a bouquet of flowers
 Trophy = a big golden trophy"""
 
-DEFAULT_STYLE = ("Make it look like a fun, colorful movie poster with soft cinematic light. The people stay the "
+DEFAULT_STYLE = ("Make it a fun, colorful photo with soft cinematic light. The people from the photo stay the "
                  "main subject, in the middle of the picture.")
+# Earlier built-in style. "Movie poster" led the AI to draw a whole made-up cast instead of the people in the photo,
+# so an owner who saved this exact text gets the new built-in style instead.
+OLD_STYLES = ("Make it look like a fun, colorful movie poster with soft cinematic light. The people stay the "
+              "main subject, in the middle of the picture.",)
 
 # Always added after the owner's style, so editing the style can never remove these.
 FIXED_RULES = """Rules:
-- Edit the given photo. Keep every person from the photo in the picture and keep each person recognizable as themselves: their own face and features stay as they are. Only the costume, the props, the pose details and the background change.
+- Edit the given photo. Use the real people in it: the same people, the same number of people, the same faces. Do not add, remove or replace anyone, and do not invent new people or extra characters. If the photo shows one person, the picture shows one person.
+- Keep each person recognizable as themselves: their own face, hair and features stay as they are. Only the costume, the props, the pose details and the background change.
 - Do not change anyone's skin tone, body, age or gender. Do not make anyone thinner, older, younger or more attractive.
 - Family-friendly: no blood, no injuries, nobody is hurt or threatened, no scary, sexy or revealing content.
 - No text, letters, numbers, logos, watermarks, brand names or famous characters in the picture.
@@ -202,16 +207,55 @@ def check_style(text: str) -> str:
 
 def build_prompt(scene: dict, character: dict, prop: dict, style: str = "", people: int | None = None) -> str:
     """The whole prompt comes from the three picks (owner's words) plus the fixed rules. Nothing about the people."""
-    who = "every person in the photo" if people != 1 else "the person in the photo"
-    return (f"Turn this photo into a fun picture. Scene: {scene['desc']}. Costume: {who} is dressed as "
-            f"{character['desc']}. Prop: {prop['desc']}, held in a playful pose. "
-            f"Style: {' '.join(str(style).split()) or DEFAULT_STYLE}\n\n{FIXED_RULES}")
+    who = "each person in this photo" if people != 1 else "the person in this photo"
+    style = " ".join(str(style).split())
+    if not style or style in OLD_STYLES:
+        style = DEFAULT_STYLE
+    # Worded the way Google's editing examples are ("Using the provided image of ..."): an edit of THIS photo,
+    # with the people kept, so the AI does not draw a new scene full of made-up people.
+    return (f"Using the provided photo of the real people in front of the booth camera, edit this exact photo. "
+            f"Keep exactly the same people from the photo, with their real faces; do not add or replace anyone. "
+            f"Scene: put them in {scene['desc']}. Costume: dress {who} as {character['desc']}. "
+            f"Prop: {prop['desc']}, held in a playful pose. Style: {style}\n\n{FIXED_RULES}")
 
 
 # --------------------------------------------------------------------------
 # Talking to the services
 # --------------------------------------------------------------------------
+NO_PHOTO_MSG = "no customer photo, so the AI was not asked (nothing was charged)"
+MIN_BRIGHTNESS = 20     # average brightness 0-255 below which a camera photo counts as black (owner can change it)
+MIN_DETAIL = 6          # spread of brightness below which a photo counts as blank, one flat colour (owner can change it)
+
+
+def photo_stats(photo: Image.Image) -> tuple[float, float]:
+    """(average brightness 0-255, spread of brightness) of a small grey copy. Cheap; nothing is kept."""
+    st = ImageStat.Stat(photo.convert("L").resize((64, 64)))
+    return round(st.mean[0], 1), round(st.stddev[0], 1)
+
+
+def dark_reason(photo, min_brightness: float = MIN_BRIGHTNESS, min_detail: float = MIN_DETAIL) -> str:
+    """Why a camera photo is not worth sending ("" = it is fine). Black or blank photos make the AI invent people."""
+    if not isinstance(photo, Image.Image) or photo.width < 64 or photo.height < 64:
+        return "no photo"
+    mean, spread = photo_stats(photo)
+    if mean < min_brightness:
+        return f"too dark (brightness {mean:g}, needs {min_brightness:g})"
+    if spread < min_detail:
+        return f"blank, one flat colour (detail {spread:g}, needs {min_detail:g})"
+    return ""
+
+
+def check_photo(photo) -> None:
+    """Last guard before any service is asked: no photo, a tiny one or a totally flat one is never sent.
+    (The booth checks darkness earlier with the owner's own limits; this floor cannot be turned off.)"""
+    if not isinstance(photo, Image.Image) or photo.width < 64 or photo.height < 64:
+        raise AiFunError(NO_PHOTO_MSG)
+    if photo_stats(photo)[1] < 2:
+        raise AiFunError("the camera photo is blank (all one colour), so the AI was not asked (nothing was charged)")
+
+
 def prep_jpeg(photo: Image.Image) -> bytes:
+    check_photo(photo)
     im = photo.convert("RGB")
     im.thumbnail((MAX_SIDE_IN, MAX_SIDE_IN), Image.LANCZOS)
     buf = io.BytesIO()
@@ -258,6 +302,32 @@ def _http(req: urllib.request.Request, timeout: float, hints: dict) -> dict:
 
 
 def find_image_b64(obj) -> str | None:
+    """The final picture in a reply. Gemini 3 picture models can send draft pictures from their thinking
+    (parts marked "thought": true) before the final one, so those are skipped and the LAST picture of the
+    first answer is used; anything else falls back to the first picture found anywhere in the reply."""
+    if isinstance(obj, dict) and isinstance(obj.get("candidates"), list):
+        for c in obj["candidates"]:
+            parts = ((c or {}).get("content") or {}).get("parts") if isinstance(c, dict) else None
+            if not isinstance(parts, list):
+                continue
+            pics = [p for p in parts if isinstance(p, dict) and not p.get("thought") and _part_image(p)]
+            if pics:
+                return _part_image(pics[-1])
+            if any(isinstance(p, dict) and p.get("thought") and _part_image(p) for p in parts):
+                return None                           # only drafts came back: no final picture
+    return _first_image_b64(obj)
+
+
+def _part_image(p: dict) -> str | None:
+    for k in ("inlineData", "inline_data"):
+        v = p.get(k)
+        if isinstance(v, dict) and isinstance(v.get("data"), str) and \
+                str(v.get("mimeType") or v.get("mime_type") or "image/").startswith("image/"):
+            return v["data"]
+    return None
+
+
+def _first_image_b64(obj) -> str | None:
     """Walk any JSON reply and return the first base64 picture in it. Gemini's generateContent puts it at
     candidates[].content.parts[].inlineData.data, its newer interactions call under steps/outputs with type "image",
     OpenAI at data[].b64_json. Walking the tree keeps working if a service moves the field."""
@@ -297,6 +367,8 @@ def call_gemini(jpeg: bytes, prompt: str, key: str, model: str, timeout: float, 
     address is unknown (400 / 404): 1) generateContent as Google's docs show it today (Dec 2026:
     /v1, generationConfig.responseFormat.image), 2) the older shape (/v1beta, responseModalities + imageConfig),
     3) the interactions call. A refused key, no quota (429) or a busy service stops at once. Returns picture bytes."""
+    if not jpeg or jpeg[:2] != b"\xff\xd8":
+        raise AiFunError(NO_PHOTO_MSG)                 # never ask Google without the customer's photo
     b64 = base64.b64encode(jpeg).decode("ascii")
     hints = {400: "the request was refused (check the model name)", 401: "the API key was refused",
              403: "the API key has no access or billing is off", 404: "model not found",
@@ -307,7 +379,8 @@ def call_gemini(jpeg: bytes, prompt: str, key: str, model: str, timeout: float, 
     size = gemini_size(model, size) if gemini_model(model) else (size if size in GEMINI_SIZES else "")
     if size and not model.startswith("gemini-2.5"):
         img["imageSize"] = size                                  # 2.5 Flash takes no size (it makes its own 1K)
-    parts = [{"text": prompt}, {"inline_data": {"mime_type": "image/jpeg", "data": b64}}]
+    # Photo first, then the words: Google's tip for one picture plus text. The words refer to "the provided photo".
+    parts = [{"inline_data": {"mime_type": "image/jpeg", "data": b64}}, {"text": prompt}]
     tries = [
         (f"{base}/v1/models/{model}:generateContent",
          {"contents": [{"role": "user", "parts": parts}], "generationConfig": {"responseFormat": {"image": img}}}),
@@ -315,7 +388,7 @@ def call_gemini(jpeg: bytes, prompt: str, key: str, model: str, timeout: float, 
          {"contents": [{"role": "user", "parts": parts}],
           "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": img}}),
         (f"{base}/v1beta/interactions",
-         {"model": model, "input": [{"type": "text", "text": prompt}, {"type": "image", "mime_type": "image/jpeg", "data": b64}],
+         {"model": model, "input": [{"type": "image", "mime_type": "image/jpeg", "data": b64}, {"type": "text", "text": prompt}],
           "response_format": {"type": "image", "aspect_ratio": "1:1", **({"image_size": img["imageSize"]} if "imageSize" in img else {})}}),
     ]
     data = None
@@ -355,6 +428,8 @@ def _multipart(fields: dict, files: dict) -> tuple[bytes, str]:
 def call_openai(jpeg: bytes, prompt: str, key: str, model: str, timeout: float, base_url: str,
                 quality: str = "medium") -> bytes:
     """OpenAI image edit (multipart upload, answer in data[0].b64_json)."""
+    if not jpeg or jpeg[:2] != b"\xff\xd8":
+        raise AiFunError(NO_PHOTO_MSG)
     body, ctype = _multipart({"model": model, "prompt": prompt, "size": "1024x1024", "quality": quality, "n": "1"},
                              {"image": ("photo.jpg", "image/jpeg", jpeg)})
     req = urllib.request.Request(base_url.rstrip("/") + "/v1/images/edits", data=body, method="POST",

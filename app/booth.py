@@ -160,6 +160,7 @@ class Booth:
         self.aifun_key = aifun_mod.KeyStore(self.dir / "aifun_key.json")
         self.aifun_limit = vision_mod.DailyLimit(self.dir / "aifun_usage.json")
         self.aifun_base_url = None                     # tests point this at a local fake server
+        self.journal = None             # the watchdog's event journal (set by the kiosk app); None in tests
         self.aifun_log = collections.deque(maxlen=20)  # recent AI pictures (time, ok, seconds, picks, error); memory only, no photos
         self.aifun_error = ""                          # last AI Photo Fun problem, owner only
         self._ai_net = {"ok": None, "t": 0.0, "busy": False, "host": ""}
@@ -197,6 +198,7 @@ class Booth:
         self.ai_started = None          # when the AI picture was asked for (clock)
         self.ai_error = ""              # message for the customer when the AI picture failed
         self.ai_tries = 0               # AI pictures asked for this turn
+        self.ai_dark = 0                # photos this turn that were too dark or blank to send (each one free)
         self.ai_plain = False           # the customer chose to print their own photo after the AI failed
         self._ai_job = getattr(self, "_ai_job", 0) + 1   # an AI answer that comes after the turn ended is ignored
         self.token = None               # colour-copy token
@@ -405,6 +407,7 @@ class Booth:
                     "timeout": s["aifun_timeout"],
                     "tries_left": max(0, 1 + s["retakes"] - self.ai_tries),
                     "plain": self.ai_plain,
+                    "dark": self.ai_dark,
                     "copy": bool(s["copy_enabled"]),
                 }
             if self.mode == "event":
@@ -507,6 +510,7 @@ class Booth:
         pick = {k: dict(v) for k, v in self.ai_pick.items()}
         prompt = aifun_mod.build_prompt(pick["scene"], pick["character"], pick["prop"], s["aifun_style"])
         src = self.ai_source.copy()
+        self._ai_sent_size = f"{src.width}x{src.height}"         # shown in the admin log, so the owner can see a photo went
         prov = s["aifun_provider"]
         args = dict(provider=prov, key=self.aifun_key.get(prov) if prov != "mock" else "", model=s["aifun_model"],
                     timeout=float(s["aifun_timeout"]), base_url=self.aifun_base_url, quality=s["aifun_quality"], size=s["aifun_gemini_size"],
@@ -529,7 +533,8 @@ class Booth:
     def _ai_done(self, job, res, pick):
         self.aifun_log.appendleft({"at": dt.datetime.now().strftime("%d %b %H:%M:%S"), "ok": res.image is not None,
                                    "seconds": res.seconds, "error": str(res.error)[:200],
-                                   "picks": " / ".join(pick[k]["label"] for k in ("scene", "character", "prop"))})
+                                   "picks": " / ".join(pick[k]["label"] for k in ("scene", "character", "prop")),
+                                   "photo": getattr(self, "_ai_sent_size", "")})
         self.counters.bump("aifun_ok" if res.image is not None else "aifun_fail")
         self.aifun_error = res.error
         with self.lock:
@@ -629,10 +634,39 @@ class Booth:
             placed, _names = self._placed_stickers(stickers, s, flipped)
             return self._capture_frame(frame.convert("RGB"), placed)
         if self.mode == "aifun":
+            src = frame.convert("RGB")
+            why = aifun_mod.dark_reason(src, s["aifun_min_brightness"], s["aifun_min_detail"])
             with self.lock:
                 if self.state != "shoot":
                     raise BoothError("Not now")
-                self.ai_source = frame.convert("RGB")
+                if why:
+                    # A black or blank camera photo makes the AI invent people. Do not send it (nothing is paid,
+                    # no try is used): stay on the photo screen and let the customer snap again.
+                    self.ai_dark += 1
+                    self.error = ("The camera did not catch you. Let's take the photo again: face the light and stand "
+                                  "in front of the camera." if self.ai_dark < 3 else
+                                  "The camera is still not giving a picture. Please tell the owner.")
+                    self.aifun_log.appendleft({"at": dt.datetime.now().strftime("%d %b %H:%M:%S"), "ok": False, "seconds": 0,
+                                               "error": f"camera photo {why}: AI not asked, nothing charged, customer asked to retake",
+                                               "picks": " / ".join(self.ai_pick[k]["label"] for k in ("scene", "character", "prop") if k in self.ai_pick),
+                                               "photo": f"{src.width}x{src.height}"})
+                    self.aifun_error = f"camera photo {why}, so no AI picture was asked for"
+                    self._touch()
+                    journal = self.journal
+                else:
+                    journal = None
+            if why:
+                if journal is not None:
+                    try:
+                        journal.add("camera_dark", f"AI Photo Fun: camera photo {why}; not sent, customer asked to retake")
+                    except Exception:      # noqa: BLE001 - logging never stops the booth
+                        pass
+                return
+            with self.lock:
+                if self.state != "shoot":
+                    raise BoothError("Not now")
+                self.ai_dark = 0
+                self.ai_source = src
                 self.photo = self.photo_full = None
                 self._ai_job += 1
                 self._start_ai(s)

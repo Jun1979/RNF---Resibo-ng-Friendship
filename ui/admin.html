@@ -733,6 +733,8 @@ function aifunView() {
   const quality = fSel("Picture quality (OpenAI only; higher costs more)", st.aifun_quality, [["low", "Low (cheapest)"], ["medium", "Medium (recommended)"], ["high", "High"]]);
   const wait = fNum("Wait for the AI picture (seconds)", st.aifun_timeout, 15, 180);
   const limit = fNum("Most AI pictures per day (0 = no limit)", st.aifun_daily_limit, 0, 100000);
+  const minBright = fNum("Darkest photo still sent to the AI (0-120; 20 = default, 0 = send even black)", st.aifun_min_brightness, 0, 120);
+  const minDetail = fNum("Flattest photo still sent to the AI (0-60; 6 = default)", st.aifun_min_detail, 0, 60);
   const scenes = aiArea(st.aifun_scenes, d.scenes, 8, 4000);
   const chars = aiArea(st.aifun_characters, d.characters, 8, 4000);
   const props = aiArea(st.aifun_props, d.props, 8, 4000);
@@ -747,7 +749,7 @@ function aifunView() {
   const save = async () => {
     if (key.get().trim() && prov.get() !== "mock") { A = await api("/api/admin/aifun/key", {key: key.get().trim(), provider: prov.get()}); }
     A = await api("/api/admin/settings", {aifun_enabled: on.get(), aifun_offline: offline.get(), aifun_provider: prov.get(),
-      aifun_model: pickedModel(), aifun_gemini_size: gemSize.get(), aifun_usd_php: Number(rate.get()), aifun_quality: quality.get(), aifun_timeout: wait.get(), aifun_daily_limit: limit.get(),
+      aifun_model: pickedModel(), aifun_gemini_size: gemSize.get(), aifun_usd_php: Number(rate.get()), aifun_quality: quality.get(), aifun_timeout: wait.get(), aifun_daily_limit: limit.get(), aifun_min_brightness: minBright.get(), aifun_min_detail: minDetail.get(),
       aifun_scenes: same(scenes, d.scenes), aifun_characters: same(chars, d.characters), aifun_props: same(props, d.props),
       aifun_style: same(style, d.style), aifun_consent: consent.get(), aifun_consent_text: same(ctext, cdef)});
     show();
@@ -762,7 +764,7 @@ function aifunView() {
       const r = await api("/api/admin/aifun/compare", {});
       o.replaceChildren(
         h("p", {class: "hint"}, (r.source === "camera" ? "Photo: the live camera." : "Photo: the built-in sample picture (no camera picture).") + (r.test_mode ? " Test mode: these are test pictures, not AI." : "")),
-        h("div", {style: "display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start"}, r.results.map(x => h("figure", {style: "margin:0;flex:1 1 220px;max-width:320px"},
+        h("div", {style: "display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start"}, r.sent_b64 ? h("figure", {style: "margin:0;flex:0 1 200px;max-width:220px"}, h("img", {src: "data:image/png;base64," + r.sent_b64, alt: "Photo sent to the AI", style: "width:100%;border:1px solid var(--line);border-radius:8px"}), h("figcaption", {}, h("b", {}, "Photo sent to the AI"), h("br"), "The AI should keep these people.")) : "", ...r.results.map(x => h("figure", {style: "margin:0;flex:1 1 220px;max-width:320px"},
           x.png_b64 ? h("img", {src: "data:image/png;base64," + x.png_b64, alt: x.label, style: "width:100%;border:1px solid var(--line);border-radius:8px"})
                     : h("p", {class: "bad"}, "No picture: " + (x.error || "nothing came back")),
           h("figcaption", {}, h("b", {}, x.label), h("br"), (x.size || "") + " | " + (x.seconds || 0) + " s | " + peso(x.php) + " per picture")))));
@@ -778,7 +780,8 @@ function aifunView() {
       h("div", {class: "stat"}, h("b", {}, v.online ? "Ready" : (st.aifun_enabled ? "Not reachable" : "Off")), "AI service now"),
       h("div", {class: "stat"}, h("b", {}, String(v.calls_today || 0)), "AI pictures today"),
       h("div", {class: "stat"}, h("b", {}, String((v.counts || {}).ok || 0) + " / " + String((v.counts || {}).fail || 0)), "worked / failed (all time)"),
-      on.el, offline.el, prov.el, key.el, gemModel.el, gemSize.el, model.el, h("div", {class: "ctrl"}, rmBtn), quality.el, rate.el, wait.el, limit.el,
+      on.el, offline.el, prov.el, key.el, gemModel.el, gemSize.el, model.el, h("div", {class: "ctrl"}, rmBtn), quality.el, rate.el, wait.el, limit.el, minBright.el, minDetail.el,
+      h("p", {class: "hint"}, "A black or blank camera photo is never sent: the AI would only make up people. The customer is asked to snap again, nothing is paid, and the Watchdog list shows it."),
       v.last_error ? h("p", {class: "bad"}, "Last problem: " + v.last_error) : ""),
     card("Choices the customer sees",
       h("p", {class: "hint"}, listHint),
@@ -795,7 +798,7 @@ function aifunView() {
       h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { ctext.value = cdef; }}, "Use the built-in text"))),
     card("Save and test",
       h("div", {class: "grp"}, "Recent AI pictures (kept until the booth restarts; no photos)"),
-      (v.log && v.log.length) ? h("ul", {}, v.log.map(e => h("li", {}, `${e.at} | ${e.ok ? "worked" : "FAILED"} | ${e.seconds}s | ${e.picks}` + (e.ok ? "" : " | " + e.error)))) : h("p", {class: "hint"}, "No AI pictures yet."),
+      (v.log && v.log.length) ? h("ul", {}, v.log.map(e => h("li", {}, `${e.at} | ${e.ok ? "worked" : "FAILED"} | ${e.seconds}s | ${e.picks}` + (e.photo ? " | photo " + e.photo : "") + (e.ok ? "" : " | " + e.error)))) : h("p", {class: "hint"}, "No AI pictures yet."),
       h("div", {class: "ctrl"},
         h("button", {class: "primary", onclick: () => run(save, "Saved")}, "Save"),
         h("button", {class: "ghost", onclick: () => run(async () => {
@@ -803,8 +806,9 @@ function aifunView() {
           const o = $("aifunOut");
           o.replaceChildren(h("p", {class: "hint"}, "Asking the AI service (live camera, or the sample picture if there is no camera)..."));
           const r = await api("/api/admin/aifun/test", {});
-          o.replaceChildren(r.png_b64 ? h("img", {src: "data:image/png;base64," + r.png_b64, alt: "AI test picture", style: "max-width:100%;border:1px solid var(--line)"})
-                                      : h("p", {class: "bad"}, "No picture: " + (r.error || "nothing came back")),
+          o.replaceChildren(h("div", {style: "display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start"}, r.sent_b64 ? h("figure", {style: "margin:0;flex:0 1 200px;max-width:220px"}, h("img", {src: "data:image/png;base64," + r.sent_b64, alt: "Photo sent to the AI", style: "width:100%;border:1px solid var(--line);border-radius:8px"}), h("figcaption", {}, h("b", {}, "Photo sent to the AI"), h("br"), "The AI should keep these people.")) : "",
+              r.png_b64 ? h("img", {src: "data:image/png;base64," + r.png_b64, alt: "AI test picture", style: "flex:1 1 260px;max-width:480px;border:1px solid var(--line)"})
+                        : h("p", {class: "bad"}, "No picture: " + (r.error || "nothing came back"))),
             h("p", {class: "hint"}, "Took " + r.seconds + " s. Photo: " + (r.source === "camera" ? "the live camera." : "the built-in sample picture.")));
           A = await api("/api/admin/state");
         })}, "Save and test (one picture)"), compareBtn),

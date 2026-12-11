@@ -75,7 +75,9 @@ DEFAULTS: dict = {
     "aifun_model": "",            # empty = the service's default model
     "aifun_quality": "medium",    # OpenAI only: low / medium / high (higher costs more)
     "aifun_gemini_size": "1K",    # Gemini 3.1 Flash Image only: "512" (0.5K, cheaper) or "1K"
-    "aifun_usd_php": 64.065,      # pesos per US dollar, only for the price shown in Admin
+    "aifun_usd_php": 64.065,
+    "aifun_min_brightness": 20,   # a camera photo darker than this (0-255) is not sent to the AI: retake instead
+    "aifun_min_detail": 6,        # a camera photo flatter than this (one colour, 0-60) is not sent to the AI: retake      # pesos per US dollar, only for the price shown in Admin
     "aifun_timeout": 60,          # seconds the customer waits for the picture before the booth gives up
     "aifun_daily_limit": 100,     # most AI pictures per day (0 = no limit); tries count too
     "aifun_scenes": "",           # one per line "Label = description"; empty = the built-in list
@@ -285,6 +287,10 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not 1 <= float(v) <= 1000:
                 raise ValueError("aifun_usd_php: a number from 1 to 1000")
             out[key] = round(float(v), 4)
+        elif key == "aifun_min_brightness":
+            out[key] = _int(v, key, 0, 120)
+        elif key == "aifun_min_detail":
+            out[key] = _int(v, key, 0, 60)
         elif key == "aifun_timeout":
             out[key] = _int(v, key, 15, 180)
         elif key == "aifun_daily_limit":

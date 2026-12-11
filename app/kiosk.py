@@ -180,6 +180,7 @@ class App:
         self.stop = threading.Event()
         self.t0 = time.monotonic()
         self.journal = wd.Journal(self.data_dir)
+        self.booth.journal = self.journal   # the booth notes black camera photos there (AI Photo Fun)
         self.monitor = None                 # the watchdog thread; main() starts it (tests do not)
         self.ui_seen = None                 # ("kiosk" | "admin", when): who on the screen last spoke to the booth
         self.exit_fn = os._exit             # tests replace this
@@ -214,7 +215,8 @@ class App:
 
     def watchdog_info(self) -> dict:
         midnight = dt.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-        bad = ("hung", "crash", "crash_loop", "print_unstuck", "screen_restart", "screen_restart_failed", "watchdog_error")
+        bad = ("hung", "crash", "crash_loop", "print_unstuck", "screen_restart", "screen_restart_failed", "watchdog_error",
+               "camera_dark")
         return {"supervised": wd.supervised(),
                 "running": bool(self.monitor and self.monitor.is_alive()),
                 "up_seconds": int(time.monotonic() - self.t0),
@@ -561,6 +563,16 @@ class App:
         except camera_mod.CameraError:
             return R.demo_photo(), "sample"
 
+    @staticmethod
+    def _aifun_dark_check(got, s):
+        """Owner tests: a black camera photo is refused before anything is billed."""
+        import aifun as A
+        photo, source = got
+        why = A.dark_reason(photo, s["aifun_min_brightness"], s["aifun_min_detail"])
+        if why:
+            raise ValueError(f"The camera photo is {why}, so nothing was sent. Stand in front of the camera with good light and try again.")
+        return photo, source
+
     def _aifun_one(self, photo, prompt, pick, s, model, size=""):
         import aifun as A
         prov = s["aifun_provider"]
@@ -572,15 +584,20 @@ class App:
         self.booth.counters.bump("aifun_ok" if res.image is not None else "aifun_fail")
         self.booth.aifun_log.appendleft({"at": __import__("datetime").datetime.now().strftime("%d %b %H:%M:%S"),
                                          "ok": res.image is not None, "seconds": res.seconds, "error": str(res.error)[:200],
-                                         "picks": "owner test" + (f" ({model})" if model else "")})
+                                         "picks": "owner test" + (f" ({model})" if model else ""),
+                                         "photo": f"{photo.width}x{photo.height}"})
         out = {"error": res.error, "seconds": res.seconds}
         if res.image is not None:
-            pic = res.image.copy()
-            pic.thumbnail((480, 480))
-            buf = io.BytesIO()
-            pic.save(buf, "PNG")
-            out["png_b64"] = base64.b64encode(buf.getvalue()).decode()
+            out["png_b64"] = self._aifun_thumb(res.image)
         return out
+
+    @staticmethod
+    def _aifun_thumb(img, side=480):
+        pic = img.copy()
+        pic.thumbnail((side, side))
+        buf = io.BytesIO()
+        pic.convert("RGB").save(buf, "PNG")
+        return base64.b64encode(buf.getvalue()).decode()
 
     def _aifun_ready_for_test(self, s, n: int):
         prov = s["aifun_provider"]
@@ -596,14 +613,14 @@ class App:
         """Make one AI picture with the settings as saved (live camera, else the built-in sample picture)."""
         import aifun as A
         s = self.settings.get()
+        photo, source = self._aifun_dark_check(self._aifun_sample(), s)
         self._aifun_ready_for_test(s, 1)
         opts = A.options(s)
         pick = {k: v[0] for k, v in opts.items()}
         prompt = A.build_prompt(pick["scene"], pick["character"], pick["prop"], s["aifun_style"])
-        photo, source = self._aifun_sample()
         out = self._aifun_one(photo, prompt, pick, s, s["aifun_model"], s["aifun_gemini_size"])
         self.booth.aifun_error = out["error"]
-        out.update(prompt=prompt, source=source)
+        out.update(prompt=prompt, source=source, sent_b64=self._aifun_thumb(photo, 320))   # the photo that went to the AI
         return out
 
     def admin_aifun_compare(self, body: dict) -> dict:
@@ -613,11 +630,11 @@ class App:
         s = self.settings.get()
         if s["aifun_provider"] not in ("gemini", "mock"):
             raise ValueError("Pick Google Gemini as the AI service first")
+        photo, source = self._aifun_dark_check(self._aifun_sample(), s)
         self._aifun_ready_for_test(s, len(A.GEMINI_MODELS))
         opts = A.options(s)
         pick = {k: v[0] for k, v in opts.items()}
         prompt = A.build_prompt(pick["scene"], pick["character"], pick["prop"], s["aifun_style"])
-        photo, source = self._aifun_sample()
         results: list = [None] * len(A.GEMINI_MODELS)
 
         def one(i, m):
@@ -635,7 +652,8 @@ class App:
                    for r, m in zip(results, A.GEMINI_MODELS)]
         errs = [r["error"] for r in results if r.get("error")]
         self.booth.aifun_error = errs[0] if errs else ""
-        return {"results": results, "prompt": prompt, "source": source, "test_mode": s["aifun_provider"] == "mock"}
+        return {"results": results, "prompt": prompt, "source": source, "test_mode": s["aifun_provider"] == "mock",
+                "sent_b64": self._aifun_thumb(photo, 320)}
 
     def admin_photo_preview(self, body: dict) -> dict:
         """The photo as it will print with the values on screen (not saved). Uses the live camera, else the sample picture."""

@@ -12,7 +12,7 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(__file__))
 import aifun as A  # noqa: E402
@@ -77,7 +77,12 @@ def fake():
 
 
 def photo():
-    return Image.new("RGB", (1280, 960), (150, 110, 90))
+    """A stand-in camera photo: not one flat colour (a flat picture is refused as a blank camera)."""
+    im = Image.new("RGB", (1280, 960), (150, 110, 90))
+    d = ImageDraw.Draw(im)
+    d.ellipse([440, 180, 840, 700], fill=(236, 190, 150))
+    d.rectangle([0, 760, 1280, 960], fill=(40, 60, 120))
+    return im
 
 
 GEM = "/v1/models/gemini-3.1-flash-image:generateContent"
@@ -172,9 +177,10 @@ def test_gemini_request_shape_and_picture(fake):
     assert KEY not in c["path"]                                       # key in a header, never in the address
     body = json.loads(c["raw"])
     parts = body["contents"][0]["parts"]
-    assert parts[0]["text"] == "PROMPT"
-    img = Image.open(io.BytesIO(base64.b64decode(parts[1]["inline_data"]["data"])))
-    assert max(img.size) <= 1024 and img.format == "JPEG"             # shrunk before it leaves the booth
+    assert len(parts) == 2 and parts[1]["text"] == "PROMPT"           # the photo first, then the words
+    assert parts[0]["inline_data"]["mime_type"] == "image/jpeg"
+    img = Image.open(io.BytesIO(base64.b64decode(parts[0]["inline_data"]["data"])))
+    assert img.size == (1024, 768) and img.format == "JPEG"           # the whole photo, shrunk before it leaves the booth
     assert body["generationConfig"] == {"responseFormat": {"image": {"aspectRatio": "1:1", "imageSize": "1K"}}}
 
 
@@ -640,5 +646,176 @@ def test_admin_compare_all_three(tmp_path, fake):
         assert "billing" in r["results"][2]["error"] and "png_b64" not in r["results"][2]
         code, r = c.j("POST", "/api/admin/aifun/compare", {})
         assert code == 400 and "limit" in r["error"]                                          # 6 used, limit 6
+    finally:
+        close(c)
+
+
+def _sent_photo(call):
+    """The customer photo inside a Gemini request, or None."""
+    body = json.loads(call["raw"])
+    for part in body.get("contents", [{}])[0].get("parts", []):
+        if "inline_data" in part:
+            return Image.open(io.BytesIO(base64.b64decode(part["inline_data"]["data"]))).convert("RGB")
+    return None
+
+
+def test_prompt_says_edit_this_photo_and_keep_the_same_people():
+    o = A.options({})
+    p = A.build_prompt(o["scene"][1], o["character"][2], o["prop"][2])
+    first = p.split("\n")[0].lower()
+    assert first.startswith("using the provided photo") and "edit this exact photo" in first
+    assert "same people" in first and "do not add" in first
+    assert "same number of people" in A.FIXED_RULES and "do not invent new people" in A.FIXED_RULES.lower()
+    assert "movie poster" not in p.lower()                         # posters made the AI draw a made-up cast
+    # an owner who saved the old built-in style gets the new one
+    assert "movie poster" not in A.build_prompt(o["scene"][1], o["character"][2], o["prop"][2], A.OLD_STYLES[0]).lower()
+    assert "my own style" in A.build_prompt(o["scene"][1], o["character"][2], o["prop"][2], "my own style")
+
+
+def test_the_customer_photo_really_is_in_the_request(fake):
+    """Fails if the photo is dropped, swapped or emptied on the way to Google."""
+    b = png_b64()
+    fake.reply[GEM] = {"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": b}}]}}]}
+    src = photo()
+    res = A.generate(src, "P", provider="gemini", key=KEY, timeout=5, base_url=fake.url)
+    assert res.image is not None, res.error
+    got = _sent_photo(fake.calls[0])
+    assert got is not None and got.size == (1024, 768)
+    want = src.resize(got.size)
+    diff = sum(abs(a - c) for x, y in ((got.getpixel((640, 300)), want.getpixel((640, 300))),
+                                       (got.getpixel((20, 20)), want.getpixel((20, 20))),
+                                       (got.getpixel((512, 740)), want.getpixel((512, 740)))) for a, c in zip(x, y))
+    assert diff < 40                                                # the same picture, not a sample or a blank
+
+
+def test_no_photo_no_call(fake):
+    """Guard: without a real customer photo the paid service is never asked."""
+    fake.reply[GEM] = {"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": png_b64()}}]}}]}
+    for bad in (None, Image.new("RGB", (32, 32), (90, 90, 90)), Image.new("RGB", (1280, 720), (0, 0, 0)),
+                Image.new("RGB", (1280, 720), (128, 128, 128))):
+        res = A.generate(bad, "P", provider="gemini", key=KEY, timeout=5, base_url=fake.url)
+        assert res.image is None and "not asked" in res.error and "nothing was charged" in res.error
+        res = A.generate(bad, "P", provider="openai", key=KEY, timeout=5, base_url=fake.url)
+        assert res.image is None and "not asked" in res.error
+    for empty in (b"", b"not a jpeg"):
+        with pytest.raises(A.AiFunError):
+            A.call_gemini(empty, "P", KEY, "gemini-3.1-flash-image", 5, fake.url)
+        with pytest.raises(A.AiFunError):
+            A.call_openai(empty, "P", KEY, "gpt-image-1", 5, fake.url)
+    assert fake.calls == []
+
+
+def test_final_picture_not_a_thinking_draft():
+    draft, final = png_b64((200, 0, 0)), png_b64((0, 0, 200))
+    reply = {"candidates": [{"content": {"parts": [
+        {"text": "planning", "thought": True},
+        {"inlineData": {"mimeType": "image/png", "data": draft}, "thought": True},
+        {"text": "Here it is"},
+        {"inlineData": {"mimeType": "image/png", "data": final}}]}}]}
+    assert A.find_image_b64(reply) == final
+    only_drafts = {"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": draft}, "thought": True}]}}]}
+    assert A.find_image_b64(only_drafts) is None
+
+
+def test_booth_sends_the_camera_photo_and_logs_it(bench, fake):
+    b, st, d = bench
+    st.update({"edition": "both", "aifun_enabled": True, "aifun_provider": "gemini"})
+    b.aifun_key.set(KEY, "gemini")
+    b.aifun_base_url = fake.url
+    fake.reply[GEM] = {"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": png_b64()}}]}}]}
+    to_review(b)
+    assert b.state == "review"
+    assert len(fake.calls) == 1
+    got = _sent_photo(fake.calls[0])
+    assert got is not None and got.size == (min(1024, b.ai_source.width), round(b.ai_source.height * min(1024, b.ai_source.width) / b.ai_source.width))
+    p = json.loads(fake.calls[0]["raw"])["contents"][0]["parts"][1]["text"]
+    assert p.startswith("Using the provided photo")
+    assert b.aifun_log[0]["photo"] == f"{b.ai_source.width}x{b.ai_source.height}"
+
+
+def _cam(preview, img):
+    """Make the booth's camera give one chosen picture."""
+    preview.frame = lambda: img.copy()
+
+
+def _noisy_black(size=(640, 480)):
+    """What a webcam often sends when it is not awake: nearly black with a little sensor noise."""
+    rnd = random.Random(3)
+    im = Image.new("L", size)
+    im.putdata([rnd.randint(0, 9) for _ in range(size[0] * size[1])])
+    return im.convert("RGB")
+
+
+def test_dark_reason():
+    assert A.dark_reason(photo()) == ""
+    assert "too dark" in A.dark_reason(_noisy_black())
+    assert "too dark" in A.dark_reason(Image.new("RGB", (640, 480)))
+    assert "blank" in A.dark_reason(Image.new("RGB", (640, 480), (200, 200, 200)))
+    assert A.dark_reason(None) == "no photo" and A.dark_reason(Image.new("RGB", (20, 20), (120, 0, 0))) == "no photo"
+    assert A.dark_reason(_noisy_black(), 0, 0) == ""                     # owner turned the check off
+    assert "too dark" in A.dark_reason(photo(), 250, 0)                    # owner made it strict
+
+
+def test_settings_dark_limits(tmp_path):
+    st = Settings(tmp_path)
+    assert st.get()["aifun_min_brightness"] == 20 and st.get()["aifun_min_detail"] == 6
+    st.update({"aifun_min_brightness": 35, "aifun_min_detail": 0})
+    assert st.get()["aifun_min_brightness"] == 35 and st.get()["aifun_min_detail"] == 0
+    for bad in ({"aifun_min_brightness": -1}, {"aifun_min_brightness": 121}, {"aifun_min_detail": 61}, {"aifun_min_detail": "x"}):
+        with pytest.raises(ValueError):
+            st.update(bad)
+
+
+def test_black_camera_photo_is_not_sent_customer_snaps_again(bench, fake):
+    b, st, d = bench
+    st.update({"edition": "both", "aifun_enabled": True, "aifun_provider": "gemini"})
+    b.aifun_key.set(KEY, "gemini")
+    b.aifun_base_url = fake.url
+    fake.reply[GEM] = {"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": png_b64()}}]}}]}
+    noted = []
+
+    class J:
+        def add(self, kind, text=""):
+            noted.append((kind, text))
+    b.journal = J()
+    _cam(b.preview, _noisy_black())
+    b.start()
+    b.set_mode("aifun")
+    for i in (0, 0, 0):
+        b.ai_choose(i)
+    if b.state == "ai_consent":
+        b.ai_agree()
+    b.capture()
+    ps = b.public_state()
+    assert b.state == "shoot" and ps["ai"]["dark"] == 1 and ps["ai"]["tries_left"] == 1 + st.get()["retakes"]
+    assert "did not catch you" in ps["error"]
+    assert fake.calls == [] and b.ai_source is None                       # nothing sent, nothing paid
+    assert b.aifun_log[0]["ok"] is False and "not asked" in b.aifun_log[0]["error"] and "too dark" in b.aifun_log[0]["error"]
+    assert noted and noted[0][0] == "camera_dark"
+    b.capture()
+    b.capture()
+    assert b.state == "shoot" and "tell the owner" in b.public_state()["error"] and fake.calls == []
+    # the camera wakes up: the next snap goes to the AI as usual
+    _cam(b.preview, photo())
+    b.capture()
+    assert b.state == "ai_wait" and b.public_state()["ai"]["dark"] == 0 and b.public_state()["error"] == ""
+    b.run_ai_now()
+    assert b.state == "review" and len(fake.calls) == 1 and _sent_photo(fake.calls[0]) is not None
+
+
+def test_admin_test_refuses_a_black_camera_photo(tmp_path):
+    from test_kiosk import close, make_ctx
+    c = make_ctx(tmp_path, sync_print=True)
+    try:
+        c.login()
+        c.j("POST", "/api/admin/settings", {"aifun_provider": "mock"})
+        _cam(c.app.booth.preview, _noisy_black())
+        for path in ("/api/admin/aifun/test", "/api/admin/aifun/compare"):
+            code, r = c.j("POST", path, {})
+            assert code == 400 and "too dark" in json.dumps(r)
+        assert c.j("GET", "/api/admin/state")[1]["aifun"]["calls_today"] == 0   # nothing counted, nothing billed
+        _cam(c.app.booth.preview, photo())
+        code, r = c.j("POST", "/api/admin/aifun/test", {})
+        assert code == 200 and r["png_b64"] and r["sent_b64"]
     finally:
         close(c)
