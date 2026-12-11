@@ -31,6 +31,7 @@ _DEVICE_RE = re.compile(r"^/dev/(usb/lp\d{1,2}|ttyUSB\d{1,2}|ttyACM\d{1,2}|rfcom
 _CAMERA_RE = re.compile(r"^(fake|gphoto:auto|index:[0-9]|dev:/dev/video\d{1,2})$")
 _HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,60}[A-Za-z0-9])?$")
 
+OLD_AIFUN_TIMEOUT = 60       # the earlier built-in AI wait; a saved 60 is read as the new built-in value
 DEFAULTS: dict = {
     "business_name": "",
     "header_mode": "auto",        # auto = business name if set, else random pool name
@@ -78,7 +79,7 @@ DEFAULTS: dict = {
     "aifun_usd_php": 64.065,
     "aifun_min_brightness": 20,   # a camera photo darker than this (0-255) is not sent to the AI: retake instead
     "aifun_min_detail": 6,        # a camera photo flatter than this (one colour, 0-60) is not sent to the AI: retake      # pesos per US dollar, only for the price shown in Admin
-    "aifun_timeout": 60,          # seconds the customer waits for the picture before the booth gives up
+    "aifun_timeout": 120,         # seconds the customer waits for the picture before the booth gives up (newer OpenAI models need over a minute)
     "aifun_daily_limit": 100,     # most AI pictures per day (0 = no limit); tries count too
     "aifun_scenes": "",           # one per line "Label = description"; empty = the built-in list
     "aifun_characters": "",
@@ -98,6 +99,8 @@ DEFAULTS: dict = {
     "theme": "",
     "privacy_notice": True,       # show "what this booth collects" after Tap to start; the customer must agree to continue
     "privacy_text": "",           # owner's own notice (one paragraph per line); empty = the built-in text
+    "camera_auto_fix": True,      # restart the webcam by itself when its picture goes black or stops (no Detect + Save needed)
+    "camera_black_seconds": 4,    # seconds of a black, flat picture before the webcam is restarted (2-60)
     "camera_keep_on": True,       # keep the webcam open all the time (more stable on Windows; uses a little more power)
     "mirror": True,               # the live view is mirrored (like a selfie)
     "mirror_output": False,       # the photo itself (review screen, print, digital copy) is mirrored too
@@ -293,7 +296,7 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
         elif key == "aifun_min_detail":
             out[key] = _int(v, key, 0, 60)
         elif key == "aifun_timeout":
-            out[key] = _int(v, key, 15, 180)
+            out[key] = _int(v, key, 15, 300)
         elif key == "aifun_daily_limit":
             out[key] = _int(v, key, 0, 100000)
         elif key in ("aifun_scenes", "aifun_characters", "aifun_props"):
@@ -349,7 +352,9 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             if v and v not in themes:
                 raise ValueError(f"theme: one of {list(themes)} or empty")
             out[key] = v
-        elif key in ("mirror", "mirror_output", "camera_keep_on", "require_coin", "copy_enabled",
+        elif key == "camera_black_seconds":
+            out[key] = _int(v, key, 2, 60)
+        elif key in ("mirror", "mirror_output", "camera_keep_on", "camera_auto_fix", "require_coin", "copy_enabled",
                      "copy_photo", "copy_gif", "copy_receipt", "copy_receipt_gif", "copy_wifi_qr"):
             out[key] = _bool(v, key)
         elif key == "rotate":
@@ -492,6 +497,8 @@ class Settings:
                         data.update(validate_patch({k: v}, self.themes))
                     except ValueError:
                         pass
+                if isinstance(raw, dict) and raw.get("aifun_timeout") == OLD_AIFUN_TIMEOUT:
+                    data["aifun_timeout"] = DEFAULTS["aifun_timeout"]   # 60 was the old built-in wait: too short for newer models
             except (ValueError, OSError):
                 try:
                     self.path.replace(self.path.with_suffix(".corrupt"))

@@ -181,6 +181,7 @@ class App:
         self.t0 = time.monotonic()
         self.journal = wd.Journal(self.data_dir)
         self.booth.journal = self.journal   # the booth notes black camera photos there (AI Photo Fun)
+        self.booth.preview.on_event = self.journal.add      # camera problems and self-repairs go to the Watchdog list
         self.monitor = None                 # the watchdog thread; main() starts it (tests do not)
         self.ui_seen = None                 # ("kiosk" | "admin", when): who on the screen last spoke to the booth
         self.exit_fn = os._exit             # tests replace this
@@ -216,7 +217,7 @@ class App:
     def watchdog_info(self) -> dict:
         midnight = dt.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         bad = ("hung", "crash", "crash_loop", "print_unstuck", "screen_restart", "screen_restart_failed", "watchdog_error",
-               "camera_dark")
+               "camera_dark", "camera_problem", "camera_lost")
         return {"supervised": wd.supervised(),
                 "running": bool(self.monitor and self.monitor.is_alive()),
                 "up_seconds": int(time.monotonic() - self.t0),
@@ -379,6 +380,7 @@ class App:
             "lan_ips": lan_ips(),
             "copy_server": {"error": self.copy_runner.error},
             "camera_error": self.booth.preview.error, "camera_note": self.booth.preview.note, "camera_black_restarts": self.booth.preview.black_restarts,
+            "camera_fixing": self.booth.preview.fixing, "camera_fixes": self.booth.preview.fixes,
             "vision": {"has_key": self.booth.vision_key.has_key(self.settings.get()["vision_provider"]),
                        "has_keys": {p: self.booth.vision_key.has_key(p) for p in ("anthropic", "openai", "deepseek")},
                        "providers": [[p, __import__("vision").PROVIDER_LABEL[p], __import__("vision").PROVIDER_MODEL[p]]

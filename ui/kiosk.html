@@ -308,7 +308,7 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
     <h2>Making your AI picture...</h2>
     <p class="aiSoFar" id="aiWaitPick"></p>
     <div class="aiBar"><i id="aiBarFill"></i></div>
-    <p class="small">This can take up to a minute. Please stay here.</p>
+    <p class="small">This can take a minute or two. Please stay here.</p>
   </section>
 
   <section class="screen col hasSteps" id="aifail">
@@ -832,18 +832,21 @@ async function pickBackground(){
 $("bgBtn").onclick = pickBackground; $("bgBtn2").onclick = pickBackground;
 /*CAMWATCH*/
 /* ---- camera watch: if no picture arrives, say so, keep retrying, and let the owner reach admin ---- */
-let camT = null;
+let camT = null, camFixN = 0;
 function camWatch(){
-  clearTimeout(camT);
+  clearTimeout(camT); camFixN = 0;
   const check = () => {
     if (shown !== "shoot") return;
-    const c = $("cam"), ok = c.naturalWidth > 0;
+    const c = $("cam"), fixing = !!(S && S.camera_fixing), ok = c.naturalWidth > 0 && !fixing;
     $("camProblem").classList.toggle("on", !ok);
     if (!ok){
-      $("camWhy").textContent = (S && S.camera_error) ? S.camera_error : "Waiting for the camera...";
-      c.src = "/camera.mjpg?t=" + Date.now();
-      camT = setTimeout(check, 3000);
+      $("camWhy").textContent = fixing ? "The camera is restarting by itself. Please wait a few seconds..."
+        : (S && S.camera_error) ? S.camera_error : "Waiting for the camera...";
+      camFixN = fixing ? camFixN + 1 : 0;
+      // the live view keeps itself open while the camera restarts; ask for a fresh one if there is no picture or it took long
+      if (c.naturalWidth === 0 || camFixN % 5 === 4) c.src = "/camera.mjpg?t=" + Date.now();
     }
+    camT = setTimeout(check, 3000);         // keep watching for as long as the photo screen is on
   };
   camT = setTimeout(check, 2500);
 }

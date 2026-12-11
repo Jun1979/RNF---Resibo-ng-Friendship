@@ -468,9 +468,10 @@ def test_slow_ai_times_out_and_late_answer_is_ignored(bench):
     assert b.state == "ai_wait"
     b.ai_started -= 30                                 # 30 s later
     b.tick()
-    assert b.state == "ai_fail" and "too long" in b.ai_error
-    b.run_ai_now()                                     # the late answer arrives now
-    assert b.state == "ai_fail" and b.photo is None
+    assert b.state == "ai_fail" and "longer than 15 seconds" in b.ai_error
+    b.run_ai_now()                                     # the late answer arrives while the customer is still there
+    assert b.state == "review" and b.photo is not None  # it is billed anyway, so it is shown
+    assert "came late" in b.aifun_log[0]["error"]
 
 
 def test_wait_screen_is_not_idle_wiped_but_other_ai_screens_are(bench):
@@ -1056,3 +1057,105 @@ def test_admin_gets_the_built_in_lists_per_character(tmp_path):
         assert len(dflt["char_props"]) == 30 and dflt["char_props"]["Datu"].startswith("Kampilan")
     finally:
         app.close()
+
+
+# ------------------------------------------------------------------ AI picture never just goes home
+class _Journal:
+    def __init__(self):
+        self.rows = []
+
+    def add(self, kind, text=""):
+        self.rows.append((kind, text))
+
+
+def _to_wait(b):
+    b.start(); b.set_mode("aifun")
+    b.ai_choose(0); b.ai_choose(0); b.ai_choose(0)
+    if b.state == "ai_consent":
+        b.ai_agree()
+    b.capture()
+    assert b.state == "ai_wait"
+
+
+def test_ai_wait_default_is_two_minutes_and_old_sixty_is_raised(tmp_path):
+    st = Settings(tmp_path)
+    assert st.get()["aifun_timeout"] == 120
+    st.update({"aifun_timeout": 60})                   # a booth that saved the old built-in value
+    assert Settings(tmp_path).get()["aifun_timeout"] == 120
+    st = Settings(tmp_path)
+    st.update({"aifun_timeout": 300})
+    assert Settings(tmp_path).get()["aifun_timeout"] == 300
+    with pytest.raises(ValueError):
+        st.update({"aifun_timeout": 301})
+
+
+def test_ai_failure_shows_try_again_and_is_logged(bench, monkeypatch):
+    b, st, d = bench
+    mock_on(st, edition="both")
+    b.journal = _Journal()
+    monkeypatch.setattr(A, "generate", lambda *a, **k: A.Result(None, "no internet or the service did not answer in time", 61.0))
+    _to_wait(b)
+    b.run_ai_now()
+    assert b.state == "ai_fail" and "longer than 120 seconds" in b.ai_error
+    assert b.public_state()["ai"]["tries_left"] >= 1           # Try again is offered
+    assert b.aifun_error and b.journal.rows[-1][0] == "ai_fail"
+    assert b.aifun_log[0]["ok"] is False
+
+
+def test_unexpected_crash_in_the_ai_step_shows_the_error_screen(bench, monkeypatch):
+    b, st, d = bench
+    mock_on(st, edition="both")
+
+    def boom(*a, **k):
+        raise RuntimeError("bug")
+    monkeypatch.setattr(A, "generate", boom)
+    _to_wait(b)
+    b.run_ai_now()
+    assert b.state == "ai_fail" and "RuntimeError" in b.aifun_error
+
+
+def test_ai_fail_screen_waits_at_least_two_minutes_and_the_wait_screen_never_idles(bench):
+    b, st, d = bench
+    mock_on(st, edition="both")
+    st.update({"idle_seconds": 15})
+    _to_wait(b)
+    b.last_touch -= 100
+    b.ai_started -= 100                                 # still inside the 120 s wait
+    b.tick()
+    assert b.state == "ai_wait"
+    b.ai_started -= 40                                  # 140 s: the booth gives up and shows Try again
+    b.journal = _Journal()
+    b.tick()
+    assert b.state == "ai_fail" and b.journal.rows[-1][0] == "ai_fail"
+    b.last_touch -= 60
+    b.tick()
+    assert b.state == "ai_fail"                          # not wiped after the short idle time
+    b.last_touch -= 100
+    b.tick()
+    assert b.state == "idle"
+
+
+def test_late_picture_after_the_customer_left_is_logged_as_billed(bench):
+    b, st, d = bench
+    mock_on(st, edition="both")
+    b.journal = _Journal()
+    _to_wait(b)
+    b.end()
+    b.run_ai_now()
+    assert b.state == "idle" and b.photo is None
+    assert "after the customer left" in b.aifun_log[0]["error"] and b.journal.rows[-1][0] == "ai_late"
+
+
+def test_black_photo_is_not_printed_in_the_receipt_booth(bench):
+    b, st, d = bench
+    b.start()
+    if b.state == "mode":
+        b.set_mode("friendship")
+    b.set_people(kind=next(iter(H.KIND_PEOPLE)))
+    assert b.state == "shoot"
+    restarted = []
+    b.preview.restart = lambda why: restarted.append(why)
+    _cam(b.preview, _noisy_black())
+    with pytest.raises(B.BoothError) as e:
+        b.capture()
+    assert "black" in str(e.value) and b.state == "shoot" and restarted

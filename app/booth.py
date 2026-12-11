@@ -46,6 +46,7 @@ import aifun as aifun_mod  # noqa: E402
 DONE_WIPE = 120
 MAX_ZOOM = 3.0                  # review screen: how far the customer can zoom a picture in
 AI_STATES = ("ai_scene", "ai_char", "ai_prop", "ai_consent", "ai_wait", "ai_fail")
+AI_FAIL_IDLE = 120          # the "AI did not work" screen waits at least this long for the customer to choose
 ACTIVE_STATES = ("mode", "template", "people", "shoot", "review") + AI_STATES      # coin credit is given back if the turn ends here
 AI_NEXT = {"ai_scene": ("scene", "ai_char"), "ai_char": ("character", "ai_prop"), "ai_prop": ("prop", "ai_consent")}
 AI_BACK = {"ai_char": "ai_scene", "ai_prop": "ai_char", "ai_consent": "ai_prop"}
@@ -143,6 +144,7 @@ class Booth:
         self.copy = copy_store or copy_share.CopyStore()
         self.preview = camera_mod.Preview(settings.get()["camera"]["source"], camera_opener)
         self.preview.keep_on = bool(settings.get()["camera_keep_on"])
+        self.preview.set_black_seconds(settings.get()["camera_black_seconds"], settings.get()["camera_auto_fix"])
         self.coin = coin_mod.FakeCoin()
         self.printer = printer_mod.SimPrinter()
         self.error = ""
@@ -197,6 +199,7 @@ class Booth:
         self.ai_pick = {}               # AI Photo Fun: {"scene": {...}, "character": {...}, "prop": {...}}
         self.ai_source = None           # AI Photo Fun: the camera photo sent to the AI (RAM only)
         self.ai_started = None          # when the AI picture was asked for (clock)
+        self.ai_gave_up = None          # the AI job the booth stopped waiting for (its late picture is still shown)
         self.ai_error = ""              # message for the customer when the AI picture failed
         self.ai_tries = 0               # AI pictures asked for this turn
         self.ai_dark = 0                # photos this turn that were too dark or blank to send (each one free)
@@ -218,6 +221,7 @@ class Booth:
         s = self.settings.get()
         self.preview.set_source(s["camera"]["source"])
         self.preview.keep_on = bool(s["camera_keep_on"])
+        self.preview.set_black_seconds(s["camera_black_seconds"], s["camera_auto_fix"])
         self.copy.set_limits(s["copy_ttl_minutes"], s["copy_max_downloads"])
         self.copy.filters_on = bool(s["copy_filters"])
         self.printer = printer_mod.make_printer(s["printer"])
@@ -356,6 +360,7 @@ class Booth:
                 "privacy_on": bool(s["privacy_notice"]),
                 "privacy": self.privacy_paragraphs(s) if s["privacy_notice"] else [],
                 "camera_error": self.preview.error,
+                "camera_fixing": self.preview.fixing,
                 "rotate": s["rotate"],
                 "mirror": s["mirror"],
                 "business": s["business_name"],
@@ -526,7 +531,10 @@ class Booth:
                     labels=(pick["character"]["label"], pick["scene"]["label"], pick["prop"]["label"]))
 
         def work():
-            res = aifun_mod.generate(src, prompt, **args)
+            try:
+                res = aifun_mod.generate(src, prompt, **args)
+            except Exception as e:      # noqa: BLE001 - generate never raises, but the customer must never be left waiting
+                res = aifun_mod.Result(None, f"unexpected problem ({type(e).__name__})", 0.0)
             self._ai_done(job, res, pick)
         if self.sync_print:
             self._ai_after = work                      # tests run it with run_ai_now() (the lock is held here)
@@ -539,26 +547,59 @@ class Booth:
         if fn:
             fn()
 
+    def _note(self, kind: str, text: str):
+        journal = getattr(self, "journal", None)
+        if journal is not None:
+            try:
+                journal.add(kind, text)
+            except Exception:      # noqa: BLE001 - logging never stops the booth
+                pass
+
     def _ai_done(self, job, res, pick):
-        self.aifun_log.appendleft({"at": dt.datetime.now().strftime("%d %b %H:%M:%S"), "ok": res.image is not None,
-                                   "seconds": res.seconds, "error": str(res.error)[:200],
-                                   "picks": " / ".join(pick[k]["label"] for k in ("scene", "character", "prop")),
-                                   "photo": getattr(self, "_ai_sent_size", "")})
-        self.counters.bump("aifun_ok" if res.image is not None else "aifun_fail")
-        self.aifun_error = res.error
+        s = self.settings.get()
+        late = False
         with self.lock:
-            if job != self._ai_job or self.state != "ai_wait":
-                return                                 # the turn ended or timed out meanwhile
-            if res.image is not None:
-                self.photo = self.photo_full = res.image
-                self.view = (1.0, 0.5, 0.5)
-                self.ai_plain = False
-                self.state = "review"
+            if job == self._ai_job and self.state == "ai_wait":
+                current = True
+            elif job == self._ai_job and self.state == "ai_fail" and self.ai_gave_up == job and res.image is not None:
+                current = late = True                  # the booth stopped waiting, but the customer is still here: show it
             else:
-                self.ai_error = "The AI could not make your picture this time."
-                self.state = "ai_fail"
-            self.ai_started = None
-            self._touch()
+                current = False                        # the turn ended meanwhile (the picture is billed but not shown)
+            if current:
+                if res.image is not None:
+                    self.photo = self.photo_full = res.image
+                    self.view = (1.0, 0.5, 0.5)
+                    self.ai_plain = False
+                    self.state = "review"
+                else:
+                    slow = "in time" in str(res.error)
+                    self.ai_error = (f"The AI took longer than {s['aifun_timeout']} seconds this time." if slow
+                                     else "The AI could not make your picture this time.")
+                    self.state = "ai_fail"
+                self.ai_started = None
+                self.ai_gave_up = None
+                self._touch()
+        err = str(res.error)
+        if res.image is not None and not current:
+            err = "the picture came after the customer left (billed by the AI service, not shown)"
+        elif late:
+            err = "the picture came late but the customer was still there, so it was shown"
+        try:
+            self.aifun_log.appendleft({"at": dt.datetime.now().strftime("%d %b %H:%M:%S"), "ok": res.image is not None and current,
+                                       "seconds": res.seconds, "error": err[:200],
+                                       "picks": " / ".join(pick[k]["label"] for k in ("scene", "character", "prop") if k in pick),
+                                       "photo": getattr(self, "_ai_sent_size", "")})
+            self.counters.bump("aifun_ok" if res.image is not None else "aifun_fail")
+        except Exception:      # noqa: BLE001 - a full disk must not leave the customer waiting
+            pass
+        if res.image is None:
+            self.aifun_error = err
+            self._note("ai_fail", f"AI Photo Fun: no picture ({err[:150]}); the customer saw the Try again screen")
+        elif not current or late:
+            self.aifun_error = err
+            self._note("ai_late", f"AI Photo Fun: {err}")
+        else:
+            self.aifun_error = ""
 
     def ai_retry(self):
         """Ask for a new AI picture from the same photo (counts like a retake)."""
@@ -635,6 +676,12 @@ class Booth:
             with self.lock:
                 self.error = "Camera problem. Please tell the owner."
             raise BoothError(self.error) from None
+        if self.mode != "aifun" and s["camera_auto_fix"] and camera_mod.is_dead_black(frame):
+            # a webcam that sends black would print a black photo: restart it and let the customer snap again
+            self.preview.restart("the photo came out black")
+            with self.lock:
+                self.error = "The camera picture was black. The camera is restarting, please snap again in a few seconds."
+            raise BoothError(self.error)
         flip_out = bool(s["mirror_output"])
         if flip_out:
             frame = ImageOps.mirror(frame)
@@ -1184,19 +1231,22 @@ class Booth:
             self._reset()
 
     def tick(self):
-        """Called about once a second by the server."""
+        """Called about once a second by the server. The AI waiting screen never ends the turn by itself."""
         s = self.settings.get()
+        gave_up = False
         with self.lock:
             now = self.clock()
             if self.state == "ai_wait":
                 if self.ai_started is not None and now - self.ai_started > s["aifun_timeout"] + 10:
-                    self._ai_job += 1                   # the late answer is ignored
+                    self.ai_gave_up = self._ai_job      # a late picture is still shown if the customer is on this screen
                     self.ai_started = None
-                    self.ai_error = "The AI took too long this time."
+                    self.ai_error = f"The AI took longer than {s['aifun_timeout']} seconds this time."
                     self.aifun_error = "no answer in time (booth gave up waiting)"
                     self.state = "ai_fail"
                     self._touch()
-            elif self.state in ACTIVE_STATES and now - self.last_touch > s["idle_seconds"]:
+                    gave_up = True
+            elif self.state in ACTIVE_STATES and now - self.last_touch > (
+                    max(s["idle_seconds"], AI_FAIL_IDLE) if self.state == "ai_fail" else s["idle_seconds"]):
                 self.end()
             elif self.state == "done" and self.token and self.copy_at is not None and \
                     now - self.copy_at > s["copy_seconds"]:
@@ -1211,7 +1261,10 @@ class Booth:
                 self.frames, self.frames_raw, self.frames_stk, self.frames_alpha = [], [], [], []   # no copy wanted: wipe the pictures at once
                 self.frames_full, self.frames_view = [], []
                 self.strip_cache = None
+        if gave_up:
+            self._note("ai_fail", f"AI Photo Fun: no answer within {s['aifun_timeout']} s; the customer saw the Try again screen")
         self.preview.reap()
+        self.preview.tick()                   # a camera that went black or stopped is restarted by itself
         self.ai_online()                      # keeps the internet check fresh for the screens
 
     def idle_ping(self):

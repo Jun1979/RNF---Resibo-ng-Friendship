@@ -580,6 +580,8 @@ function cameraView() {
   const sel = fSel("Camera", cur, list.map(c => [c.source, c.label]));
   const mirror = fChk("Mirror the live view (like a selfie mirror)", A.settings.mirror);
   const keepOn = fChk("Keep the camera on all the time (more stable; fixes the picture sometimes going black after a pause)", A.settings.camera_keep_on);
+  const autoFix = fChk("Fix the camera by itself when its picture goes black or stops (recommended; no need to press Look for cameras again and Save)", A.settings.camera_auto_fix);
+  const blackSecs = fNum("Seconds of a black picture before the camera is restarted (2-60)", A.settings.camera_black_seconds, 2, 60);
   const mirrorOut = fChk("Also mirror the photo itself (the review picture, the print and the digital copy). Leave OFF so signs and shirts print readable.", A.settings.mirror_output);
   const box = h("div", {id: "camBox"});
   const snap = async () => {
@@ -587,12 +589,15 @@ function cameraView() {
     try { const u = await loadBlob("/api/admin/camera.jpg?t=" + Date.now()); box.replaceChildren(h("img", {src: u, alt: "Camera snapshot"})); }
     catch (e) { box.replaceChildren(h("p", {class: "bad"}, "Camera problem. Check the cable and pick the camera again.")); }
   };
-  return h("div", {}, card("Camera", sel.el, mirror.el, mirrorOut.el, keepOn.el,
+  return h("div", {}, card("Camera", sel.el, mirror.el, mirrorOut.el, keepOn.el, autoFix.el, blackSecs.el,
+    h("p", {class: "hint"}, "Each time the camera is fixed by itself, it is written in the Watchdog list. If that happens often, Windows may be switching the USB port off to save power, or the cable or port is loose."),
+    A.camera_fixing ? h("p", {class: "bad"}, "The camera is restarting now...") : "",
+    A.camera_fixes ? h("p", {class: "hint"}, "Fixed by itself " + A.camera_fixes + " time(s) since the booth started.") : "",
     A.camera_error ? h("p", {class: "bad"}, "Last error: " + A.camera_error) : "",
     A.camera_black_restarts ? h("p", {class: "hint"}, "The camera was restarted " + A.camera_black_restarts + " time(s) because its picture went black. If this keeps growing, try another USB port or a shorter cable (use a USB 2.0 port, not a hub)." ) : "",
     A.camera_note ? h("p", {class: "hint"}, "Note: " + A.camera_note) : "",
     h("div", {class: "ctrl"},
-      h("button", {class: "primary", onclick: async () => { if (await saveSettings({camera: {source: sel.get()}, mirror: mirror.get(), mirror_output: mirrorOut.get(), camera_keep_on: keepOn.get()})) snap(); }}, "Save and test"),
+      h("button", {class: "primary", onclick: async () => { if (await saveSettings({camera: {source: sel.get()}, mirror: mirror.get(), mirror_output: mirrorOut.get(), camera_keep_on: keepOn.get(), camera_auto_fix: autoFix.get(), camera_black_seconds: blackSecs.get()})) snap(); }}, "Save and test"),
       h("button", {class: "ghost", onclick: async () => { if (await run(async () => { A = await api("/api/admin/camera/rescan", {}); })) show(); }}, "Look for cameras again")),
     box), photoToneCard(), smartRoastCard());
 }
@@ -756,7 +761,7 @@ function aifunView() {
   const quality = fSel("Picture quality (OpenAI only; higher costs more)", st.aifun_quality, [["low", "Low (cheapest)"], ["medium", "Medium (recommended)"], ["high", "High"]]);
   quality.sel.addEventListener("change", oaRelabel);
   oaRelabel();
-  const wait = fNum("Wait for the AI picture (seconds)", st.aifun_timeout, 15, 180);
+  const wait = fNum("Wait for the AI picture (seconds, 15-300; 120 recommended, newer OpenAI models can take over a minute)", st.aifun_timeout, 15, 300);
   const limit = fNum("Most AI pictures per day (0 = no limit)", st.aifun_daily_limit, 0, 100000);
   const minBright = fNum("Darkest photo still sent to the AI (0-120; 20 = default, 0 = send even black)", st.aifun_min_brightness, 0, 120);
   const minDetail = fNum("Flattest photo still sent to the AI (0-60; 6 = default)", st.aifun_min_detail, 0, 60);
