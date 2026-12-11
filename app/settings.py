@@ -96,6 +96,8 @@ DEFAULTS: dict = {
     "aifun_props": "",
     "aifun_char_props": {},       # {character name: its own accessory lines}; a character not here uses the built-in list
     "aifun_style": "",            # owner's style words for the picture; empty = built-in (safety rules are always added)
+    "art_prompts": {},            # Art maker (hidden screen): the owner's edited descriptions {"kind:name": text}
+    "art_php_each": 0,            # Art maker: pesos per picture to show before spending (0 = the estimate for the saved model)
     "aifun_consent": True,        # ask the customer to agree before the photo that goes online is taken
     "aifun_consent_text": "",     # owner's own consent text (one paragraph per line); empty = built-in
     "photo_brightness": 20,       # -50..50 (20 and -10 tested on the real printer: dark webcams print too dark otherwise)
@@ -349,6 +351,13 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
         elif key == "aifun_char_props":
             import aifun
             out[key] = aifun.check_char_props(v)          # raises ValueError with the bad line
+        elif key == "art_prompts":
+            import artmaker
+            out[key] = artmaker.check_prompts(v)
+        elif key == "art_php_each":
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= float(v) <= 500:
+                raise ValueError("art_php_each: pesos from 0 to 500 (0 = the estimate)")
+            out[key] = round(float(v), 2)
         elif key == "aifun_style":
             import aifun
             out[key] = aifun.check_style(v)

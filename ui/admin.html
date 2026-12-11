@@ -278,8 +278,13 @@ function loginView(hasPin) {
 const SECTIONS = [["business", "Business"], ["humor", "Humor"], ["printer", "Printer"], ["camera", "Camera"],
                   ["coin", "Coin"], ["copy", "Digital copy"], ["aifun", "AI Photo Fun"], ["security", "Security"]];
 function nav() {
-  $("sections").replaceChildren(...SECTIONS.map(([k, t]) => h("button", {"aria-selected": String(section === k),
-    onclick: () => { section = k; bizDraft = null; if (k === "humor") loadHumor(); else show(); }}, t)));
+  const list = artOpen ? [...SECTIONS, ["art", "Art maker"]] : SECTIONS;
+  $("sections").replaceChildren(...list.map(([k, t]) => {
+    const b = h("button", {"aria-selected": String(section === k),
+      onclick: () => { if (artHeld) { artHeld = false; return; } section = k; bizDraft = null; if (k === "humor") loadHumor(); else show(); }}, t);
+    if (k === "security") holdToOpen(b);        // hidden way in on a touch screen: hold the Security tab 3 seconds
+    return b;
+  }));
   $("btnOut").hidden = false;
 }
 function show() {
@@ -287,11 +292,151 @@ function show() {
   nav();
   const v = $("view");
   if (section === "humor") { renderHumor(); return; }
+  if (section === "art") { renderArt(); return; }
   const body = {business: bizView, printer: printerView, camera: cameraView, coin: coinView,
                 copy: copyView, aifun: aifunView, security: securityView}[section]();
   v.replaceChildren(h("div", {class: "single"}, body));
 }
 async function refresh() { A = await api("/api/admin/state"); }
+
+/* ---------- Art maker (hidden screen: Ctrl+Shift+Alt+S, or hold the Security tab for 3 seconds) ----------
+   Makes backgrounds, event frames, stickers and companions with the AI service saved in AI Photo Fun.
+   Nothing is spent before the confirm button, and nothing is saved before Keep. */
+let ART = null, artOpen = false, artHeld = false, artKind = "background", artConfirm = false, artTimer = null, artSig = "";
+const artPick = new Set(), artEdits = {}, artNames = {}, artThumbs = new Map();
+const artKey = it => it.kind + ":" + it.name;
+function openArt() { if (!A) return; artOpen = true; section = "art"; ART = null; artConfirm = false; show(); }
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey && e.shiftKey && e.altKey && (e.code === "KeyS" || String(e.key).toLowerCase() === "s")) { e.preventDefault(); openArt(); }
+});
+function holdToOpen(btn) {
+  let t = null;
+  const stop = () => { clearTimeout(t); t = null; };
+  btn.addEventListener("pointerdown", () => { stop(); t = setTimeout(() => { artHeld = true; openArt(); }, 3000); });
+  ["pointerup", "pointerleave", "pointercancel"].forEach(ev => btn.addEventListener(ev, stop));
+}
+async function loadArt() {
+  if (await run(async () => { ART = await api("/api/admin/art/state", {}); })) renderArt();
+}
+const CHECKER = "background:repeating-conic-gradient(#d9dde3 0% 25%, #fff 0% 50%) 50%/16px 16px;";
+function renderArt() {
+  nav();
+  clearTimeout(artTimer);
+  if (!ART) { $("view").replaceChildren(h("div", {class: "single"}, "Loading…")); loadArt(); return; }
+  const ideas = ART.ideas, kinds = Object.keys(ART.kinds);
+  const mock = ART.provider === "mock";
+  const each = ART.php_each;
+  const head = card("Art maker",
+    h("p", {class: "hint"}, "Makes backgrounds, event frames, stickers and companions with your AI service (" + ART.provider_label +
+      (mock ? "" : ", model " + ART.model) + "). Pick the ideas, check the cost, then confirm. Each picture waits below until you press Keep (saved on this booth, works with no internet) or Discard."),
+    !ART.has_key ? h("div", {class: "warn"}, "No API key is saved for " + ART.provider_label + ". Save it in AI Photo Fun first.") : "",
+    mock ? h("div", {class: "warn"}, "The test service is picked in AI Photo Fun, so you get free TEST pictures, not real art. Pick Gemini or GPT Image there for real art.") : "",
+    h("p", {class: "hint"}, "Frames and stickers are asked for on a plain green (or blue) background, and the booth's green-screen cut makes it see-through. A frame that would cover the photo is refused."));
+  const count = kind => ideas.filter(it => it.kind === kind && artPick.has(artKey(it))).length;
+  const tabs = h("nav", {class: "sub", role: "tablist", style: "display:flex;flex-wrap:wrap;gap:6px;margin:6px 0"},
+    ...kinds.map(k => h("button", {role: "tab", class: "ghost", "aria-selected": String(artKind === k),
+      style: artKind === k ? "background:var(--ink);color:#fff" : "",
+      onclick: () => { artKind = k; artConfirm = false; renderArt(); }}, ART.kinds[k] + (count(k) ? " (" + count(k) + ")" : ""))));
+  const starter = () => { artPick.clear(); for (const k of kinds) ideas.filter(it => it.kind === k).slice(0, ART.starter[k] || 0).forEach(it => artPick.add(artKey(it))); artConfirm = false; renderArt(); };
+  const quick = h("div", {style: "display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px"},
+    h("button", {class: "ghost", onclick: starter}, "Pick a starter set (about " + Object.values(ART.starter).reduce((a, b) => a + b, 0) + ")"),
+    h("button", {class: "ghost", onclick: () => { ideas.filter(it => it.kind === artKind).forEach(it => artPick.add(artKey(it))); artConfirm = false; renderArt(); }}, "Pick all in this tab"),
+    h("button", {class: "ghost", onclick: () => { artPick.clear(); artConfirm = false; renderArt(); }}, "Clear picks"));
+  let lastGroup = "";
+  const rows = [];
+  for (const it of ideas.filter(x => x.kind === artKind)) {
+    if (it.group !== lastGroup) { lastGroup = it.group; rows.push(h("div", {class: "grp"}, it.group)); }
+    const k = artKey(it);
+    const box = h("input", {type: "checkbox", class: "sw", checked: artPick.has(k), "aria-label": it.name});
+    box.addEventListener("change", () => { box.checked ? artPick.add(k) : artPick.delete(k); artConfirm = false; renderArt(); });
+    const ta = h("textarea", {rows: 2, maxlength: 400, style: "width:100%;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px"});
+    ta.value = artEdits[k] ?? it.prompt;
+    ta.addEventListener("input", () => { artEdits[k] = ta.value; });
+    rows.push(h("div", {style: "display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)"},
+      h("label", {class: "check", style: "flex:0 0 190px"}, box, h("span", {}, it.name)),
+      h("div", {style: "flex:1"}, ta,
+        (it.edited || (artEdits[k] != null && artEdits[k] !== it.default)) ? h("button", {class: "ghost", style: "margin-top:4px;padding:4px 10px;font-size:12px",
+          onclick: () => run(async () => { delete artEdits[k]; ART = await api("/api/admin/art/reset", {kind: it.kind, name: it.name}); renderArt(); }, "Description reset")}, "Back to the built-in words") : "")));
+  }
+  const list = card(ART.kinds[artKind], tabs, quick, h("p", {class: "hint"}, "Tick the ideas to make. You can change each description; the technical words (plain background, no text, family-friendly) are always added."), ...rows);
+
+  // cost and confirm
+  const n = artPick.size;
+  const rate = fNum("Pesos per picture (0 = estimate for the saved model)", ART.php_each_set || 0, 0, 500);
+  const qual = ART.provider === "openai" ? fSel("Quality (GPT Image)", ART.quality, ART.qualities.map(q => [q, q[0].toUpperCase() + q.slice(1)])) : null;
+  const total = each == null ? null : n * each;
+  const items = () => ideas.filter(it => artPick.has(artKey(it))).map(it => ({kind: it.kind, name: it.name, prompt: artEdits[artKey(it)] ?? it.prompt}));
+  const busy = ART.status.busy;
+  const go = () => run(async () => {
+    ART.status = await api("/api/admin/art/start", {confirm: true, items: items(), quality: qual ? qual.get() : ""});
+    artConfirm = false; artPick.clear(); renderArt();
+  }, "Making the pictures…");
+  const cost = card("Cost",
+    h("p", {}, n ? (n + " picture" + (n === 1 ? "" : "s") + " picked. " + (each == null ? "No price is known for this model: type the pesos per picture below and press Save rate." :
+      (mock ? "Test pictures are free." : "About " + peso(each) + " each, about " + peso(total) + " in all (an estimate; the AI service bills the owner of the key)."))) : "Nothing picked yet."),
+    h("div", {class: "row"}, rate.el, qual ? qual.el : "",
+      h("div", {class: "shrink"}, h("button", {class: "ghost", onclick: () => run(async () => {
+        const v = rate.get(); if (!(v >= 0 && v <= 500)) throw new Error("Pesos per picture: 0 to 500");
+        A = await api("/api/admin/settings", {art_php_each: v}); ART = await api("/api/admin/art/state", {}); renderArt(); }, "Rate saved")}, "Save rate"))),
+    h("p", {class: "hint"}, "The estimate uses AI Photo Fun's exchange rate (" + ART.usd_php + " pesos per US dollar). Spent this session: about " + peso(ART.status.spent_php) + "."),
+    artConfirm && n ? h("div", {class: "warn"},
+      h("p", {}, "Make " + n + " picture" + (n === 1 ? "" : "s") + (mock || each == null ? "" : " for about " + peso(total)) + (mock ? "? Test pictures are free." : "? This uses your API key and cannot be undone.")),
+      h("div", {style: "display:flex;gap:8px"}, h("button", {class: "primary", onclick: go}, "Yes, make them"),
+        h("button", {class: "ghost", onclick: () => { artConfirm = false; renderArt(); }}, "Cancel")))
+    : h("button", {class: "primary", disabled: !n || busy || !ART.has_key || each == null || n > ART.status.max_batch,
+        onclick: () => { artConfirm = true; renderArt(); }}, n > ART.status.max_batch ? "At most " + ART.status.max_batch + " at once" : "Check and make " + (n || "") + " picture" + (n === 1 ? "" : "s")));
+
+  const live = h("div", {});
+  artSig = "";
+  fillArtLive(live);
+  $("view").replaceChildren(h("div", {class: "single"}, head, list, cost, live));
+  artPoll(live);
+}
+function fillArtLive(live) {
+  const st = ART.status;
+  const sig = st.waiting.map(w => w.id).join(",") + "|" + st.failed.length + "|" + st.done + "|" + st.busy;
+  if (sig === artSig) return;
+  artSig = sig;
+  const kids = [];
+  if (st.busy || st.total) kids.push(card("Making",
+    st.busy ? h("p", {}, "Making picture " + Math.min(st.total, st.done + 1) + " of " + st.total + "… (a picture can take up to a minute or two)") : h("p", {}, "Done: " + st.done + " of " + st.total + "."),
+    st.busy ? h("button", {class: "ghost", onclick: () => run(async () => { ART.status = await api("/api/admin/art/stop", {}); artSig = ""; fillArtLive(live); }, "Stopped: the pictures already asked for still arrive")}, "Stop") : ""));
+  if (st.failed.length) kids.push(card("Not made", ...st.failed.map(f => h("p", {class: "hint"}, f.name + ": " + f.error))));
+  const tiles = st.waiting.map(w => {
+    const img = h("img", {alt: w.name, style: "width:200px;height:150px;object-fit:contain;border-radius:8px;" + CHECKER});
+    const cached = artThumbs.get(w.id);
+    if (cached) img.src = cached; else loadBlob("/api/admin/art/" + w.id + ".png").then(u => { artThumbs.set(w.id, u); img.src = u; }).catch(() => {});
+    const nm = h("input", {type: "text", maxlength: 24, value: artNames[w.id] ?? w.name, style: "width:100%"});
+    nm.addEventListener("input", () => { artNames[w.id] = nm.value; });
+    const done = async () => { ART.status = await api("/api/admin/art/status", {}); artSig = ""; fillArtLive(live); };
+    return h("div", {style: "display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:10px;width:216px"},
+      img, h("span", {class: "hint", style: "margin:0"}, ART.kinds[w.kind] + " · " + w.seconds + " s"), nm,
+      h("div", {style: "display:flex;gap:6px"},
+        h("button", {class: "primary", onclick: () => run(async () => {
+          const r = await api("/api/admin/art/keep", {id: w.id, name: nm.value}); ART.status = r; A = await api("/api/admin/state");
+          toast("Kept as " + r.kept.kept, "ok"); artSig = ""; fillArtLive(live); })}, "Keep"),
+        h("button", {class: "ghost", onclick: () => run(async () => { await api("/api/admin/art/discard", {id: w.id}); await done(); }, "Discarded")}, "Discard")));
+  });
+  if (tiles.length) kids.push(card("Check the pictures (" + tiles.length + ")",
+    h("p", {class: "hint"}, "Keep saves the picture with the other " + "backgrounds, frames or stickers (you can rename it first). Grey squares are see-through parts."),
+    h("div", {style: "display:flex;flex-wrap:wrap;gap:10px"}, ...tiles),
+    h("div", {style: "margin-top:10px"}, h("button", {class: "ghost", onclick: () => run(async () => {
+      if (!confirm("Discard all " + tiles.length + " pictures that are waiting?")) return;
+      ART.status = await api("/api/admin/art/discard", {id: "all"}); artSig = ""; fillArtLive(live); }, "")}, "Discard all"))));
+  live.replaceChildren(...kids);
+}
+function artPoll(live) {
+  clearTimeout(artTimer);
+  if (section !== "art" || !ART || !ART.status.busy) return;
+  artTimer = setTimeout(async () => {
+    if (section !== "art" || !live.isConnected) return;
+    try { ART.status = await api("/api/admin/art/status", {}); }
+    catch (e) { if (e instanceof AuthError) { setToken(""); boot(); return; } }
+    fillArtLive(live);
+    if (!ART.status.busy) { const r = await run(async () => { ART = await api("/api/admin/art/state", {}); }); if (r) renderArt(); return; }
+    artPoll(live);
+  }, 2500);
+}
 
 /* ---------- Booth type: Friendship Receipt, Event (photo strip) or both ---------- */
 /* names from file names, same rule as the booth (backdrops.name_from_file) */

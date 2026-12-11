@@ -34,6 +34,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import artmaker  # noqa: E402
 import booth as booth_mod  # noqa: E402
 import camera as camera_mod  # noqa: E402
 import backdrops as backdrops_mod  # noqa: E402
@@ -186,6 +187,11 @@ class App:
         self.monitor = None                 # the watchdog thread; main() starts it (tests do not)
         self.ui_seen = None                 # ("kiosk" | "admin", when): who on the screen last spoke to the booth
         self.exit_fn = os._exit             # tests replace this
+        b = self.booth
+        self.art = artmaker.Maker({"background": b.backgrounds, "frame": b.pframes, "sticker": b.companions},
+                                  self.settings.get, lambda prov: b.aifun_key.get(prov),
+                                  base_url_fn=lambda: b.aifun_base_url, models_fn=lambda: list(b.aifun_openai_models),
+                                  log=b.aifun_log, sync=sync_print)
         self.copy_runner = CopyRunner(self.settings, self.copy_store, copy_bind_host)
         if start_copy:
             self.copy_runner.start()
@@ -718,6 +724,60 @@ class App:
         for _ in range(n):
             self.booth.aifun_limit.take(lim)
 
+    # -- Art maker (hidden screen) ----------------------------------------
+    def admin_art_state(self, body: dict) -> dict:
+        """Everything the Art maker screen needs. The key itself never leaves the booth: only whether one is saved."""
+        import aifun as A
+        s = self.settings.get()
+        prov = s["aifun_provider"]
+        b = self.booth
+        if prov == "openai" and b.aifun_key.has_key("openai") and not b.aifun_openai_models:
+            try:
+                self.admin_aifun_models({})            # free: which models this key may use
+            except ValueError:
+                pass
+        model = (A.pick_openai_model(s["aifun_model"], b.aifun_openai_models) if prov == "openai"
+                 else A.effective_model(prov, s["aifun_model"]))
+        return {"ideas": artmaker.catalog(s["art_prompts"]), "kinds": artmaker.KIND_LABEL, "starter": artmaker.STARTER,
+                "provider": prov, "provider_label": A.PROVIDER_LABEL.get(prov, prov), "model": model,
+                "has_key": prov == "mock" or b.aifun_key.has_key(prov), "quality": s["aifun_quality"],
+                "qualities": list(A.QUALITIES), "php_each": artmaker.price_each(s, b.aifun_openai_models),
+                "php_each_set": s["art_php_each"], "usd_php": s["aifun_usd_php"],
+                "status": self.art.status()}
+
+    def admin_art_start(self, body: dict) -> dict:
+        """Make the picked pictures. Needs confirm: true (the owner saw the cost and pressed the button)."""
+        if body.get("confirm") is not True:
+            raise ValueError("Press the confirm button after checking the cost")
+        items = body.get("items")
+        if isinstance(items, list):            # remember the owner's edited descriptions for next time
+            saved = dict(self.settings.get()["art_prompts"])
+            for it in items:
+                if isinstance(it, dict) and isinstance(it.get("prompt"), str):
+                    saved[artmaker.item_key(str(it.get("kind", "")), str(it.get("name", "")))] = it["prompt"]
+            self.settings.update({"art_prompts": saved})
+        return self.art.start(items, str(body.get("quality", "") or ""))
+
+    def admin_art_status(self, body: dict) -> dict:
+        return self.art.status()
+
+    def admin_art_keep(self, body: dict) -> dict:
+        kept = self.art.keep(str(body.get("id", "")), str(body.get("name", "") or ""))
+        return {**self.art.status(), "kept": kept}
+
+    def admin_art_discard(self, body: dict) -> dict:
+        return self.art.discard(str(body.get("id", "")))
+
+    def admin_art_stop(self, body: dict) -> dict:
+        return self.art.stop()
+
+    def admin_art_reset(self, body: dict) -> dict:
+        """Put one idea's description back to the built-in text."""
+        saved = dict(self.settings.get()["art_prompts"])
+        saved.pop(artmaker.item_key(str(body.get("kind", "")), str(body.get("name", ""))), None)
+        self.settings.update({"art_prompts": saved})
+        return self.admin_art_state({})
+
     def admin_aifun_models(self, body: dict) -> dict:
         """Ask OpenAI which picture models the saved key may use (free; no picture is made)."""
         import aifun as A
@@ -868,6 +928,9 @@ ADMIN_POST = {
     "photo/preview": "admin_photo_preview", "camera/rescan": "admin_camera_rescan", "vision/key": "admin_vision_key", "vision/meter": "admin_vision_meter", "vision/test": "admin_vision_test",
     "aifun/key": "admin_aifun_key", "aifun/test": "admin_aifun_test", "aifun/compare": "admin_aifun_compare",
     "aifun/models": "admin_aifun_models",
+    "art/state": "admin_art_state", "art/start": "admin_art_start", "art/status": "admin_art_status",
+    "art/keep": "admin_art_keep", "art/discard": "admin_art_discard", "art/stop": "admin_art_stop",
+    "art/reset": "admin_art_reset",
 }
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
@@ -1019,6 +1082,8 @@ def make_handler(app: App, allowed_hosts: set):
                         return self._send(200, app.background_png(unquote(p[len("/api/admin/background/"):-4]), admin=True), "image/png")
                     if p.startswith("/api/admin/pframe/") and p.endswith(".png"):
                         return self._send(200, app.frame_png(unquote(p[len("/api/admin/pframe/"):-4]), admin=True), "image/png")
+                    if p.startswith("/api/admin/art/") and p.endswith(".png"):
+                        return self._send(200, app.art.thumb(p[len("/api/admin/art/"):-4]), "image/png")
                     if p == "/api/admin/chroma.jpg":
                         return self._send(200, app.admin_chroma_preview(parse_qs(url.query)), "image/jpeg")
                     if p == "/api/admin/logo.png":
