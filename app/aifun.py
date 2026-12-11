@@ -40,6 +40,37 @@ PROVIDER_URL = {"gemini": "https://generativelanguage.googleapis.com", "openai":
 HOSTS = {"gemini": "generativelanguage.googleapis.com", "openai": "api.openai.com"}
 QUALITIES = ("low", "medium", "high")
 
+# Gemini picture models the owner can pick in Admin. Prices: US$ per picture from Google's price page (read Dec 11, 2026);
+# the peso amount shown in Admin uses the owner's exchange rate. "512" = Google's 0.5K size (3.1 Flash only).
+GEMINI_MODELS = (
+    {"id": "gemini-2.5-flash-image", "label": "Gemini 2.5 Flash Image", "sizes": ("1K",), "usd": {"1K": 0.039}},
+    {"id": "gemini-3.1-flash-image", "label": "Gemini 3.1 Flash Image", "sizes": ("512", "1K"), "usd": {"512": 0.045, "1K": 0.067}},
+    {"id": "gemini-3-pro-image", "label": "Gemini 3 Pro Image", "sizes": ("1K",), "usd": {"1K": 0.134}},
+)
+GEMINI_SIZES = ("512", "1K")
+SIZE_LABEL = {"512": "0.5K", "1K": "1K"}
+QUOTA_MSG = ("Google refused: the quota is used up (429). These picture models have no free use, so the Google project "
+             "of this key needs billing turned on (Google AI Studio, Billing). Then try again.")
+
+
+def gemini_model(model_id: str) -> dict | None:
+    return next((m for m in GEMINI_MODELS if m["id"] == model_id), None)
+
+
+def gemini_size(model_id: str, size: str) -> str:
+    """The size actually asked for: the owner's pick if this model has it, else the model's own size."""
+    m = gemini_model(model_id)
+    if m is None:
+        return ""
+    return size if size in m["sizes"] else m["sizes"][-1]
+
+
+def gemini_price_php(model_id: str, size: str, usd_php: float) -> float | None:
+    m = gemini_model(model_id)
+    if m is None:
+        return None
+    return round(m["usd"][gemini_size(model_id, size)] * float(usd_php), 2)
+
 MAX_SIDE_IN = 1024              # the photo is shrunk before it leaves the booth
 MAX_SIDE_OUT = 1536             # the picture that comes back is kept at most this big (RAM)
 MAX_REPLY_BYTES = 30_000_000    # a 2K PNG in base64 is well under this
@@ -261,31 +292,46 @@ def _blocked_reason(data: dict) -> str:
     return "the service answered but sent no picture"
 
 
-def call_gemini(jpeg: bytes, prompt: str, key: str, model: str, timeout: float, base_url: str) -> bytes:
-    """Gemini image editing. First the long-standing generateContent call; if the service says that call does not
-    exist for this model (404), the newer interactions call. Returns the picture bytes."""
+def call_gemini(jpeg: bytes, prompt: str, key: str, model: str, timeout: float, base_url: str, size: str = "") -> bytes:
+    """Gemini image editing. Tried in this order, moving on only when the service says the request shape or
+    address is unknown (400 / 404): 1) generateContent as Google's docs show it today (Dec 2026:
+    /v1, generationConfig.responseFormat.image), 2) the older shape (/v1beta, responseModalities + imageConfig),
+    3) the interactions call. A refused key, no quota (429) or a busy service stops at once. Returns picture bytes."""
     b64 = base64.b64encode(jpeg).decode("ascii")
     hints = {400: "the request was refused (check the model name)", 401: "the API key was refused",
              403: "the API key has no access or billing is off", 404: "model not found",
-             429: "too many requests or no credit", 503: "the service is busy"}
+             429: "quota used up", 503: "the service is busy"}
     headers = {"x-goog-api-key": key, "content-type": "application/json"}
     base = base_url.rstrip("/")
-    body = {"contents": [{"role": "user", "parts": [{"text": prompt},
-                                                    {"inline_data": {"mime_type": "image/jpeg", "data": b64}}]}],
-            "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"aspectRatio": "1:1"}}}
-    req = urllib.request.Request(f"{base}/v1beta/models/{model}:generateContent",
-                                 data=json.dumps(body).encode("utf-8"), method="POST", headers=headers)
-    try:
-        data = _http(req, timeout, hints)
-    except AiFunError as e:
-        if getattr(e, "code", None) != 404:
-            raise
-        body2 = {"model": model, "input": [{"type": "text", "text": prompt},
-                                           {"type": "image", "mime_type": "image/jpeg", "data": b64}],
-                 "response_format": {"type": "image", "aspect_ratio": "1:1"}}
-        req2 = urllib.request.Request(f"{base}/v1beta/interactions", data=json.dumps(body2).encode("utf-8"),
-                                      method="POST", headers=headers)
-        data = _http(req2, timeout, hints)
+    img = {"aspectRatio": "1:1"}
+    size = gemini_size(model, size) if gemini_model(model) else (size if size in GEMINI_SIZES else "")
+    if size and not model.startswith("gemini-2.5"):
+        img["imageSize"] = size                                  # 2.5 Flash takes no size (it makes its own 1K)
+    parts = [{"text": prompt}, {"inline_data": {"mime_type": "image/jpeg", "data": b64}}]
+    tries = [
+        (f"{base}/v1/models/{model}:generateContent",
+         {"contents": [{"role": "user", "parts": parts}], "generationConfig": {"responseFormat": {"image": img}}}),
+        (f"{base}/v1beta/models/{model}:generateContent",
+         {"contents": [{"role": "user", "parts": parts}],
+          "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": img}}),
+        (f"{base}/v1beta/interactions",
+         {"model": model, "input": [{"type": "text", "text": prompt}, {"type": "image", "mime_type": "image/jpeg", "data": b64}],
+          "response_format": {"type": "image", "aspect_ratio": "1:1", **({"image_size": img["imageSize"]} if "imageSize" in img else {})}}),
+    ]
+    data = None
+    for i, (url, body) in enumerate(tries):
+        req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST", headers=headers)
+        try:
+            data = _http(req, timeout, hints)
+            break
+        except AiFunError as e:
+            code = getattr(e, "code", None)
+            if code == 429:
+                err = AiFunError(QUOTA_MSG)
+                err.code = 429
+                raise err from None
+            if code not in (400, 404) or i == len(tries) - 1:
+                raise
     found = find_image_b64(data)
     if not found:
         raise AiFunError(_blocked_reason(data))
@@ -383,7 +429,7 @@ def load_picture(data: bytes) -> Image.Image:
 
 
 def generate(photo: Image.Image, prompt: str, *, provider: str, key: str, model: str = "", timeout: float = 60.0,
-             base_url: str | None = None, quality: str = "medium", labels: tuple = ("", "", "")) -> Result:
+             base_url: str | None = None, quality: str = "medium", labels: tuple = ("", "", ""), size: str = "") -> Result:
     """Never raises: a Result with the picture, or with an error text."""
     t0 = time.monotonic()
     try:
@@ -394,7 +440,7 @@ def generate(photo: Image.Image, prompt: str, *, provider: str, key: str, model:
             if not key:
                 raise AiFunError("no API key saved")
             fn = call_gemini if provider == "gemini" else call_openai
-            extra = {"quality": quality if quality in QUALITIES else "medium"} if provider == "openai" else {}
+            extra = {"quality": quality if quality in QUALITIES else "medium"} if provider == "openai" else {"size": size}
             data = fn(jpeg, prompt, key, effective_model(provider, model), timeout,
                       base_url or PROVIDER_URL[provider], **extra)
         else:

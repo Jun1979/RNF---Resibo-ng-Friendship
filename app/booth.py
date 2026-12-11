@@ -509,7 +509,7 @@ class Booth:
         src = self.ai_source.copy()
         prov = s["aifun_provider"]
         args = dict(provider=prov, key=self.aifun_key.get(prov) if prov != "mock" else "", model=s["aifun_model"],
-                    timeout=float(s["aifun_timeout"]), base_url=self.aifun_base_url, quality=s["aifun_quality"],
+                    timeout=float(s["aifun_timeout"]), base_url=self.aifun_base_url, quality=s["aifun_quality"], size=s["aifun_gemini_size"],
                     labels=(pick["character"]["label"], pick["scene"]["label"], pick["prop"]["label"]))
 
         def work():

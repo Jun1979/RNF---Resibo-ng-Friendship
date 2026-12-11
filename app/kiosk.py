@@ -401,7 +401,10 @@ class App:
                 "counts": {"ok": b.counters.snapshot().get("aifun_ok", 0), "fail": b.counters.snapshot().get("aifun_fail", 0)},
                 "defaults": {"scenes": A.DEFAULT_SCENES, "characters": A.DEFAULT_CHARACTERS, "props": A.DEFAULT_PROPS,
                              "style": A.DEFAULT_STYLE, "rules": A.FIXED_RULES},
-                "consent_default": b.ai_consent_paragraphs({**s, "aifun_consent_text": ""})}
+                "consent_default": b.ai_consent_paragraphs({**s, "aifun_consent_text": ""}),
+                "gemini_models": [{"id": m["id"], "label": m["label"], "sizes": list(m["sizes"]),
+                                   "php": {z: A.gemini_price_php(m["id"], z, s["aifun_usd_php"]) for z in m["sizes"]}}
+                                  for m in A.GEMINI_MODELS]}
 
     def admin_settings(self, body: dict) -> dict:
         prov = body.get("vision_provider", self.settings.get()["vision_provider"])
@@ -550,25 +553,27 @@ class App:
                 self.settings.update({"aifun_enabled": False})
         return self.admin_state()
 
-    def admin_aifun_test(self, body: dict) -> dict:
-        """Make one AI picture from the built-in sample picture (no customer photo involved)."""
-        import aifun as A
+    def _aifun_sample(self):
+        """Owner tests: the live camera if it gives a picture (stand in front of it), else the built-in sample."""
         import receipt as R
-        s = self.settings.get()
+        try:
+            return self.booth.preview.frame(), "camera"
+        except camera_mod.CameraError:
+            return R.demo_photo(), "sample"
+
+    def _aifun_one(self, photo, prompt, pick, s, model, size=""):
+        import aifun as A
         prov = s["aifun_provider"]
-        if prov != "mock" and not self.booth.aifun_key.has_key(prov):
-            raise ValueError("Save the API key for the chosen AI service first")
-        if not self.booth.aifun_limit.take(s["aifun_daily_limit"]):
-            raise ValueError("Daily limit reached")
-        opts = A.options(s)
-        pick = {k: v[0] for k, v in opts.items()}
-        prompt = A.build_prompt(pick["scene"], pick["character"], pick["prop"], s["aifun_style"])
-        res = A.generate(R.demo_photo(), prompt, provider=prov, key=self.booth.aifun_key.get(prov) if prov != "mock" else "",
-                         model=s["aifun_model"], timeout=float(s["aifun_timeout"]), base_url=self.booth.aifun_base_url,
-                         quality=s["aifun_quality"], labels=(pick["character"]["label"], pick["scene"]["label"], pick["prop"]["label"]))
-        self.booth.aifun_error = res.error
+        res = A.generate(photo, prompt, provider=prov, key=self.booth.aifun_key.get(prov) if prov != "mock" else "",
+                         model=model, timeout=float(s["aifun_timeout"]), base_url=self.booth.aifun_base_url,
+                         quality=s["aifun_quality"], size=size,
+                         labels=(pick["character"]["label"], pick["scene"]["label"],
+                                 A.gemini_model(model)["label"] if A.gemini_model(model) and prov == "mock" else pick["prop"]["label"]))
         self.booth.counters.bump("aifun_ok" if res.image is not None else "aifun_fail")
-        out = {"error": res.error, "seconds": res.seconds, "prompt": prompt}
+        self.booth.aifun_log.appendleft({"at": __import__("datetime").datetime.now().strftime("%d %b %H:%M:%S"),
+                                         "ok": res.image is not None, "seconds": res.seconds, "error": str(res.error)[:200],
+                                         "picks": "owner test" + (f" ({model})" if model else "")})
+        out = {"error": res.error, "seconds": res.seconds}
         if res.image is not None:
             pic = res.image.copy()
             pic.thumbnail((480, 480))
@@ -576,6 +581,61 @@ class App:
             pic.save(buf, "PNG")
             out["png_b64"] = base64.b64encode(buf.getvalue()).decode()
         return out
+
+    def _aifun_ready_for_test(self, s, n: int):
+        prov = s["aifun_provider"]
+        if prov != "mock" and not self.booth.aifun_key.has_key(prov):
+            raise ValueError("Save the API key for the chosen AI service first")
+        lim = s["aifun_daily_limit"]
+        if lim and self.booth.aifun_limit.today() + n > lim:
+            raise ValueError("Daily limit reached")
+        for _ in range(n):
+            self.booth.aifun_limit.take(lim)
+
+    def admin_aifun_test(self, body: dict) -> dict:
+        """Make one AI picture with the settings as saved (live camera, else the built-in sample picture)."""
+        import aifun as A
+        s = self.settings.get()
+        self._aifun_ready_for_test(s, 1)
+        opts = A.options(s)
+        pick = {k: v[0] for k, v in opts.items()}
+        prompt = A.build_prompt(pick["scene"], pick["character"], pick["prop"], s["aifun_style"])
+        photo, source = self._aifun_sample()
+        out = self._aifun_one(photo, prompt, pick, s, s["aifun_model"], s["aifun_gemini_size"])
+        self.booth.aifun_error = out["error"]
+        out.update(prompt=prompt, source=source)
+        return out
+
+    def admin_aifun_compare(self, body: dict) -> dict:
+        """The same photo and picks through each Gemini picture model at once, to judge quality, time and price.
+        Each picture is billed to the key (3 pictures)."""
+        import aifun as A
+        s = self.settings.get()
+        if s["aifun_provider"] not in ("gemini", "mock"):
+            raise ValueError("Pick Google Gemini as the AI service first")
+        self._aifun_ready_for_test(s, len(A.GEMINI_MODELS))
+        opts = A.options(s)
+        pick = {k: v[0] for k, v in opts.items()}
+        prompt = A.build_prompt(pick["scene"], pick["character"], pick["prop"], s["aifun_style"])
+        photo, source = self._aifun_sample()
+        results: list = [None] * len(A.GEMINI_MODELS)
+
+        def one(i, m):
+            size = A.gemini_size(m["id"], s["aifun_gemini_size"])
+            r = self._aifun_one(photo.copy(), prompt, pick, s, m["id"], size)
+            r.update(model=m["id"], label=m["label"], size=A.SIZE_LABEL[size],
+                     php=A.gemini_price_php(m["id"], size, s["aifun_usd_php"]))
+            results[i] = r
+        threads = [threading.Thread(target=one, args=(i, m), daemon=True) for i, m in enumerate(A.GEMINI_MODELS)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(float(s["aifun_timeout"]) * 3 + 30)
+        results = [r or {"error": "no answer in time", "seconds": 0, "model": m["id"], "label": m["label"]}
+                   for r, m in zip(results, A.GEMINI_MODELS)]
+        errs = [r["error"] for r in results if r.get("error")]
+        self.booth.aifun_error = errs[0] if errs else ""
+        return {"results": results, "prompt": prompt, "source": source, "test_mode": s["aifun_provider"] == "mock"}
 
     def admin_photo_preview(self, body: dict) -> dict:
         """The photo as it will print with the values on screen (not saved). Uses the live camera, else the sample picture."""
@@ -650,7 +710,7 @@ ADMIN_POST = {
     "coin/simulate": "admin_coin_simulate", "coin/refund": "admin_coin_refund",
     "hotspot/apply": "admin_hotspot", "counters": "admin_counters_reset", "restart": "admin_restart",
     "photo/preview": "admin_photo_preview", "camera/rescan": "admin_camera_rescan", "vision/key": "admin_vision_key", "vision/meter": "admin_vision_meter", "vision/test": "admin_vision_test",
-    "aifun/key": "admin_aifun_key", "aifun/test": "admin_aifun_test",
+    "aifun/key": "admin_aifun_key", "aifun/test": "admin_aifun_test", "aifun/compare": "admin_aifun_compare",
 }
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}

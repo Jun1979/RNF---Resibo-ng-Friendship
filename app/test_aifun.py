@@ -80,7 +80,8 @@ def photo():
     return Image.new("RGB", (1280, 960), (150, 110, 90))
 
 
-GEM = "/v1beta/models/gemini-3.1-flash-image:generateContent"
+GEM = "/v1/models/gemini-3.1-flash-image:generateContent"
+GEM_OLD = "/v1beta/models/gemini-3.1-flash-image:generateContent"
 
 
 # ------------------------------------------------------------------ lists and prompt
@@ -142,7 +143,8 @@ def test_settings_validate_ai_fields(tmp_path):
     assert s["aifun_enabled"] is False and s["aifun_offline"] == "hide" and s["aifun_consent"] is True
     for bad in ({"aifun_provider": "meta"}, {"aifun_timeout": 5}, {"aifun_offline": "maybe"},
                 {"aifun_scenes": "only one"}, {"aifun_characters": "Sexy = x\nOk = y"}, {"aifun_style": "nude"},
-                {"aifun_consent_text": "x" * 1300}, {"aifun_quality": "ultra"}):
+                {"aifun_consent_text": "x" * 1300}, {"aifun_quality": "ultra"}, {"aifun_gemini_size": "2K"},
+                {"aifun_usd_php": 0}, {"aifun_usd_php": "64"}, {"aifun_usd_php": True}):
         with pytest.raises(ValueError):
             st.update(bad)
     st.update({"aifun_scenes": "Moon = a moon base\nBeach = a white beach", "aifun_timeout": 90})
@@ -173,18 +175,58 @@ def test_gemini_request_shape_and_picture(fake):
     assert parts[0]["text"] == "PROMPT"
     img = Image.open(io.BytesIO(base64.b64decode(parts[1]["inline_data"]["data"])))
     assert max(img.size) <= 1024 and img.format == "JPEG"             # shrunk before it leaves the booth
-    assert body["generationConfig"]["responseModalities"] == ["IMAGE"]
+    assert body["generationConfig"] == {"responseFormat": {"image": {"aspectRatio": "1:1", "imageSize": "1K"}}}
 
 
-def test_gemini_falls_back_to_the_new_endpoint_on_404(fake):
+def test_gemini_size_per_model(fake):
     b = png_b64()
-    fake.status[GEM] = 404
+    for mid in ("gemini-2.5-flash-image", "gemini-3.1-flash-image", "gemini-3-pro-image"):
+        fake.reply[f"/v1/models/{mid}:generateContent"] = {"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": b}}]}}]}
+    seen = {}
+    for mid, size in (("gemini-2.5-flash-image", "512"), ("gemini-3.1-flash-image", "512"), ("gemini-3.1-flash-image", "1K"),
+                      ("gemini-3-pro-image", "512")):
+        res = A.generate(photo(), "P", provider="gemini", key=KEY, model=mid, timeout=5, base_url=fake.url, size=size)
+        assert res.image is not None, res.error
+        seen[(mid, size)] = json.loads(fake.calls[-1]["raw"])["generationConfig"]["responseFormat"]["image"]
+    assert seen[("gemini-2.5-flash-image", "512")] == {"aspectRatio": "1:1"}                  # 2.5 takes no size
+    assert seen[("gemini-3.1-flash-image", "512")] == {"aspectRatio": "1:1", "imageSize": "512"}
+    assert seen[("gemini-3.1-flash-image", "1K")]["imageSize"] == "1K"
+    assert seen[("gemini-3-pro-image", "512")]["imageSize"] == "1K"                           # Pro has no 0.5K
+
+
+def test_gemini_falls_back_to_older_shapes(fake):
+    b = png_b64()
+    fake.status[GEM] = 400                       # today's shape not understood
+    fake.reply[GEM_OLD] = {"candidates": [{"content": {"parts": [{"inline_data": {"mime_type": "image/png", "data": b}}]}}]}
+    res = A.generate(photo(), "P", provider="gemini", key=KEY, timeout=5, base_url=fake.url, size="512")
+    assert res.image is not None, res.error
+    assert [c["path"] for c in fake.calls] == [GEM, GEM_OLD]
+    old = json.loads(fake.calls[1]["raw"])["generationConfig"]
+    assert old == {"responseModalities": ["IMAGE"], "imageConfig": {"aspectRatio": "1:1", "imageSize": "512"}}
+    fake.calls.clear()
+    fake.status[GEM_OLD] = 404
     fake.reply["/v1beta/interactions"] = {"outputs": [{"type": "image", "mime_type": "image/png", "data": b}]}
     res = A.generate(photo(), "P", provider="gemini", key=KEY, timeout=5, base_url=fake.url)
     assert res.image is not None, res.error
-    assert [c["path"] for c in fake.calls] == [GEM, "/v1beta/interactions"]
-    body = json.loads(fake.calls[1]["raw"])
+    assert [c["path"] for c in fake.calls] == [GEM, GEM_OLD, "/v1beta/interactions"]
+    body = json.loads(fake.calls[2]["raw"])
     assert body["model"] == "gemini-3.1-flash-image" and any(x.get("type") == "image" for x in body["input"])
+
+
+def test_gemini_no_quota_says_turn_on_billing_and_stops(fake):
+    fake.status[GEM] = 429
+    fake.reply[GEM] = {"error": {"code": 429, "message": "You exceeded your current quota", "status": "RESOURCE_EXHAUSTED"}}
+    res = A.generate(photo(), "P", provider="gemini", key=KEY, timeout=5, base_url=fake.url)
+    assert res.image is None and res.error == A.QUOTA_MSG and "billing" in res.error
+    assert len(fake.calls) == 1                  # no second try that would also be refused
+
+
+def test_peso_prices():
+    assert A.gemini_price_php("gemini-2.5-flash-image", "1K", 64.065) == 2.50
+    assert A.gemini_price_php("gemini-3.1-flash-image", "1K", 64.065) == 4.29
+    assert A.gemini_price_php("gemini-3.1-flash-image", "512", 64.065) == 2.88
+    assert A.gemini_price_php("gemini-3-pro-image", "512", 64.065) == 8.58      # Pro has only 1K
+    assert A.gemini_price_php("something-else", "1K", 64.065) is None
 
 
 def test_gemini_errors_are_plain(fake):
@@ -466,7 +508,7 @@ def test_daily_limit(bench):
     with pytest.raises(B.BoothError, match="not available"):
         b.set_mode("aifun")
     b.end()
-    st.update({"aifun_daily_limit": 5})
+    st.update({"aifun_daily_limit": 6})
     b.start(); b.set_mode("aifun")
     b.ai_choose(0); b.ai_choose(0); b.ai_choose(0); b.ai_agree()
     b.aifun_limit.take = lambda limit: False                     # used up by someone else meanwhile
@@ -563,5 +605,40 @@ def test_server_flow_and_admin(tmp_path):
         assert res["aifun"]["has_keys"]["gemini"] is False
         assert c.j("POST", "/api/admin/aifun/key", {"key": KEY, "provider": "meta"})[0] == 400
         assert c.j("POST", "/api/admin/aifun/test", {}, token=False)[0] in (401, 403)     # admin only
+    finally:
+        close(c)
+
+
+def test_admin_compare_all_three(tmp_path, fake):
+    from test_kiosk import close, make_ctx
+    c = make_ctx(tmp_path, sync_print=True)
+    try:
+        c.login()
+        c.j("POST", "/api/admin/settings", {"aifun_provider": "openai"})
+        assert c.j("POST", "/api/admin/aifun/compare", {})[0] == 400                       # Gemini only
+        c.j("POST", "/api/admin/settings", {"aifun_provider": "mock", "aifun_gemini_size": "512", "aifun_usd_php": 64.065})
+        code, r = c.j("POST", "/api/admin/aifun/compare", {})
+        assert code == 200 and r["test_mode"] and r["source"] in ("camera", "sample")
+        assert [x["model"] for x in r["results"]] == [m["id"] for m in A.GEMINI_MODELS]
+        assert all(x["png_b64"] and x["error"] == "" for x in r["results"])
+        assert [x["size"] for x in r["results"]] == ["1K", "0.5K", "1K"] and [x["php"] for x in r["results"]] == [2.50, 2.88, 8.58]
+        st = c.j("GET", "/api/admin/state")[1]
+        assert st["aifun"]["calls_today"] == 3
+        assert st["aifun"]["gemini_models"][1]["php"] == {"512": 2.88, "1K": 4.29}
+        # real Gemini path against the fake server: one call per model, each with its own name
+        c.app.booth.aifun_base_url = fake.url
+        c.j("POST", "/api/admin/aifun/key", {"key": KEY, "provider": "gemini"})
+        c.j("POST", "/api/admin/settings", {"aifun_provider": "gemini", "aifun_daily_limit": 6})
+        b = png_b64()
+        for m in A.GEMINI_MODELS:
+            fake.reply[f"/v1/models/{m['id']}:generateContent"] = {"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": b}}]}}]}
+        fake.status["/v1/models/gemini-3-pro-image:generateContent"] = 429
+        code, r = c.j("POST", "/api/admin/aifun/compare", {})
+        assert code == 200
+        assert sorted(x["path"] for x in fake.calls) == sorted(f"/v1/models/{m['id']}:generateContent" for m in A.GEMINI_MODELS)
+        assert r["results"][0]["png_b64"] and r["results"][1]["png_b64"]
+        assert "billing" in r["results"][2]["error"] and "png_b64" not in r["results"][2]
+        code, r = c.j("POST", "/api/admin/aifun/compare", {})
+        assert code == 400 and "limit" in r["error"]                                          # 6 used, limit 6
     finally:
         close(c)

@@ -710,14 +710,25 @@ function aifunView() {
   const key = fText("API key", "", {type: "password", max: 300, ph: ""});
   const keyInput = key.el.querySelector("input"), modelInput = model.el.querySelector("input");
   const rmBtn = h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/aifun/key", {key: "", provider: prov.get()}); show(); }, "Key removed")}, "Remove saved key for this service");
+  const gm = v.gemini_models || [];
+  const peso = x => x == null ? "" : "\u20B1" + Number(x).toFixed(2);
+  const gemCur = gm.some(m => m.id === st.aifun_model) ? st.aifun_model : (st.aifun_model && st.aifun_provider === "gemini" ? "other" : "gemini-3.1-flash-image");
+  const gemModel = fSel("Gemini picture model (price per picture at your exchange rate)", gemCur,
+    gm.map(m => [m.id, m.label + ": " + m.sizes.map(z => (m.sizes.length > 1 ? (z === "512" ? "0.5K " : z + " ") : "") + peso(m.php[z])).join(" or ")]).concat([["other", "Other (type the model name below)"]]));
+  const gemSize = fSel("Picture size (Gemini 3.1 Flash Image only)", st.aifun_gemini_size, [["512", "0.5K (cheaper, enough for a receipt print)"], ["1K", "1K (sharper on a phone)"]]);
+  const rate = fText("Pesos per US dollar (only for the prices shown here)", String(st.aifun_usd_php), {max: 10});
   const syncProv = () => {
     const p = provs.find(x => x[0] === prov.get()) || provs[0];
-    const mock = p[0] === "mock", saved = !!(v.has_keys || {})[p[0]];
-    key.el.hidden = mock; model.el.hidden = mock;
+    const mock = p[0] === "mock", saved = !!(v.has_keys || {})[p[0]], gem = p[0] === "gemini";
+    key.el.hidden = mock;
+    gemModel.el.hidden = !gem; gemSize.el.hidden = !gem || gemModel.get() !== "gemini-3.1-flash-image";
+    model.el.hidden = mock || (gem && gemModel.get() !== "other");
+    compareBtn.hidden = !(gem || mock);
     keyInput.placeholder = saved ? "A key is saved for " + p[1] + ". Paste a new one to replace it." : "Paste the " + p[1] + " key here";
     modelInput.placeholder = p[2] || "";
     rmBtn.hidden = mock || !saved;
   };
+  gemModel.sel.addEventListener("change", syncProv);
   prov.el.querySelector("select").addEventListener("change", syncProv);
   const quality = fSel("Picture quality (OpenAI only; higher costs more)", st.aifun_quality, [["low", "Low (cheapest)"], ["medium", "Medium (recommended)"], ["high", "High"]]);
   const wait = fNum("Wait for the AI picture (seconds)", st.aifun_timeout, 15, 180);
@@ -731,14 +742,33 @@ function aifunView() {
   const ctext = aiArea(st.aifun_consent_text, cdef, 5, 1200);
   const same = (t, dv) => t.value.trim() === String(dv || "").trim() ? "" : t.value;
   const out = h("div", {id: "aifunOut"});
+  const pickedModel = () => prov.get() === "mock" ? "" : prov.get() === "gemini" ? (gemModel.get() === "other" ? model.get().trim() : gemModel.get()) : model.get().trim();
+  const compareCost = () => gm.reduce((a, m) => a + Number(m.php[m.sizes.includes(gemSize.get()) ? gemSize.get() : m.sizes[m.sizes.length - 1]] || 0), 0);
   const save = async () => {
     if (key.get().trim() && prov.get() !== "mock") { A = await api("/api/admin/aifun/key", {key: key.get().trim(), provider: prov.get()}); }
     A = await api("/api/admin/settings", {aifun_enabled: on.get(), aifun_offline: offline.get(), aifun_provider: prov.get(),
-      aifun_model: prov.get() === "mock" ? "" : model.get().trim(), aifun_quality: quality.get(), aifun_timeout: wait.get(), aifun_daily_limit: limit.get(),
+      aifun_model: pickedModel(), aifun_gemini_size: gemSize.get(), aifun_usd_php: Number(rate.get()), aifun_quality: quality.get(), aifun_timeout: wait.get(), aifun_daily_limit: limit.get(),
       aifun_scenes: same(scenes, d.scenes), aifun_characters: same(chars, d.characters), aifun_props: same(props, d.props),
       aifun_style: same(style, d.style), aifun_consent: consent.get(), aifun_consent_text: same(ctext, cdef)});
     show();
   };
+  const compareBtn = h("button", {class: "ghost", onclick: () => {
+    const real = prov.get() !== "mock";
+    if (real && !confirm("This makes 3 pictures, one with each Gemini model, about " + peso(compareCost()) + " in total, billed to your Google key. Continue?")) return;
+    run(async () => {
+      await save();
+      const o = $("aifunOut");
+      o.replaceChildren(h("p", {class: "hint"}, "Asking all 3 models with the same photo and picks. This can take up to a minute..."));
+      const r = await api("/api/admin/aifun/compare", {});
+      o.replaceChildren(
+        h("p", {class: "hint"}, (r.source === "camera" ? "Photo: the live camera." : "Photo: the built-in sample picture (no camera picture).") + (r.test_mode ? " Test mode: these are test pictures, not AI." : "")),
+        h("div", {style: "display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start"}, r.results.map(x => h("figure", {style: "margin:0;flex:1 1 220px;max-width:320px"},
+          x.png_b64 ? h("img", {src: "data:image/png;base64," + x.png_b64, alt: x.label, style: "width:100%;border:1px solid var(--line);border-radius:8px"})
+                    : h("p", {class: "bad"}, "No picture: " + (x.error || "nothing came back")),
+          h("figcaption", {}, h("b", {}, x.label), h("br"), (x.size || "") + " | " + (x.seconds || 0) + " s | " + peso(x.php) + " per picture")))));
+      A = await api("/api/admin/state");
+    });
+  }}, "Compare all 3 Gemini models");
   syncProv();
   const listHint = "One choice per line: the word on the button, then = and what the AI should draw. 2 to 16 lines. Example: Astronaut = a white space suit with a helmet under the arm";
   return h("div", {},
@@ -748,7 +778,7 @@ function aifunView() {
       h("div", {class: "stat"}, h("b", {}, v.online ? "Ready" : (st.aifun_enabled ? "Not reachable" : "Off")), "AI service now"),
       h("div", {class: "stat"}, h("b", {}, String(v.calls_today || 0)), "AI pictures today"),
       h("div", {class: "stat"}, h("b", {}, String((v.counts || {}).ok || 0) + " / " + String((v.counts || {}).fail || 0)), "worked / failed (all time)"),
-      on.el, offline.el, prov.el, key.el, model.el, h("div", {class: "ctrl"}, rmBtn), quality.el, wait.el, limit.el,
+      on.el, offline.el, prov.el, key.el, gemModel.el, gemSize.el, model.el, h("div", {class: "ctrl"}, rmBtn), quality.el, rate.el, wait.el, limit.el,
       v.last_error ? h("p", {class: "bad"}, "Last problem: " + v.last_error) : ""),
     card("Choices the customer sees",
       h("p", {class: "hint"}, listHint),
@@ -771,13 +801,13 @@ function aifunView() {
         h("button", {class: "ghost", onclick: () => run(async () => {
           await save();
           const o = $("aifunOut");
-          o.replaceChildren(h("p", {class: "hint"}, "Asking the AI service with the sample picture..."));
+          o.replaceChildren(h("p", {class: "hint"}, "Asking the AI service (live camera, or the sample picture if there is no camera)..."));
           const r = await api("/api/admin/aifun/test", {});
           o.replaceChildren(r.png_b64 ? h("img", {src: "data:image/png;base64," + r.png_b64, alt: "AI test picture", style: "max-width:100%;border:1px solid var(--line)"})
                                       : h("p", {class: "bad"}, "No picture: " + (r.error || "nothing came back")),
-            h("p", {class: "hint"}, "Took " + r.seconds + " s."));
+            h("p", {class: "hint"}, "Took " + r.seconds + " s. Photo: " + (r.source === "camera" ? "the live camera." : "the built-in sample picture.")));
           A = await api("/api/admin/state");
-        })}, "Save and test with the sample picture")),
+        })}, "Save and test (one picture)"), compareBtn),
       out));
 }
 
