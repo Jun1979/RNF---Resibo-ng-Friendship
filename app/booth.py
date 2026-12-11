@@ -41,9 +41,20 @@ import qr as qr_mod  # noqa: E402
 import receipt as R  # noqa: E402
 import segment as segment_mod  # noqa: E402
 import vision as vision_mod  # noqa: E402
+import aifun as aifun_mod  # noqa: E402
 
 DONE_WIPE = 120
 MAX_ZOOM = 3.0                  # review screen: how far the customer can zoom a picture in
+AI_STATES = ("ai_scene", "ai_char", "ai_prop", "ai_consent", "ai_wait", "ai_fail")
+ACTIVE_STATES = ("mode", "template", "people", "shoot", "review") + AI_STATES      # coin credit is given back if the turn ends here
+AI_NEXT = {"ai_scene": ("scene", "ai_char"), "ai_char": ("character", "ai_prop"), "ai_prop": ("prop", "ai_consent")}
+AI_BACK = {"ai_char": "ai_scene", "ai_prop": "ai_char", "ai_consent": "ai_prop"}
+
+
+def aifun_template(img) -> dict:
+    """The one universal frame of AI Photo Fun: the Souvenir (polaroid) look, shaped like the picture that came back."""
+    ratio = min(1.34, max(0.75, img.height / img.width)) if img is not None else 1.0
+    return {"id": "aifun", "name": "AI Photo Fun", "frames": 1, "cols": 1, "ratio": round(ratio, 3), "style": "polaroid"}
 
 
 def view_box(w: int, h: int, aspect: float, view) -> tuple[int, int, int, int]:
@@ -79,7 +90,7 @@ class Counters:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.lock = threading.Lock()
-        self.d = {"next_number": 1, "prints": 0, "copies": 0, "vision_ok": 0, "vision_fail": 0}
+        self.d = {"next_number": 1, "prints": 0, "copies": 0, "vision_ok": 0, "vision_fail": 0, "aifun_ok": 0, "aifun_fail": 0}
         try:
             raw = json.loads(self.path.read_text())
             for k in self.d:
@@ -146,6 +157,12 @@ class Booth:
         self.net_probe = self._tcp_probe               # tests replace this; (host) -> bool
         self._net = {"ok": None, "t": 0.0, "busy": False}
         self.vision_tokens = [0, 0]                    # online-check tokens used since the booth started (in, out)
+        self.aifun_key = aifun_mod.KeyStore(self.dir / "aifun_key.json")
+        self.aifun_limit = vision_mod.DailyLimit(self.dir / "aifun_usage.json")
+        self.aifun_base_url = None                     # tests point this at a local fake server
+        self.aifun_log = collections.deque(maxlen=20)  # recent AI pictures (time, ok, seconds, picks, error); memory only, no photos
+        self.aifun_error = ""                          # last AI Photo Fun problem, owner only
+        self._ai_net = {"ok": None, "t": 0.0, "busy": False, "host": ""}
         self.vision_error = ""                         # last online-check problem, shown to the owner only
         self._vision = None
         self._reset()
@@ -175,6 +192,13 @@ class Booth:
         self.printed = None             # (1-bit receipt picture, photo slots) of what was just printed, RAM only
         self.retakes_used = 0
         self._vision = None             # online photo check in progress (RAM only)
+        self.ai_pick = {}               # AI Photo Fun: {"scene": {...}, "character": {...}, "prop": {...}}
+        self.ai_source = None           # AI Photo Fun: the camera photo sent to the AI (RAM only)
+        self.ai_started = None          # when the AI picture was asked for (clock)
+        self.ai_error = ""              # message for the customer when the AI picture failed
+        self.ai_tries = 0               # AI pictures asked for this turn
+        self.ai_plain = False           # the customer chose to print their own photo after the AI failed
+        self._ai_job = getattr(self, "_ai_job", 0) + 1   # an AI answer that comes after the turn ended is ignored
         self.token = None               # colour-copy token
         self.copy_at = None             # when the copy link was made (the phone window starts here)
         self.last_touch = self.clock()
@@ -233,8 +257,74 @@ class Booth:
             out.append("Your photo stays on this booth. It is not sent over the internet.")
             if self._vision_ready(s):
                 out.append("The online jokes are off right now because there is no internet, so your receipt uses the booth's own jokes.")
+        if self.aifun_visible(s) and self.aifun_online(s):
+            label = aifun_mod.PROVIDER_LABEL.get(s["aifun_provider"], "an AI service")
+            out.append(f"AI Photo Fun: only if you choose it, your photo is sent over the internet to {label} to make the AI picture. "
+                       "This booth does not save it. The service handles it under its own terms.")
         out.append("Children should ask a parent or guardian before using the booth.")
         return out
+
+    def ai_consent_paragraphs(self, s=None) -> list:
+        """Shown right before the AI Photo Fun photo is taken: the owner's text, or the built-in one."""
+        s = s or self.settings.get()
+        if s["aifun_consent_text"]:
+            return s["aifun_consent_text"].split("\n")
+        label = aifun_mod.PROVIDER_LABEL.get(s["aifun_provider"], "an AI service")
+        out = [f"Your photo will be sent over the internet to {label} to turn it into your AI picture.",
+               "This booth does not save your photo or the AI picture. Both are wiped when your turn ends.",
+               "The AI service may keep the photo for a while under its own rules.",
+               "Children need a parent or guardian to agree before they continue."]
+        if s["aifun_provider"] == "mock":
+            out[0] = "Test mode: your photo stays on this booth (no internet). A test picture is made here."
+            del out[2]
+        return out
+
+    # -- booth types the customer can pick --------------------------------
+    def modes(self, s=None) -> list:
+        """Booth types offered on the first screen, in order."""
+        s = s or self.settings.get()
+        out = {"friendship": ["friendship"], "event": ["event"], "both": ["friendship", "event"]}.get(s["edition"], ["friendship"])
+        if self.aifun_visible(s):
+            out = out + ["aifun"]
+        return out
+
+    def aifun_ready(self, s=None) -> bool:
+        s = s or self.settings.get()
+        if not s["aifun_enabled"]:
+            return False
+        if s["aifun_daily_limit"] and self.aifun_limit.today() >= s["aifun_daily_limit"]:
+            return False                               # all of today's AI pictures are used: the tile hides / greys out
+        return s["aifun_provider"] == "mock" or self.aifun_key.has_key(s["aifun_provider"])
+
+    def aifun_online(self, s=None) -> bool:
+        """AI Photo Fun is on, has a key AND the AI service can be reached (checked in the background every 20 s)."""
+        s = s or self.settings.get()
+        if not self.aifun_ready(s):
+            return False
+        if s["aifun_provider"] == "mock" or self.aifun_base_url:
+            return True
+        host = aifun_mod.HOSTS.get(s["aifun_provider"], "")
+        n = self._ai_net
+        if n["host"] != host:
+            n.update(ok=None, t=0.0, host=host)
+        if not n["busy"] and time.monotonic() - n["t"] > 20:
+            n["busy"] = True
+
+            def run():
+                try:
+                    n["ok"] = bool(self.net_probe(host))
+                except Exception:      # noqa: BLE001
+                    n["ok"] = False
+                n["t"], n["busy"] = time.monotonic(), False
+            threading.Thread(target=run, daemon=True).start()
+        return bool(n["ok"])
+
+    def aifun_visible(self, s=None) -> bool:
+        """The AI Photo Fun tile shows: turned on, and either reachable now or the owner wants a "not available" tile."""
+        s = s or self.settings.get()
+        if not s["aifun_enabled"]:
+            return False
+        return s["aifun_offline"] == "message" or self.aifun_online(s)
 
     def look(self) -> R.Look:
         return R.Look.from_settings(self.settings.get())
@@ -299,7 +389,24 @@ class Booth:
                 "view": list(self.view),
                 "max_zoom": MAX_ZOOM,
                 "accessories": bool(s["accessories_enabled"]),
+                "modes": self.modes(s),
+                "aifun_online": self.aifun_online(s),
             }
+            if self.mode == "aifun":
+                opts = aifun_mod.options(s)
+                out["stickers_on"] = False
+                out["smart_roast"] = False
+                out["ai"] = {
+                    "options": {k: [o["label"] for o in v] for k, v in opts.items()},
+                    "pick": {k: v["label"] for k, v in self.ai_pick.items()},
+                    "consent": self.ai_consent_paragraphs(s) if self.state == "ai_consent" else [],
+                    "error": self.ai_error,
+                    "waited": int(self.clock() - self.ai_started) if self.ai_started is not None and self.state == "ai_wait" else 0,
+                    "timeout": s["aifun_timeout"],
+                    "tries_left": max(0, 1 + s["retakes"] - self.ai_tries),
+                    "plain": self.ai_plain,
+                    "copy": bool(s["copy_enabled"]),
+                }
             if self.mode == "event":
                 out["sticker_max"] = 0                 # event: nothing floats by itself, the customer adds what they want
                 out["frame_aspect"] = round(event_mod.frame_aspect(self.template, self.frame_i), 4) if self.template else 0
@@ -328,22 +435,139 @@ class Booth:
             else:
                 self.paid = 0
             self._reset()
-            ed = s["edition"]
-            self.mode = "event" if ed == "event" else "friendship"
-            self.state = {"both": "mode", "event": "template"}.get(ed, "people")
+            modes = self.modes(s)
+            if len(modes) > 1:
+                self.mode, self.state = "friendship", "mode"
+            else:
+                self.mode = modes[0]
+                self.state = {"event": "template", "aifun": "ai_scene"}.get(self.mode, "people")
             self.error = ""
             self._touch()
 
     def set_mode(self, mode):
-        """Edition 'both': the customer chose Friendship Receipt or Photo Strip."""
+        """More than one booth type: the customer chose Friendship Receipt, Photo Strip or AI Photo Fun."""
         s = self.settings.get()
         with self.lock:
-            if self.state != "mode" or s["edition"] != "both":
+            if self.state != "mode":
                 raise BoothError("Not now")
-            if mode not in ("friendship", "event"):
+            if mode not in self.modes(s):
                 raise BoothError("Pick one")
+            if mode == "aifun" and not self.aifun_online(s):
+                raise BoothError("AI Photo Fun is not available right now. Please pick another one.")
             self.mode = mode
-            self.state = "people" if mode == "friendship" else "template"
+            self.state = {"event": "template", "aifun": "ai_scene"}.get(mode, "people")
+            self._touch()
+
+    # -- AI Photo Fun -------------------------------------------------------
+    def ai_choose(self, index):
+        """The customer tapped one word on the scene, character or prop screen."""
+        s = self.settings.get()
+        with self.lock:
+            if self.mode != "aifun" or self.state not in AI_NEXT:
+                raise BoothError("Not now")
+            kind, nxt = AI_NEXT[self.state]
+            opts = aifun_mod.options(s)[kind]
+            if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(opts):
+                raise BoothError("Pick one")
+            self.ai_pick[kind] = dict(opts[index])
+            self.state = nxt if (nxt != "ai_consent" or s["aifun_consent"]) else "shoot"
+            self._touch()
+
+    def ai_back(self):
+        with self.lock:
+            if self.mode != "aifun" or self.state not in AI_BACK:
+                raise BoothError("Not now")
+            self.state = AI_BACK[self.state]
+            self._touch()
+
+    def ai_agree(self):
+        with self.lock:
+            if self.mode != "aifun" or self.state != "ai_consent":
+                raise BoothError("Not now")
+            self.state = "shoot"
+            self._touch()
+
+    def _start_ai(self, s):
+        """Ask the AI for the picture in the background. Caller holds the lock and has set ai_source."""
+        if not self.aifun_online(s):
+            self.ai_error = "The AI service cannot be reached right now (no internet)."
+            self.aifun_error = "no internet, so no AI picture was asked for"
+            self.state = "ai_fail"
+            return
+        if not self.aifun_limit.take(s["aifun_daily_limit"]):
+            self.ai_error = "The booth has made all its AI pictures for today."
+            self.aifun_error = "daily limit reached"
+            self.state = "ai_fail"
+            return
+        self.ai_tries += 1
+        self.ai_error = ""
+        self.ai_started = self.clock()
+        self.state = "ai_wait"
+        job = self._ai_job
+        pick = {k: dict(v) for k, v in self.ai_pick.items()}
+        prompt = aifun_mod.build_prompt(pick["scene"], pick["character"], pick["prop"], s["aifun_style"])
+        src = self.ai_source.copy()
+        prov = s["aifun_provider"]
+        args = dict(provider=prov, key=self.aifun_key.get(prov) if prov != "mock" else "", model=s["aifun_model"],
+                    timeout=float(s["aifun_timeout"]), base_url=self.aifun_base_url, quality=s["aifun_quality"],
+                    labels=(pick["character"]["label"], pick["scene"]["label"], pick["prop"]["label"]))
+
+        def work():
+            res = aifun_mod.generate(src, prompt, **args)
+            self._ai_done(job, res, pick)
+        if self.sync_print:
+            self._ai_after = work                      # tests run it with run_ai_now() (the lock is held here)
+        else:
+            threading.Thread(target=work, daemon=True).start()
+
+    def run_ai_now(self):
+        """Tests: run the waiting AI job inline."""
+        fn, self._ai_after = getattr(self, "_ai_after", None), None
+        if fn:
+            fn()
+
+    def _ai_done(self, job, res, pick):
+        self.aifun_log.appendleft({"at": dt.datetime.now().strftime("%d %b %H:%M:%S"), "ok": res.image is not None,
+                                   "seconds": res.seconds, "error": str(res.error)[:200],
+                                   "picks": " / ".join(pick[k]["label"] for k in ("scene", "character", "prop"))})
+        self.counters.bump("aifun_ok" if res.image is not None else "aifun_fail")
+        self.aifun_error = res.error
+        with self.lock:
+            if job != self._ai_job or self.state != "ai_wait":
+                return                                 # the turn ended or timed out meanwhile
+            if res.image is not None:
+                self.photo = self.photo_full = res.image
+                self.view = (1.0, 0.5, 0.5)
+                self.ai_plain = False
+                self.state = "review"
+            else:
+                self.ai_error = "The AI could not make your picture this time."
+                self.state = "ai_fail"
+            self.ai_started = None
+            self._touch()
+
+    def ai_retry(self):
+        """Ask for a new AI picture from the same photo (counts like a retake)."""
+        s = self.settings.get()
+        with self.lock:
+            if self.mode != "aifun" or self.state not in ("review", "ai_fail") or self.ai_source is None:
+                raise BoothError("Not now")
+            if self.ai_tries >= 1 + s["retakes"]:
+                raise BoothError("No more tries")
+            self._ai_job += 1
+            self.photo = self.photo_full = None
+            self._start_ai(s)
+            self._touch()
+
+    def ai_plain_photo(self):
+        """The AI failed: print the customer's own photo in the same frame instead."""
+        with self.lock:
+            if self.mode != "aifun" or self.state != "ai_fail" or self.ai_source is None:
+                raise BoothError("Not now")
+            self.photo = self.photo_full = self.ai_source
+            self.view = (1.0, 0.5, 0.5)
+            self.ai_plain = True
+            self.state = "review"
             self._touch()
 
     def set_template(self, tid):
@@ -404,6 +628,17 @@ class Booth:
         if self.mode == "event":
             placed, _names = self._placed_stickers(stickers, s, flipped)
             return self._capture_frame(frame.convert("RGB"), placed)
+        if self.mode == "aifun":
+            with self.lock:
+                if self.state != "shoot":
+                    raise BoothError("Not now")
+                self.ai_source = frame.convert("RGB")
+                self.photo = self.photo_full = None
+                self._ai_job += 1
+                self._start_ai(s)
+                self.error = ""
+                self._touch()
+            return
         photo = frame.convert("RGB")
         placed, names = self._placed_stickers(stickers, s, flipped)
         if placed:
@@ -649,6 +884,18 @@ class Booth:
         """Go back to the live preview (counted when the next photo is taken). Event mode: retake one frame."""
         s = self.settings.get()
         with self.lock:
+            if self.mode == "aifun":            # a new photo for a new AI picture: counts against the same tries
+                if self.state not in ("review", "ai_fail"):
+                    raise BoothError("Not now")
+                if self.ai_tries >= 1 + s["retakes"]:
+                    raise BoothError("No more tries")
+                self._ai_job += 1
+                self.ai_source = None
+                self.photo = self.photo_full = None
+                self.ai_plain = False
+                self.state = "shoot"
+                self._touch()
+                return
             if self.state != "review":
                 raise BoothError("Not now")
             if self.retakes_used >= s["retakes"]:
@@ -682,6 +929,16 @@ class Booth:
                 strip = (self.template, [f.copy() for f in self.frames])
                 photo = strip[1][0]
                 people = companion = kind = vision = None
+            elif self.mode == "aifun" and self.state == "review" and self.photo is not None:
+                self.state = "printing"
+                self.printing_since = self.clock()
+                job = self._job
+                self.error = ""
+                self._touch()
+                pic = self.photo.copy()
+                strip = (aifun_template(pic), [pic], self._ai_tagline())
+                photo = pic
+                people = companion = kind = vision = None
             elif self.state != "review" or self.photo is None:
                 raise BoothError("Not now")
             else:
@@ -714,11 +971,12 @@ class Booth:
         ok = False
         try:
             if strip is not None:
-                tpl, photos = strip
+                tpl, photos = strip[0], strip[1]
+                tagline = strip[2] if len(strip) > 2 else s["event_tagline"]
                 self.counters.take_number()
                 slots: list = []
                 img = event_mod.render_strip(tpl, photos, dt.datetime.now(), name=s["event_name"] or s["business_name"],
-                                             tagline=s["event_tagline"], footer=s["event_footer"],
+                                             tagline=tagline, footer=s["event_footer"],
                                              width=s["paper_width"], look=self.look(), brand=self.brand(), slots=slots)
             else:
                 try:
@@ -766,6 +1024,7 @@ class Booth:
             self.printing_since = None
             if ok:
                 self.state = "done"
+                self.ai_source = None                  # AI Photo Fun: no more tries after printing, drop the camera photo
                 self.last_print_ok = True
                 self.done_at = self.clock()
             else:
@@ -796,12 +1055,25 @@ class Booth:
             self._touch()
             return True
 
+    def _ai_tagline(self) -> str:
+        """Printed under the AI picture, e.g. "Astronaut with a Hammer, Outer space"."""
+        p = self.ai_pick
+        if self.ai_plain or not all(k in p for k in ("scene", "character", "prop")):
+            return "AI Photo Fun"
+        return f'{p["character"]["label"]} with {p["prop"]["label"]}, {p["scene"]["label"]}'[:60]
+
     def make_copy(self) -> str:
         """Customer opted in: build the soft-colour copy; returns the link token."""
         s = self.settings.get()
         with self.lock:
             if not s["copy_enabled"]:
                 raise BoothError("Digital copy is off")
+            if self.mode == "aifun" and self.state == "review" and self.photo is not None:
+                # AI Photo Fun: "scan the QR" instead of (or before) printing. The turn is served, so no refund.
+                self.state = "done"
+                self.done_at = self.clock()
+                self.paid = 0
+                self.ai_source = None
             event = self.mode == "event"
             if self.state != "done" or (self.photo is None and not (event and any(self.frames))):
                 raise BoothError("Not now")
@@ -863,7 +1135,7 @@ class Booth:
             if self.token:
                 self.copy.revoke(self.token)
             # coin paid but never printed: refund as credit
-            if self.state in ("mode", "template", "people", "shoot", "review") and getattr(self, "paid", 0):
+            if self.state in ACTIVE_STATES and getattr(self, "paid", 0):
                 self.coin.give_back(self.paid)
             self.paid = 0
             self._reset()
@@ -873,8 +1145,15 @@ class Booth:
         s = self.settings.get()
         with self.lock:
             now = self.clock()
-            if self.state in ("mode", "template", "people", "shoot", "review") and \
-                    now - self.last_touch > s["idle_seconds"]:
+            if self.state == "ai_wait":
+                if self.ai_started is not None and now - self.ai_started > s["aifun_timeout"] + 10:
+                    self._ai_job += 1                   # the late answer is ignored
+                    self.ai_started = None
+                    self.ai_error = "The AI took too long this time."
+                    self.aifun_error = "no answer in time (booth gave up waiting)"
+                    self.state = "ai_fail"
+                    self._touch()
+            elif self.state in ACTIVE_STATES and now - self.last_touch > s["idle_seconds"]:
                 self.end()
             elif self.state == "done" and self.token and self.copy_at is not None and \
                     now - self.copy_at > s["copy_seconds"]:
@@ -884,6 +1163,7 @@ class Booth:
                 self.end()
             elif self.state == "done" and self.photo is not None and not s["copy_enabled"]:
                 self.photo = self.photo_full = None                      # no copy wanted: drop photo right away
+                self.ai_source = None
             elif self.state == "done" and self.mode == "event" and any(self.frames) and not s["copy_enabled"]:
                 self.frames, self.frames_raw, self.frames_stk, self.frames_alpha = [], [], [], []   # no copy wanted: wipe the pictures at once
                 self.frames_full, self.frames_view = [], []

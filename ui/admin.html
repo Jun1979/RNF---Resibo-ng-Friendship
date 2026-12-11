@@ -276,7 +276,7 @@ function loginView(hasPin) {
 
 /* ---------- section switcher ---------- */
 const SECTIONS = [["business", "Business"], ["humor", "Humor"], ["printer", "Printer"], ["camera", "Camera"],
-                  ["coin", "Coin"], ["copy", "Digital copy"], ["security", "Security"]];
+                  ["coin", "Coin"], ["copy", "Digital copy"], ["aifun", "AI Photo Fun"], ["security", "Security"]];
 function nav() {
   $("sections").replaceChildren(...SECTIONS.map(([k, t]) => h("button", {"aria-selected": String(section === k),
     onclick: () => { section = k; bizDraft = null; if (k === "humor") loadHumor(); else show(); }}, t)));
@@ -288,7 +288,7 @@ function show() {
   const v = $("view");
   if (section === "humor") { renderHumor(); return; }
   const body = {business: bizView, printer: printerView, camera: cameraView, coin: coinView,
-                copy: copyView, security: securityView}[section]();
+                copy: copyView, aifun: aifunView, security: securityView}[section]();
   v.replaceChildren(h("div", {class: "single"}, body));
 }
 async function refresh() { A = await api("/api/admin/state"); }
@@ -689,6 +689,96 @@ function smartRoastCard() {
         A = await api("/api/admin/state");
       })}, "Save and test with the sample picture")),
     out);
+}
+
+/* ---------- AI Photo Fun (third booth type, needs internet) ---------- */
+function aiArea(value, dflt, rows, max) {
+  const t = h("textarea", {rows, maxlength: max, style: "width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px"});
+  t.value = value || dflt;
+  return t;
+}
+function aifunView() {
+  const st = A.settings, v = A.aifun || {has_keys: {}, providers: [], log: [], defaults: {}, counts: {}};
+  const d = v.defaults || {};
+  const on = fChk("Show AI Photo Fun as a choice on the first screen (needs internet)", st.aifun_enabled);
+  const offline = fSel("When there is no internet", st.aifun_offline, [
+    ["hide", "Hide the AI Photo Fun choice (recommended)"],
+    ["message", "Keep it on screen, greyed out, with \"not available right now\""]]);
+  const provs = v.providers.length ? v.providers : [["gemini", "Google Gemini", ""], ["openai", "OpenAI", ""], ["mock", "Test picture", "mock"]];
+  const prov = fSel("Which AI service makes the pictures", st.aifun_provider, provs.map(([id, label]) => [id, id === "mock" ? "Test picture, no internet (for trying the screens)" : label]));
+  const model = fText("Model name (leave empty for the service's default)", st.aifun_model, {max: 60, ph: ""});
+  const key = fText("API key", "", {type: "password", max: 300, ph: ""});
+  const keyInput = key.el.querySelector("input"), modelInput = model.el.querySelector("input");
+  const rmBtn = h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/aifun/key", {key: "", provider: prov.get()}); show(); }, "Key removed")}, "Remove saved key for this service");
+  const syncProv = () => {
+    const p = provs.find(x => x[0] === prov.get()) || provs[0];
+    const mock = p[0] === "mock", saved = !!(v.has_keys || {})[p[0]];
+    key.el.hidden = mock; model.el.hidden = mock;
+    keyInput.placeholder = saved ? "A key is saved for " + p[1] + ". Paste a new one to replace it." : "Paste the " + p[1] + " key here";
+    modelInput.placeholder = p[2] || "";
+    rmBtn.hidden = mock || !saved;
+  };
+  prov.el.querySelector("select").addEventListener("change", syncProv);
+  const quality = fSel("Picture quality (OpenAI only; higher costs more)", st.aifun_quality, [["low", "Low (cheapest)"], ["medium", "Medium (recommended)"], ["high", "High"]]);
+  const wait = fNum("Wait for the AI picture (seconds)", st.aifun_timeout, 15, 180);
+  const limit = fNum("Most AI pictures per day (0 = no limit)", st.aifun_daily_limit, 0, 100000);
+  const scenes = aiArea(st.aifun_scenes, d.scenes, 8, 4000);
+  const chars = aiArea(st.aifun_characters, d.characters, 8, 4000);
+  const props = aiArea(st.aifun_props, d.props, 8, 4000);
+  const style = aiArea(st.aifun_style, d.style, 4, 400);
+  const consent = fChk("Ask the customer to agree before the photo is sent (recommended)", st.aifun_consent);
+  const cdef = (v.consent_default || []).join("\n");
+  const ctext = aiArea(st.aifun_consent_text, cdef, 5, 1200);
+  const same = (t, dv) => t.value.trim() === String(dv || "").trim() ? "" : t.value;
+  const out = h("div", {id: "aifunOut"});
+  const save = async () => {
+    if (key.get().trim() && prov.get() !== "mock") { A = await api("/api/admin/aifun/key", {key: key.get().trim(), provider: prov.get()}); }
+    A = await api("/api/admin/settings", {aifun_enabled: on.get(), aifun_offline: offline.get(), aifun_provider: prov.get(),
+      aifun_model: prov.get() === "mock" ? "" : model.get().trim(), aifun_quality: quality.get(), aifun_timeout: wait.get(), aifun_daily_limit: limit.get(),
+      aifun_scenes: same(scenes, d.scenes), aifun_characters: same(chars, d.characters), aifun_props: same(props, d.props),
+      aifun_style: same(style, d.style), aifun_consent: consent.get(), aifun_consent_text: same(ctext, cdef)});
+    show();
+  };
+  syncProv();
+  const listHint = "One choice per line: the word on the button, then = and what the AI should draw. 2 to 16 lines. Example: Astronaut = a white space suit with a helmet under the arm";
+  return h("div", {},
+    card("AI Photo Fun",
+      h("p", {class: "hint"}, "OFF by default. When it is on, the first screen shows three choices: Friendship Receipt, Photo Strip and AI Photo Fun. The customer picks a scene, a character and something to hold, takes one photo, and the booth sends the photo with those choices to the AI service. The AI picture comes back in about 10 to 60 seconds and prints in one frame, or the customer scans a QR to get it on the phone."),
+      h("p", {class: "hint"}, "Each AI picture is billed to the owner of the key. The photo and the AI picture are kept in memory only and wiped when the turn ends; the AI service may keep the photo under its own terms. The other two booth types never need the internet."),
+      h("div", {class: "stat"}, h("b", {}, v.online ? "Ready" : (st.aifun_enabled ? "Not reachable" : "Off")), "AI service now"),
+      h("div", {class: "stat"}, h("b", {}, String(v.calls_today || 0)), "AI pictures today"),
+      h("div", {class: "stat"}, h("b", {}, String((v.counts || {}).ok || 0) + " / " + String((v.counts || {}).fail || 0)), "worked / failed (all time)"),
+      on.el, offline.el, prov.el, key.el, model.el, h("div", {class: "ctrl"}, rmBtn), quality.el, wait.el, limit.el,
+      v.last_error ? h("p", {class: "bad"}, "Last problem: " + v.last_error) : ""),
+    card("Choices the customer sees",
+      h("p", {class: "hint"}, listHint),
+      h("label", {class: "f"}, "Scenes"), scenes,
+      h("label", {class: "f"}, "Characters"), chars,
+      h("label", {class: "f"}, "Things to hold"), props,
+      h("p", {class: "hint"}, "Words about looks, age, body, skin, religion, politics, real weapons, alcohol, adult content or famous cartoon and movie characters are refused when you save."),
+      h("label", {class: "f"}, "Picture style (your own words, max 400 letters)"), style,
+      h("p", {class: "hint"}, "These rules are always added and cannot be removed: " + (d.rules || "")),
+      h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { scenes.value = d.scenes; chars.value = d.characters; props.value = d.props; style.value = d.style; }}, "Use the built-in lists"))),
+    card("Customer notice before the photo",
+      consent.el,
+      h("label", {class: "f"}, "Notice text (one paragraph per line)"), ctext,
+      h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { ctext.value = cdef; }}, "Use the built-in text"))),
+    card("Save and test",
+      h("div", {class: "grp"}, "Recent AI pictures (kept until the booth restarts; no photos)"),
+      (v.log && v.log.length) ? h("ul", {}, v.log.map(e => h("li", {}, `${e.at} | ${e.ok ? "worked" : "FAILED"} | ${e.seconds}s | ${e.picks}` + (e.ok ? "" : " | " + e.error)))) : h("p", {class: "hint"}, "No AI pictures yet."),
+      h("div", {class: "ctrl"},
+        h("button", {class: "primary", onclick: () => run(save, "Saved")}, "Save"),
+        h("button", {class: "ghost", onclick: () => run(async () => {
+          await save();
+          const o = $("aifunOut");
+          o.replaceChildren(h("p", {class: "hint"}, "Asking the AI service with the sample picture..."));
+          const r = await api("/api/admin/aifun/test", {});
+          o.replaceChildren(r.png_b64 ? h("img", {src: "data:image/png;base64," + r.png_b64, alt: "AI test picture", style: "max-width:100%;border:1px solid var(--line)"})
+                                      : h("p", {class: "bad"}, "No picture: " + (r.error || "nothing came back")),
+            h("p", {class: "hint"}, "Took " + r.seconds + " s."));
+          A = await api("/api/admin/state");
+        })}, "Save and test with the sample picture")),
+      out));
 }
 
 /* ---------- Coin ---------- */

@@ -308,6 +308,16 @@ class App:
             b.print()
         elif name == "copy":
             b.make_copy()
+        elif name == "ai_pick":
+            b.ai_choose(body.get("i"))
+        elif name == "ai_back":
+            b.ai_back()
+        elif name == "ai_agree":
+            b.ai_agree()
+        elif name == "ai_retry":
+            b.ai_retry()
+        elif name == "ai_plain":
+            b.ai_plain_photo()
         elif name == "end":
             b.end()
         elif name == "ping":
@@ -378,12 +388,28 @@ class App:
                        "default_prompt": __import__("vision").DEFAULT_STYLE,
                        "meter": self.booth.vision_meter.snapshot(self.settings.get()["vision_provider"])},
             "privacy_default": self.booth.privacy_paragraphs({**self.settings.get(), "privacy_text": ""}),
+            "aifun": self._aifun_info(s),
         }
+
+    def _aifun_info(self, s) -> dict:
+        import aifun as A
+        b = self.booth
+        return {"has_keys": {p: b.aifun_key.has_key(p) for p in ("gemini", "openai")},
+                "providers": [[p, A.PROVIDER_LABEL[p], A.PROVIDER_MODEL[p]] for p in A.PROVIDERS],
+                "online": b.aifun_online(s), "showing": b.aifun_visible(s),
+                "calls_today": b.aifun_limit.today(), "last_error": b.aifun_error, "log": list(b.aifun_log),
+                "counts": {"ok": b.counters.snapshot().get("aifun_ok", 0), "fail": b.counters.snapshot().get("aifun_fail", 0)},
+                "defaults": {"scenes": A.DEFAULT_SCENES, "characters": A.DEFAULT_CHARACTERS, "props": A.DEFAULT_PROPS,
+                             "style": A.DEFAULT_STYLE, "rules": A.FIXED_RULES},
+                "consent_default": b.ai_consent_paragraphs({**s, "aifun_consent_text": ""})}
 
     def admin_settings(self, body: dict) -> dict:
         prov = body.get("vision_provider", self.settings.get()["vision_provider"])
         if body.get("smart_roast") is True and prov != "mock" and not self.booth.vision_key.has_key(prov):
             raise ValueError("Save the API key for the chosen service first, then turn Smart roast on")
+        aprov = body.get("aifun_provider", self.settings.get()["aifun_provider"])
+        if body.get("aifun_enabled") is True and aprov != "mock" and not self.booth.aifun_key.has_key(aprov):
+            raise ValueError("Save the API key for the chosen AI service first, then turn AI Photo Fun on")
         self.settings.update(body)
         self.booth.apply_settings()
         if "win_autostart" in body and sys.platform == "win32":
@@ -510,6 +536,47 @@ class App:
         self.booth.note_tokens(res)
         return {"lines": res.lines, "error": res.error, "tokens_in": res.tokens_in, "tokens_out": res.tokens_out}
 
+    def admin_aifun_key(self, body: dict) -> dict:
+        """Save (or with an empty key, remove) the AI Photo Fun key. The key is never sent back."""
+        prov = body.get("provider") or self.settings.get()["aifun_provider"]
+        if prov not in ("gemini", "openai"):
+            raise ValueError("pick Google Gemini or OpenAI")
+        key = str(body.get("key", "")).strip()
+        if key:
+            self.booth.aifun_key.set(key, prov)
+        else:
+            self.booth.aifun_key.clear(prov)
+            if prov == self.settings.get()["aifun_provider"]:
+                self.settings.update({"aifun_enabled": False})
+        return self.admin_state()
+
+    def admin_aifun_test(self, body: dict) -> dict:
+        """Make one AI picture from the built-in sample picture (no customer photo involved)."""
+        import aifun as A
+        import receipt as R
+        s = self.settings.get()
+        prov = s["aifun_provider"]
+        if prov != "mock" and not self.booth.aifun_key.has_key(prov):
+            raise ValueError("Save the API key for the chosen AI service first")
+        if not self.booth.aifun_limit.take(s["aifun_daily_limit"]):
+            raise ValueError("Daily limit reached")
+        opts = A.options(s)
+        pick = {k: v[0] for k, v in opts.items()}
+        prompt = A.build_prompt(pick["scene"], pick["character"], pick["prop"], s["aifun_style"])
+        res = A.generate(R.demo_photo(), prompt, provider=prov, key=self.booth.aifun_key.get(prov) if prov != "mock" else "",
+                         model=s["aifun_model"], timeout=float(s["aifun_timeout"]), base_url=self.booth.aifun_base_url,
+                         quality=s["aifun_quality"], labels=(pick["character"]["label"], pick["scene"]["label"], pick["prop"]["label"]))
+        self.booth.aifun_error = res.error
+        self.booth.counters.bump("aifun_ok" if res.image is not None else "aifun_fail")
+        out = {"error": res.error, "seconds": res.seconds, "prompt": prompt}
+        if res.image is not None:
+            pic = res.image.copy()
+            pic.thumbnail((480, 480))
+            buf = io.BytesIO()
+            pic.save(buf, "PNG")
+            out["png_b64"] = base64.b64encode(buf.getvalue()).decode()
+        return out
+
     def admin_photo_preview(self, body: dict) -> dict:
         """The photo as it will print with the values on screen (not saved). Uses the live camera, else the sample picture."""
         import receipt as R
@@ -583,10 +650,12 @@ ADMIN_POST = {
     "coin/simulate": "admin_coin_simulate", "coin/refund": "admin_coin_refund",
     "hotspot/apply": "admin_hotspot", "counters": "admin_counters_reset", "restart": "admin_restart",
     "photo/preview": "admin_photo_preview", "camera/rescan": "admin_camera_rescan", "vision/key": "admin_vision_key", "vision/meter": "admin_vision_meter", "vision/test": "admin_vision_test",
+    "aifun/key": "admin_aifun_key", "aifun/test": "admin_aifun_test",
 }
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
-KIOSK_POST = ("start", "mode", "template", "people", "capture", "retake", "background", "reframe", "print", "copy", "end", "ping")
+KIOSK_POST = ("start", "mode", "template", "people", "capture", "retake", "background", "reframe", "print", "copy", "end", "ping",
+              "ai_pick", "ai_back", "ai_agree", "ai_retry", "ai_plain")
 
 
 def make_handler(app: App, allowed_hosts: set):

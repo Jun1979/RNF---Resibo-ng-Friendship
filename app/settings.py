@@ -69,6 +69,19 @@ DEFAULTS: dict = {
     "vision_daily_limit": 300,    # most online checks per day (0 = no limit)
     "vision_prompt": "",          # owner's own style text for the online check; empty = the built-in text (safety rules are always added)
     "vision_mark": False,         # testing aid: print "*" before each smart-roast item so the owner can see which ones are online
+    "aifun_enabled": False,       # AI Photo Fun: third booth type (online image AI); OFF by default, needs an API key
+    "aifun_offline": "hide",      # when the AI cannot be reached: hide = no tile, message = tile shows "not available right now"
+    "aifun_provider": "gemini",   # gemini / openai / mock (mock = test picture made on the booth, no internet)
+    "aifun_model": "",            # empty = the service's default model
+    "aifun_quality": "medium",    # OpenAI only: low / medium / high (higher costs more)
+    "aifun_timeout": 60,          # seconds the customer waits for the picture before the booth gives up
+    "aifun_daily_limit": 100,     # most AI pictures per day (0 = no limit); tries count too
+    "aifun_scenes": "",           # one per line "Label = description"; empty = the built-in list
+    "aifun_characters": "",
+    "aifun_props": "",
+    "aifun_style": "",            # owner's style words for the picture; empty = built-in (safety rules are always added)
+    "aifun_consent": True,        # ask the customer to agree before the photo that goes online is taken
+    "aifun_consent_text": "",     # owner's own consent text (one paragraph per line); empty = built-in
     "photo_brightness": 20,       # -50..50 (20 and -10 tested on the real printer: dark webcams print too dark otherwise)
     "photo_contrast": -10,        # -50..50
     "photo_local": 100,           # 0..100 local contrast (0 = off)
@@ -244,6 +257,48 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             out[key] = _text(v, key, 60, allow_empty=True)       # empty = the provider's default model
             if out[key] and not re.fullmatch(r"[A-Za-z0-9._:\-]+", out[key]):
                 raise ValueError("vision_model: letters, digits and . _ : - only")
+        elif key in ("aifun_enabled", "aifun_consent"):
+            out[key] = _bool(v, key)
+        elif key == "aifun_offline":
+            if v not in ("hide", "message"):
+                raise ValueError("aifun_offline: hide or message")
+            out[key] = v
+        elif key == "aifun_provider":
+            if v not in ("gemini", "openai", "mock"):
+                raise ValueError("aifun_provider: gemini, openai or mock")
+            out[key] = v
+        elif key == "aifun_model":
+            out[key] = _text(v, key, 60)
+            if out[key] and not re.fullmatch(r"[A-Za-z0-9._:\-]+", out[key]):
+                raise ValueError("aifun_model: letters, digits and . _ : - only")
+        elif key == "aifun_quality":
+            if v not in ("low", "medium", "high"):
+                raise ValueError("aifun_quality: low, medium or high")
+            out[key] = v
+        elif key == "aifun_timeout":
+            out[key] = _int(v, key, 15, 180)
+        elif key == "aifun_daily_limit":
+            out[key] = _int(v, key, 0, 100000)
+        elif key in ("aifun_scenes", "aifun_characters", "aifun_props"):
+            import aifun
+            if not isinstance(v, str) or len(v) > 4000:
+                raise ValueError(f"{key}: too long")
+            text = "\n".join(" ".join(x.split()) for x in v.replace("\r", "").split("\n") if x.strip())
+            if text:
+                aifun.parse_options(text, {"aifun_scenes": "Scenes", "aifun_characters": "Characters",
+                                           "aifun_props": "Props"}[key])     # raises ValueError with the bad line
+            out[key] = text
+        elif key == "aifun_style":
+            import aifun
+            out[key] = aifun.check_style(v)
+        elif key == "aifun_consent_text":
+            if not isinstance(v, str):
+                raise ValueError("aifun_consent_text: must be text")
+            paras = [" ".join(p.split()) for p in v.replace("\r", "").split("\n")]
+            v2 = "\n".join(p for p in paras if p)
+            if any(ord(c) < 32 and c != "\n" for c in v2) or len(v2) > 1200:
+                raise ValueError("aifun_consent_text: up to 1200 letters, no control characters")
+            out[key] = v2
         elif key == "privacy_notice":
             out[key] = _bool(v, key)
         elif key == "privacy_text":

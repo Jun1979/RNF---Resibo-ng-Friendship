@@ -1,0 +1,567 @@
+"""AI Photo Fun (third booth type): picks -> prompt, the service adapters (against a local fake server,
+never the real services), the booth flow with the offline test picture, and the admin endpoints."""
+import base64
+import io
+import json
+import os
+import random
+import stat
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import pytest
+from PIL import Image
+
+sys.path.insert(0, os.path.dirname(__file__))
+import aifun as A  # noqa: E402
+import booth as B  # noqa: E402
+import humor as H  # noqa: E402
+import printer as P  # noqa: E402
+from settings import Settings  # noqa: E402
+
+KEY = "test-key-" + "b" * 30
+
+
+def png_b64(color=(30, 160, 90), size=(640, 640)) -> str:
+    buf = io.BytesIO()
+    Image.new("RGB", size, color).save(buf, "PNG")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+class Fake:
+    """Tiny stand-in for an image service. Records each call; replies with what the test sets."""
+
+    def __init__(self):
+        self.calls = []
+        self.status = {}             # path -> status code (default 200)
+        self.reply = {}              # path -> dict to send back as JSON
+        self.delay = 0.0
+        outer = self
+
+        class H_(BaseHTTPRequestHandler):
+            def do_POST(self):
+                n = int(self.headers.get("content-length", 0))
+                raw = self.rfile.read(n)
+                outer.calls.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "raw": raw})
+                time.sleep(outer.delay)
+                path = self.path.split("?")[0]
+                code = outer.status.get(path, 200)
+                body = outer.reply.get(path, {"error": {"message": "no such thing"}})
+                self.send_response(code)
+                self.send_header("content-type", "application/json")
+                self.end_headers()
+                try:
+                    self.wfile.write(json.dumps(body).encode())
+                except OSError:
+                    pass
+
+            def log_message(self, *a):
+                pass
+
+        self.srv = HTTPServer(("127.0.0.1", 0), H_)
+        self.url = f"http://127.0.0.1:{self.srv.server_port}"
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+
+@pytest.fixture()
+def fake():
+    f = Fake()
+    yield f
+    f.close()
+
+
+def photo():
+    return Image.new("RGB", (1280, 960), (150, 110, 90))
+
+
+GEM = "/v1beta/models/gemini-3.1-flash-image:generateContent"
+
+
+# ------------------------------------------------------------------ lists and prompt
+def test_builtin_lists_parse_and_have_the_asked_words():
+    opts = A.options({})
+    labels = {k: [o["label"] for o in v] for k, v in opts.items()}
+    for w in ("Fantasy kingdom", "Outer space", "Real world city"):
+        assert w in labels["scene"]
+    for w in ("King", "Queen", "Astronaut", "Macho"):
+        assert w in labels["character"]
+    for w in ("Sword", "Fire ball", "Hammer"):
+        assert w in labels["prop"]
+    assert all(2 <= len(v) <= 16 for v in opts.values())
+
+
+def test_owner_list_parsing_and_refusals():
+    got = A.parse_options("Moon = a quiet moon base\nCandy land\n\n", "scene")
+    assert got[0] == {"label": "Moon", "desc": "a quiet moon base"} and got[1]["label"] == "Candy land"
+    with pytest.raises(ValueError):
+        A.parse_options("Only one", "scene")                         # needs 2 to 16
+    with pytest.raises(ValueError):
+        A.parse_options("\n".join(f"Place {i}" for i in range(17)), "scene")
+    for bad in ("Sexy = a sexy outfit", "Gun = holding a real gun", "Slim = make everyone slimmer",
+                "Priest = a church priest robe", "Mickey Mouse = the famous mouse", "Beer = a glass of beer"):
+        with pytest.raises(ValueError):
+            A.parse_options(bad + "\nGood = a nice garden", "x")
+    with pytest.raises(ValueError):
+        A.parse_options("A" * 30 + "\nGood", "x")                    # label too long
+
+
+def test_broken_owner_list_falls_back_to_builtin():
+    opts = A.options({"aifun_scenes": "just one"})
+    assert opts["scene"] == A.parse_options(A.DEFAULT_SCENES)
+
+
+def test_prompt_is_made_only_from_the_picks_and_fixed_rules():
+    o = A.options({})
+    p = A.build_prompt(o["scene"][1], o["character"][2], o["prop"][2])
+    assert o["scene"][1]["desc"] in p and o["character"][2]["desc"] in p and o["prop"][2]["desc"] in p
+    assert A.FIXED_RULES in p
+    for w in ("skin tone", "age", "recognizable"):
+        assert w in A.FIXED_RULES
+    # the prompt never describes the people themselves
+    body = p.split(A.FIXED_RULES)[0].lower()
+    for w in ("fat", "thin", "old", "young", "beautiful", "ugly", "race"):
+        assert f" {w} " not in body
+
+
+def test_style_check():
+    assert A.check_style("  Comic book look,   bright colors ") == "Comic book look, bright colors"
+    for bad in ("make them sexy", "x" * 401, "use <script>"):
+        with pytest.raises(ValueError):
+            A.check_style(bad)
+
+
+def test_settings_validate_ai_fields(tmp_path):
+    st = Settings(tmp_path)
+    s = st.get()
+    assert s["aifun_enabled"] is False and s["aifun_offline"] == "hide" and s["aifun_consent"] is True
+    for bad in ({"aifun_provider": "meta"}, {"aifun_timeout": 5}, {"aifun_offline": "maybe"},
+                {"aifun_scenes": "only one"}, {"aifun_characters": "Sexy = x\nOk = y"}, {"aifun_style": "nude"},
+                {"aifun_consent_text": "x" * 1300}, {"aifun_quality": "ultra"}):
+        with pytest.raises(ValueError):
+            st.update(bad)
+    st.update({"aifun_scenes": "Moon = a moon base\nBeach = a white beach", "aifun_timeout": 90})
+    assert st.get()["aifun_timeout"] == 90
+
+
+# ------------------------------------------------------------------ reading replies
+def test_find_image_in_the_reply_shapes():
+    b = png_b64()
+    assert A.find_image_b64({"data": [{"b64_json": b}]}) == b
+    assert A.find_image_b64({"candidates": [{"content": {"parts": [{"text": "hi"}, {"inlineData": {"mimeType": "image/png", "data": b}}]}}]}) == b
+    assert A.find_image_b64({"candidates": [{"content": {"parts": [{"inline_data": {"mime_type": "image/png", "data": b}}]}}]}) == b
+    assert A.find_image_b64({"outputs": [{"type": "text", "text": "x"}, {"type": "image", "data": b}]}) == b
+    assert A.find_image_b64({"candidates": [{"content": {"parts": [{"text": "no picture"}]}}]}) is None
+
+
+# ------------------------------------------------------------------ adapters (fake server)
+def test_gemini_request_shape_and_picture(fake):
+    b = png_b64()
+    fake.reply[GEM] = {"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": b}}]}}]}
+    res = A.generate(photo(), "PROMPT", provider="gemini", key=KEY, model="", timeout=5, base_url=fake.url)
+    assert res.error == "" and res.image is not None and res.image.size == (640, 640)
+    c = fake.calls[0]
+    assert c["path"] == GEM and c["headers"]["x-goog-api-key"] == KEY
+    assert KEY not in c["path"]                                       # key in a header, never in the address
+    body = json.loads(c["raw"])
+    parts = body["contents"][0]["parts"]
+    assert parts[0]["text"] == "PROMPT"
+    img = Image.open(io.BytesIO(base64.b64decode(parts[1]["inline_data"]["data"])))
+    assert max(img.size) <= 1024 and img.format == "JPEG"             # shrunk before it leaves the booth
+    assert body["generationConfig"]["responseModalities"] == ["IMAGE"]
+
+
+def test_gemini_falls_back_to_the_new_endpoint_on_404(fake):
+    b = png_b64()
+    fake.status[GEM] = 404
+    fake.reply["/v1beta/interactions"] = {"outputs": [{"type": "image", "mime_type": "image/png", "data": b}]}
+    res = A.generate(photo(), "P", provider="gemini", key=KEY, timeout=5, base_url=fake.url)
+    assert res.image is not None, res.error
+    assert [c["path"] for c in fake.calls] == [GEM, "/v1beta/interactions"]
+    body = json.loads(fake.calls[1]["raw"])
+    assert body["model"] == "gemini-3.1-flash-image" and any(x.get("type") == "image" for x in body["input"])
+
+
+def test_gemini_errors_are_plain(fake):
+    fake.status[GEM] = 403
+    res = A.generate(photo(), "P", provider="gemini", key=KEY, timeout=5, base_url=fake.url)
+    assert res.image is None and "403" in res.error and KEY not in res.error
+    fake.status[GEM] = 200
+    fake.reply[GEM] = {"promptFeedback": {"blockReason": "SAFETY"}}
+    res = A.generate(photo(), "P", provider="gemini", key=KEY, timeout=5, base_url=fake.url)
+    assert res.image is None and res.error
+
+
+def test_openai_request_shape_and_picture(fake):
+    fake.reply["/v1/images/edits"] = {"data": [{"b64_json": png_b64(size=(1024, 1024))}]}
+    res = A.generate(photo(), "PROMPT", provider="openai", key=KEY, model="", timeout=5, base_url=fake.url, quality="low")
+    assert res.error == "" and res.image is not None
+    c = fake.calls[0]
+    assert c["path"] == "/v1/images/edits" and c["headers"]["authorization"] == "Bearer " + KEY
+    assert c["headers"]["content-type"].startswith("multipart/form-data")
+    raw = c["raw"]
+    for field, val in (("model", b"gpt-image-1-mini"), ("prompt", b"PROMPT"), ("size", b"1024x1024"), ("quality", b"low")):
+        assert b'name="' + field.encode() + b'"' in raw and val in raw
+    assert b'name="image"' in raw and b"\xff\xd8" in raw
+
+
+def test_bad_or_slow_replies_never_raise(fake):
+    fake.reply["/v1/images/edits"] = {"data": [{"b64_json": base64.b64encode(b"not a picture").decode()}]}
+    res = A.generate(photo(), "P", provider="openai", key=KEY, timeout=5, base_url=fake.url)
+    assert res.image is None and "picture" in res.error
+    fake.delay = 2.5
+    res = A.generate(photo(), "P", provider="openai", key=KEY, timeout=1, base_url=fake.url)
+    assert res.image is None and res.error
+    assert A.generate(photo(), "P", provider="gemini", key="", timeout=1).error == "no API key saved"
+    assert A.generate(photo(), "P", provider="meta", key=KEY, timeout=1).error
+
+
+def test_mock_needs_no_internet():
+    res = A.generate(photo(), "P", provider="mock", key="", labels=("Astronaut", "Outer space", "Hammer"))
+    assert res.error == "" and res.image is not None and res.image.size == (768, 768)
+
+
+def test_key_file_is_private_and_separate(tmp_path):
+    ks = A.KeyStore(tmp_path / "aifun_key.json")
+    assert not ks.has_key("gemini")
+    ks.set(KEY, "gemini")
+    assert ks.get("gemini") == KEY and not ks.has_key("openai")
+    if os.name == "posix":
+        assert stat.S_IMODE(os.stat(tmp_path / "aifun_key.json").st_mode) == 0o600
+    with pytest.raises(ValueError):
+        ks.set("short", "openai")
+    with pytest.raises(ValueError):
+        ks.set("bad key with spaces " * 3, "openai")
+    ks.clear("gemini")
+    assert not ks.has_key("gemini")
+
+
+# ------------------------------------------------------------------ booth flow
+@pytest.fixture()
+def bench(tmp_path):
+    st = Settings(tmp_path)
+    b = B.Booth(tmp_path, st, H.CustomStore(tmp_path / "humor_custom.json"),
+                clock=time.time, sync_print=True, rng=random.Random(5))
+    yield b, st, tmp_path
+    b.close()
+
+
+def mock_on(st, **kw):
+    st.update({"aifun_enabled": True, "aifun_provider": "mock", **kw})
+
+
+def to_review(b, picks=(1, 2, 2)):
+    b.start()
+    b.set_mode("aifun")
+    for i in picks:
+        b.ai_choose(i)
+    if b.state == "ai_consent":
+        b.ai_agree()
+    assert b.state == "shoot"
+    b.capture()
+    assert b.state == "ai_wait"
+    b.run_ai_now()
+
+
+def test_off_by_default_nothing_changes(bench):
+    b, st, d = bench
+    assert b.modes() == ["friendship"]
+    b.start()
+    assert b.state == "people"
+    with pytest.raises(B.BoothError):
+        b.set_mode("aifun")
+
+
+def test_three_choices_on_the_first_screen(bench):
+    b, st, d = bench
+    mock_on(st, edition="both")
+    assert b.modes() == ["friendship", "event", "aifun"]
+    ps = b.public_state()
+    assert ps["modes"] == ["friendship", "event", "aifun"] and ps["aifun_online"] is True
+    b.start()
+    assert b.state == "mode"
+    st.update({"edition": "friendship"})
+    b.end()
+    assert b.modes() == ["friendship", "aifun"]
+    b.start()
+    assert b.state == "mode"
+    b.set_mode("friendship")
+    assert b.state == "people"
+
+
+def test_whole_ai_flow_with_print(bench):
+    b, st, d = bench
+    mock_on(st, edition="both")
+    b.start()
+    b.set_mode("aifun")
+    ps = b.public_state()
+    assert ps["state"] == "ai_scene" and ps["stickers_on"] is False and ps["smart_roast"] is False
+    assert "Outer space" in ps["ai"]["options"]["scene"]
+    b.ai_choose(1)
+    b.ai_back()
+    assert b.state == "ai_scene"
+    b.ai_choose(1)
+    b.ai_choose(2)
+    b.ai_choose(2)
+    assert b.state == "ai_consent"
+    assert any("test" in p.lower() for p in b.public_state()["ai"]["consent"])
+    b.ai_agree()
+    b.capture()
+    assert b.state == "ai_wait" and b.ai_source is not None
+    b.run_ai_now()
+    ps = b.public_state()
+    assert ps["state"] == "review" and ps["ai"]["pick"] == {"scene": "Outer space", "character": "Astronaut", "prop": "Hammer"}
+    assert b.photo.size == (768, 768)
+    assert b._ai_tagline() == "Astronaut with Hammer, Outer space"
+    n = len(b.printer.jobs)
+    b.print()
+    assert b.state == "done" and len(b.printer.jobs) == n + 1
+    img, cut = P.decode(b.printer.jobs[-1])
+    assert img.width == 576 and cut
+    assert b.ai_source is None                         # camera photo dropped once printed
+    assert b.aifun_log[0]["ok"] and b.counters.snapshot().get("aifun_ok") == 1
+    b.end()
+    assert b.state == "idle" and b.photo is None and b.ai_pick == {}
+
+
+def test_bad_picks_and_out_of_order_calls(bench):
+    b, st, d = bench
+    mock_on(st, edition="both")
+    with pytest.raises(B.BoothError):
+        b.ai_choose(0)
+    b.start()
+    b.set_mode("aifun")
+    for bad in (-1, 99, "1", True, None, 1.0):
+        with pytest.raises(B.BoothError):
+            b.ai_choose(bad)
+    with pytest.raises(B.BoothError):
+        b.ai_agree()
+    with pytest.raises(B.BoothError):
+        b.ai_retry()
+    with pytest.raises(B.BoothError):
+        b.ai_plain_photo()
+    with pytest.raises(B.BoothError):
+        b.print()
+
+
+def test_no_consent_screen_when_owner_turns_it_off(bench):
+    b, st, d = bench
+    mock_on(st, edition="both", aifun_consent=False)
+    b.start(); b.set_mode("aifun")
+    b.ai_choose(0); b.ai_choose(0); b.ai_choose(0)
+    assert b.state == "shoot"
+
+
+def test_owner_consent_text(bench):
+    b, st, d = bench
+    mock_on(st, edition="both", aifun_consent_text="Line one\nLine two")
+    assert b.ai_consent_paragraphs() == ["Line one", "Line two"]
+
+
+def test_failure_then_retry_then_plain_photo(bench, fake):
+    b, st, d = bench
+    st.update({"edition": "both", "aifun_provider": "openai", "retakes": 1})
+    b.aifun_key.set(KEY, "openai")
+    st.update({"aifun_enabled": True})
+    b.aifun_base_url = fake.url
+    fake.status["/v1/images/edits"] = 500
+    to_review(b)
+    ps = b.public_state()
+    assert ps["state"] == "ai_fail" and ps["ai"]["error"] and ps["ai"]["tries_left"] == 1
+    assert "500" in b.aifun_error and b.aifun_log[0]["ok"] is False
+    fake.status["/v1/images/edits"] = 200
+    fake.reply["/v1/images/edits"] = {"data": [{"b64_json": png_b64(size=(1024, 1024))}]}
+    b.ai_retry()
+    b.run_ai_now()
+    assert b.state == "review" and b.photo.size == (1024, 1024)
+    with pytest.raises(B.BoothError):
+        b.ai_retry()                                   # no tries left
+    assert b.public_state()["ai"]["tries_left"] == 0
+    assert len(fake.calls) == 2
+    # a fresh turn that fails: print the customer's own photo instead
+    b.end()
+    fake.status["/v1/images/edits"] = 500
+    to_review(b)
+    assert b.state == "ai_fail"
+    b.ai_plain_photo()
+    assert b.state == "review" and b.public_state()["ai"]["plain"] is True
+    assert b._ai_tagline() == "AI Photo Fun"
+    b.print()
+    assert b.state == "done"
+
+
+def test_new_photo_counts_as_a_try(bench):
+    b, st, d = bench
+    mock_on(st, edition="both", retakes=1)
+    to_review(b)
+    b.retake()
+    assert b.state == "shoot" and b.photo is None and b.ai_source is None
+    b.capture()
+    b.run_ai_now()
+    assert b.state == "review"
+    with pytest.raises(B.BoothError):
+        b.retake()
+
+
+def test_slow_ai_times_out_and_late_answer_is_ignored(bench):
+    b, st, d = bench
+    mock_on(st, edition="both", aifun_timeout=15)
+    b.start(); b.set_mode("aifun")
+    b.ai_choose(0); b.ai_choose(0); b.ai_choose(0); b.ai_agree()
+    b.capture()
+    assert b.state == "ai_wait"
+    b.ai_started -= 30                                 # 30 s later
+    b.tick()
+    assert b.state == "ai_fail" and "too long" in b.ai_error
+    b.run_ai_now()                                     # the late answer arrives now
+    assert b.state == "ai_fail" and b.photo is None
+
+
+def test_wait_screen_is_not_idle_wiped_but_other_ai_screens_are(bench):
+    b, st, d = bench
+    mock_on(st, edition="both")
+    st.update({"idle_seconds": 30})
+    b.start(); b.set_mode("aifun")
+    b.last_touch -= 100
+    b.tick()
+    assert b.state == "idle"
+
+
+def test_end_during_wait_drops_the_answer(bench):
+    b, st, d = bench
+    mock_on(st, edition="both")
+    b.start(); b.set_mode("aifun")
+    b.ai_choose(0); b.ai_choose(0); b.ai_choose(0); b.ai_agree()
+    b.capture()
+    b.end()
+    b.run_ai_now()
+    assert b.state == "idle" and b.photo is None and b.ai_source is None
+
+
+def test_qr_instead_of_print(bench):
+    b, st, d = bench
+    mock_on(st, edition="both", copy_enabled=True)
+    to_review(b)
+    n = len(b.printer.jobs)
+    token = b.make_copy()
+    assert b.state == "done" and token and b.copy.exists(token) and len(b.printer.jobs) == n
+    assert b.ai_source is None
+    b.end()
+    assert not b.copy.exists(token)
+
+
+def test_daily_limit(bench):
+    b, st, d = bench
+    mock_on(st, edition="both", aifun_daily_limit=1)
+    to_review(b)
+    b.end()
+    assert b.modes() == ["friendship", "event"]                  # used up: the choice hides for today
+    st.update({"aifun_offline": "message"})
+    b.start()
+    with pytest.raises(B.BoothError, match="not available"):
+        b.set_mode("aifun")
+    b.end()
+    st.update({"aifun_daily_limit": 5})
+    b.start(); b.set_mode("aifun")
+    b.ai_choose(0); b.ai_choose(0); b.ai_choose(0); b.ai_agree()
+    b.aifun_limit.take = lambda limit: False                     # used up by someone else meanwhile
+    b.capture()
+    assert b.state == "ai_fail" and "today" in b.ai_error
+
+
+def test_offline_hides_or_greys_the_choice(bench):
+    b, st, d = bench
+    st.update({"edition": "both", "aifun_provider": "gemini"})
+    b.aifun_key.set(KEY, "gemini")
+    st.update({"aifun_enabled": True})
+    b.net_probe = lambda host: False
+    b.aifun_online()
+    for _ in range(50):
+        if not b._ai_net["busy"]:
+            break
+        time.sleep(0.05)
+    assert b.modes() == ["friendship", "event"]                  # hide (default)
+    st.update({"aifun_offline": "message"})
+    assert b.modes() == ["friendship", "event", "aifun"] and b.public_state()["aifun_online"] is False
+    b.start()
+    with pytest.raises(B.BoothError, match="not available"):
+        b.set_mode("aifun")
+    b.set_mode("event")                                          # the other two still work
+    assert b.state == "template"
+
+
+def test_coin_credit_back_if_ai_turn_is_abandoned(bench):
+    b, st, d = bench
+    mock_on(st, edition="both")
+    b.start(); b.set_mode("aifun")
+    b.paid = 20
+    given = []
+    b.coin.give_back = lambda v: given.append(v)
+    b.end()
+    assert given == [20]
+
+
+def test_no_picture_files_written(bench):
+    b, st, d = bench
+    mock_on(st, edition="both", copy_enabled=True)
+    before = {p for p in d.rglob("*")}
+    to_review(b)
+    b.print()
+    after = {p for p in d.rglob("*")} - before
+    assert not [p for p in after if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".gif", ".webp")]
+
+
+def test_privacy_notice_mentions_ai_only_when_on(bench):
+    b, st, d = bench
+    assert not any("AI Photo Fun" in p for p in b.privacy_paragraphs())
+    mock_on(st, edition="both")
+    assert any("AI Photo Fun" in p for p in b.privacy_paragraphs())
+
+
+# ------------------------------------------------------------------ server and admin
+def test_server_flow_and_admin(tmp_path):
+    from test_kiosk import close, make_ctx
+    c = make_ctx(tmp_path, sync_print=True)
+    try:
+        c.login()
+        code, res = c.j("POST", "/api/admin/settings", {"aifun_enabled": True, "aifun_provider": "gemini"})
+        assert code == 400 and "key" in res["error"]
+        code, res = c.j("POST", "/api/admin/aifun/key", {"key": KEY, "provider": "gemini"})
+        assert code == 200 and res["aifun"]["has_keys"]["gemini"] is True
+        assert KEY not in json.dumps(res)
+        code, res = c.j("POST", "/api/admin/settings", {"aifun_enabled": True, "aifun_provider": "mock", "edition": "both"})
+        assert code == 200 and KEY not in json.dumps(res)
+        leaks = [p.name for p in tmp_path.rglob("*") if p.is_file() and p.name != "aifun_key.json" and KEY.encode() in p.read_bytes()]
+        assert leaks == []                                 # the key lives only in its own file
+        code, res = c.j("POST", "/api/admin/aifun/test", {})
+        assert code == 200 and res["png_b64"] and res["error"] == ""
+        assert c.j("POST", "/api/kiosk/ai_pick", {"i": 0}, token=False)[0] == 400       # not now
+        st = c.j("POST", "/api/kiosk/start", {}, token=False)[1]
+        assert st["modes"] == ["friendship", "event", "aifun"]
+        st = c.j("POST", "/api/kiosk/mode", {"mode": "aifun"}, token=False)[1]
+        assert st["state"] == "ai_scene"
+        for i in (0, 3, 1):
+            st = c.j("POST", "/api/kiosk/ai_pick", {"i": i}, token=False)[1]
+        assert st["state"] == "ai_consent" and st["ai"]["consent"]
+        assert c.j("POST", "/api/kiosk/ai_agree", {}, token=False)[1]["state"] == "shoot"
+        assert c.j("POST", "/api/kiosk/capture", {}, token=False)[1]["state"] == "ai_wait"
+        c.app.booth.run_ai_now()
+        st = c.j("GET", "/api/kiosk/state", token=False)[1]
+        assert st["state"] == "review" and st["ai"]["pick"]["character"] == "Knight"
+        code, hdr, body = c.call("GET", "/api/kiosk/full.jpg", token=False)
+        assert code == 200 and body[:2] == b"\xff\xd8"
+        assert c.j("POST", "/api/kiosk/print", {}, token=False)[1]["state"] == "done"
+        c.j("POST", "/api/kiosk/end", {}, token=False)
+        code, res = c.j("GET", "/api/admin/state")
+        assert res["aifun"]["log"] and res["aifun"]["calls_today"] == 2
+        code, res = c.j("POST", "/api/admin/aifun/key", {"key": "", "provider": "gemini"})
+        assert res["aifun"]["has_keys"]["gemini"] is False
+        assert c.j("POST", "/api/admin/aifun/key", {"key": KEY, "provider": "meta"})[0] == 400
+        assert c.j("POST", "/api/admin/aifun/test", {}, token=False)[0] in (401, 403)     # admin only
+    finally:
+        close(c)

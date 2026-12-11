@@ -1,0 +1,477 @@
+"""AI Photo Fun: the third booth type (online, OFF by default).
+
+The customer picks a scene, a character and a prop by tapping words, takes ONE photo, and the booth sends
+that photo plus a prompt built ONLY from those picks to an image AI service (Gemini or OpenAI). The picture
+that comes back is shown, printed in one fixed frame and/or offered on the phone with the QR copy.
+
+Privacy and safety:
+  * the photo and the result live in RAM only; nothing is written to disk (the booth wipes them when the turn ends)
+  * the API key sits in its own file (data/aifun_key.json, mode 0600), never in settings.json, never sent to the browser
+  * the customer never types anything: the prompt is made from the owner's word lists, and every word list is checked
+    against a block list when the owner saves it (no adult, gore, real weapons, religion, politics or brand characters)
+  * the prompt never asks the AI to judge or change anyone's looks, age or body; it asks it to keep each person as they are
+  * any failure (no internet, no key, slow answer, refused picture) gives a friendly message; the other booth types
+    never depend on this module
+
+Only the mock provider was run here. The Gemini and OpenAI calls follow their public docs (checked Dec 2026) but were
+NOT tried with a real key.
+"""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import os
+import re
+import secrets
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
+
+PROVIDERS = ("gemini", "openai", "mock")
+PROVIDER_LABEL = {"gemini": "Gemini (Google)", "openai": "GPT Image (OpenAI)", "mock": "Test picture (no internet)"}
+PROVIDER_MODEL = {"gemini": "gemini-3.1-flash-image", "openai": "gpt-image-1-mini", "mock": "mock"}
+PROVIDER_URL = {"gemini": "https://generativelanguage.googleapis.com", "openai": "https://api.openai.com"}
+HOSTS = {"gemini": "generativelanguage.googleapis.com", "openai": "api.openai.com"}
+QUALITIES = ("low", "medium", "high")
+
+MAX_SIDE_IN = 1024              # the photo is shrunk before it leaves the booth
+MAX_SIDE_OUT = 1536             # the picture that comes back is kept at most this big (RAM)
+MAX_REPLY_BYTES = 30_000_000    # a 2K PNG in base64 is well under this
+MIN_OPTIONS, MAX_OPTIONS = 2, 16
+LABEL_MAX, DESC_MAX = 24, 140
+
+# "Label = what the AI is told". The label is what the customer taps; the description goes into the prompt.
+DEFAULT_SCENES = """Fantasy kingdom = a bright fairy-tale kingdom with a big castle, colorful flags and friendly dragons far in the sky
+Outer space = outer space with planets, stars and a small rocket ship in the background
+Real world city = a sunny modern city street with tall buildings, like a movie poster
+Under the sea = a colorful coral reef under the sea with fish and bubbles
+Jungle adventure = a green jungle with waterfalls and giant leaves, like an adventure movie
+Beach sunset = a tropical beach at sunset with palm trees
+Snowy mountain = a snowy mountain top with soft snowflakes falling
+Superhero city = a comic-book city at night with bright lights and a big full moon"""
+
+DEFAULT_CHARACTERS = """King = a king with a golden crown and a red royal cape
+Queen = a queen with a sparkling tiara and a royal gown
+Astronaut = an astronaut in a white space suit with a helmet under the arm
+Knight = a knight in shining silver armor
+Macho = a circus strongman in a classic striped strongman costume
+Wizard = a wizard with a long robe and a pointed hat with stars
+Pirate = a pirate captain with a hat and a long coat
+Superhero = an original superhero with a cape and a mask (not any famous hero)
+Chef = a chef with a tall white hat and apron
+Rock star = a rock star with a shiny jacket on a stage"""
+
+DEFAULT_PROPS = """Sword = a shiny fantasy sword held up high
+Fire ball = a glowing magic fire ball floating above the hand
+Hammer = a big magic hammer with lightning sparks
+Magic wand = a magic wand with sparkles
+Shield = a round shield with a star on it
+Guitar = an electric guitar
+Bouquet = a bouquet of flowers
+Trophy = a big golden trophy"""
+
+DEFAULT_STYLE = ("Make it look like a fun, colorful movie poster with soft cinematic light. The people stay the "
+                 "main subject, in the middle of the picture.")
+
+# Always added after the owner's style, so editing the style can never remove these.
+FIXED_RULES = """Rules:
+- Edit the given photo. Keep every person from the photo in the picture and keep each person recognizable as themselves: their own face and features stay as they are. Only the costume, the props, the pose details and the background change.
+- Do not change anyone's skin tone, body, age or gender. Do not make anyone thinner, older, younger or more attractive.
+- Family-friendly: no blood, no injuries, nobody is hurt or threatened, no scary, sexy or revealing content.
+- No text, letters, numbers, logos, watermarks, brand names or famous characters in the picture.
+- Return one picture only."""
+
+# Words the owner may not put in the word lists (lower case, whole words). The kiosk only offers words from those lists.
+_UNSAFE = re.compile(
+    r"\b(nude|naked|nsfw|sexy|sex|sexual|bikini|lingerie|underwear|topless|seductive|erotic|porn\w*|"
+    r"blood\w*|gore|gory|corpse|dead|death|kill\w*|murder\w*|suicide|torture|wound\w*|injur\w*|"
+    r"gun|guns|rifle|pistol|shotgun|bullet\w*|bomb\w*|grenade|explosive|terror\w*|knife|knives|machete|"
+    r"drug\w*|cocaine|shabu|marijuana|weed|cigarette\w*|vape|alcohol|beer|whisky|vodka|drunk|"
+    r"nazi|swastika|kkk|isis|"
+    r"jesus|christ|allah|muhammad|mohammed|buddha|god|goddess|saint|santo|virgin|pope|priest|nun|imam|"
+    r"president|senator|mayor|congressman|governor|politician|political|election|"
+    r"fat|fatter|skinny|slim\w*|thin|thinner|weight|ugly|old|older|elderly|younger|attractive|skin|race|racial|"
+    r"baby|child|kid|teen|"
+    r"spider-?man|batman|superman|iron ?man|hulk|thor|captain america|wonder woman|avengers?|marvel|dc comics|"
+    r"disney|mickey|minnie|elsa|frozen|pikachu|pokemon|naruto|goku|barbie|hello kitty|sponge ?bob|shrek|"
+    r"harry potter|star wars|darth|yoda|jollibee|darna)\b", re.I)
+_BAD_CHARS = re.compile(r"[\x00-\x1f\x7f{}\[\]<>\"`|\\]")
+
+
+class AiFunError(Exception):
+    """The picture could not be made. The message is safe to show to the owner and never contains the key."""
+
+
+# --------------------------------------------------------------------------
+# Word lists (owner-editable)
+# --------------------------------------------------------------------------
+def parse_options(text: str, what: str = "list") -> list[dict]:
+    """Owner text, one option per line: "Label = description" (or just "Label"). Raises ValueError with the bad line."""
+    if not isinstance(text, str):
+        raise ValueError(f"{what}: must be text")
+    out, seen = [], set()
+    for n, line in enumerate(text.replace("\r", "").split("\n"), 1):
+        line = " ".join(line.split())
+        if not line:
+            continue
+        label, _, desc = line.partition("=")
+        label, desc = label.strip(), desc.strip()
+        if not label:
+            raise ValueError(f"{what}, line {n}: the name before = is missing")
+        if len(label) > LABEL_MAX:
+            raise ValueError(f"{what}, line {n}: the name is too long (max {LABEL_MAX} letters)")
+        if len(desc) > DESC_MAX:
+            raise ValueError(f"{what}, line {n}: the description is too long (max {DESC_MAX} letters)")
+        for part in (label, desc):
+            if _BAD_CHARS.search(part) or any(ord(c) > 0x17F for c in part):
+                raise ValueError(f"{what}, line {n}: use plain letters, digits and simple punctuation only")
+            m = _UNSAFE.search(part)
+            if m:
+                raise ValueError(f"{what}, line {n}: \"{m.group(0)}\" is not allowed (keep it family-friendly, "
+                                 "no real weapons, religion, politics, body words or famous characters)")
+        key = label.casefold()
+        if key in seen:
+            raise ValueError(f"{what}, line {n}: \"{label}\" is listed twice")
+        seen.add(key)
+        out.append({"label": label, "desc": desc or label.lower()})
+    if not MIN_OPTIONS <= len(out) <= MAX_OPTIONS:
+        raise ValueError(f"{what}: needs {MIN_OPTIONS} to {MAX_OPTIONS} choices (one per line)")
+    return out
+
+
+def options(s: dict) -> dict:
+    """The three lists the customer picks from (the owner's text, or the built-in one if empty or broken)."""
+    out = {}
+    for kind, key, dflt in (("scene", "aifun_scenes", DEFAULT_SCENES), ("character", "aifun_characters", DEFAULT_CHARACTERS),
+                            ("prop", "aifun_props", DEFAULT_PROPS)):
+        try:
+            out[kind] = parse_options(s.get(key) or dflt, kind)
+        except ValueError:
+            out[kind] = parse_options(dflt, kind)
+    return out
+
+
+def check_style(text: str) -> str:
+    text = " ".join(str(text).split())
+    if len(text) > 400:
+        raise ValueError("aifun_style: too long (max 400 letters)")
+    if _BAD_CHARS.search(text):
+        raise ValueError("aifun_style: use plain letters, digits and simple punctuation only")
+    m = _UNSAFE.search(text)
+    if m:
+        raise ValueError(f"aifun_style: \"{m.group(0)}\" is not allowed")
+    return text
+
+
+def build_prompt(scene: dict, character: dict, prop: dict, style: str = "", people: int | None = None) -> str:
+    """The whole prompt comes from the three picks (owner's words) plus the fixed rules. Nothing about the people."""
+    who = "every person in the photo" if people != 1 else "the person in the photo"
+    return (f"Turn this photo into a fun picture. Scene: {scene['desc']}. Costume: {who} is dressed as "
+            f"{character['desc']}. Prop: {prop['desc']}, held in a playful pose. "
+            f"Style: {' '.join(str(style).split()) or DEFAULT_STYLE}\n\n{FIXED_RULES}")
+
+
+# --------------------------------------------------------------------------
+# Talking to the services
+# --------------------------------------------------------------------------
+def prep_jpeg(photo: Image.Image) -> bytes:
+    im = photo.convert("RGB")
+    im.thumbnail((MAX_SIDE_IN, MAX_SIDE_IN), Image.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=88)                  # re-encoded: no EXIF or other metadata leaves the booth
+    return buf.getvalue()
+
+
+def effective_model(provider: str, model: str) -> str:
+    model = (model or "").strip()
+    if not model:
+        return PROVIDER_MODEL.get(provider, "")
+    if provider == "gemini" and not model.startswith("gemini"):
+        return PROVIDER_MODEL["gemini"]                # a model left over from the other service
+    if provider == "openai" and model.startswith("gemini"):
+        return PROVIDER_MODEL["openai"]
+    return model
+
+
+def _http(req: urllib.request.Request, timeout: float, hints: dict) -> dict:
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read(MAX_REPLY_BYTES + 1)
+    except urllib.error.HTTPError as e:
+        try:
+            detail = json.loads(e.read(20_000).decode("utf-8", "replace"))
+            msg = str((detail.get("error") or {}).get("message", ""))[:160] if isinstance(detail, dict) else ""
+        except Exception:      # noqa: BLE001
+            msg = ""
+        hint = hints.get(e.code, "")
+        err = AiFunError(f"service answered {e.code}" + (f" ({hint})" if hint else "") + (f": {msg}" if msg else ""))
+        err.code = e.code
+        raise err from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise AiFunError("no internet or the service did not answer in time") from None
+    if len(raw) > MAX_REPLY_BYTES:
+        raise AiFunError("reply too large")
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        raise AiFunError("unreadable reply") from None
+    if not isinstance(data, dict):
+        raise AiFunError("unreadable reply")
+    return data
+
+
+def find_image_b64(obj) -> str | None:
+    """Walk any JSON reply and return the first base64 picture in it. Gemini's generateContent puts it at
+    candidates[].content.parts[].inlineData.data, its newer interactions call under steps/outputs with type "image",
+    OpenAI at data[].b64_json. Walking the tree keeps working if a service moves the field."""
+    stack = [obj]
+    while stack:
+        o = stack.pop(0)
+        if isinstance(o, dict):
+            if isinstance(o.get("b64_json"), str):
+                return o["b64_json"]
+            for k in ("inlineData", "inline_data"):
+                v = o.get(k)
+                if isinstance(v, dict) and isinstance(v.get("data"), str) and \
+                        str(v.get("mimeType") or v.get("mime_type") or "image/").startswith("image/"):
+                    return v["data"]
+            mt = o.get("mimeType") or o.get("mime_type")
+            if isinstance(o.get("data"), str) and (o.get("type") == "image" or (isinstance(mt, str) and mt.startswith("image/"))):
+                return o["data"]
+            stack.extend(o.values())
+        elif isinstance(o, list):
+            stack.extend(o)
+    return None
+
+
+def _blocked_reason(data: dict) -> str:
+    """Why a service sent no picture (safety filter, refusal), in plain words."""
+    pf = data.get("promptFeedback") or {}
+    if isinstance(pf, dict) and pf.get("blockReason"):
+        return "the service's safety filter refused this photo"
+    for c in data.get("candidates") or []:
+        if isinstance(c, dict) and str(c.get("finishReason", "")).upper() in ("SAFETY", "IMAGE_SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST"):
+            return "the service's safety filter refused this photo"
+    return "the service answered but sent no picture"
+
+
+def call_gemini(jpeg: bytes, prompt: str, key: str, model: str, timeout: float, base_url: str) -> bytes:
+    """Gemini image editing. First the long-standing generateContent call; if the service says that call does not
+    exist for this model (404), the newer interactions call. Returns the picture bytes."""
+    b64 = base64.b64encode(jpeg).decode("ascii")
+    hints = {400: "the request was refused (check the model name)", 401: "the API key was refused",
+             403: "the API key has no access or billing is off", 404: "model not found",
+             429: "too many requests or no credit", 503: "the service is busy"}
+    headers = {"x-goog-api-key": key, "content-type": "application/json"}
+    base = base_url.rstrip("/")
+    body = {"contents": [{"role": "user", "parts": [{"text": prompt},
+                                                    {"inline_data": {"mime_type": "image/jpeg", "data": b64}}]}],
+            "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"aspectRatio": "1:1"}}}
+    req = urllib.request.Request(f"{base}/v1beta/models/{model}:generateContent",
+                                 data=json.dumps(body).encode("utf-8"), method="POST", headers=headers)
+    try:
+        data = _http(req, timeout, hints)
+    except AiFunError as e:
+        if getattr(e, "code", None) != 404:
+            raise
+        body2 = {"model": model, "input": [{"type": "text", "text": prompt},
+                                           {"type": "image", "mime_type": "image/jpeg", "data": b64}],
+                 "response_format": {"type": "image", "aspect_ratio": "1:1"}}
+        req2 = urllib.request.Request(f"{base}/v1beta/interactions", data=json.dumps(body2).encode("utf-8"),
+                                      method="POST", headers=headers)
+        data = _http(req2, timeout, hints)
+    found = find_image_b64(data)
+    if not found:
+        raise AiFunError(_blocked_reason(data))
+    return _b64(found)
+
+
+def _multipart(fields: dict, files: dict) -> tuple[bytes, str]:
+    boundary = "rnf" + secrets.token_hex(12)
+    out = io.BytesIO()
+    for k, v in fields.items():
+        out.write(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n".encode())
+        out.write(str(v).encode("utf-8") + b"\r\n")
+    for k, (fname, ctype, data) in files.items():
+        out.write(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"; filename=\"{fname}\"\r\n"
+                  f"Content-Type: {ctype}\r\n\r\n".encode())
+        out.write(data + b"\r\n")
+    out.write(f"--{boundary}--\r\n".encode())
+    return out.getvalue(), f"multipart/form-data; boundary={boundary}"
+
+
+def call_openai(jpeg: bytes, prompt: str, key: str, model: str, timeout: float, base_url: str,
+                quality: str = "medium") -> bytes:
+    """OpenAI image edit (multipart upload, answer in data[0].b64_json)."""
+    body, ctype = _multipart({"model": model, "prompt": prompt, "size": "1024x1024", "quality": quality, "n": "1"},
+                             {"image": ("photo.jpg", "image/jpeg", jpeg)})
+    req = urllib.request.Request(base_url.rstrip("/") + "/v1/images/edits", data=body, method="POST",
+                                 headers={"Authorization": "Bearer " + key, "content-type": ctype})
+    data = _http(req, timeout, {400: "the request was refused (check the model name, or the photo was refused by the safety check)",
+                                401: "the API key was refused", 402: "no credit left",
+                                403: "the API key has no access (the organization may need verification for image models)",
+                                404: "model or address not found", 429: "too many requests or no credit"})
+    found = find_image_b64(data)
+    if not found:
+        raise AiFunError("the service answered but sent no picture")
+    return _b64(found)
+
+
+def _b64(s: str) -> bytes:
+    try:
+        return base64.b64decode(s, validate=False)
+    except (ValueError, TypeError):
+        raise AiFunError("the picture in the reply could not be read") from None
+
+
+def call_mock(jpeg: bytes, prompt: str, labels: tuple = ("", "", "")) -> bytes:
+    """Offline stand-in for tests and demos: a colorful poster made from the photo, clearly marked as a test."""
+    src = Image.open(io.BytesIO(jpeg)).convert("RGB")
+    side = 768
+    bg = Image.new("RGB", (side, side))
+    d = ImageDraw.Draw(bg)
+    for y in range(side):                                     # sky-like gradient
+        t = y / side
+        d.line([(0, y), (side, y)], fill=(int(40 + 160 * t), int(30 + 60 * t), int(120 + 80 * (1 - t))))
+    for i in range(40):                                       # "stars"
+        x, y = (i * 97) % side, (i * 53) % (side // 2)
+        d.ellipse([x, y, x + 4, y + 4], fill=(255, 245, 200))
+    pic = ImageOps.fit(src, (int(side * 0.78), int(side * 0.62)), Image.LANCZOS)
+    pic = ImageOps.posterize(ImageEnhance.Color(pic).enhance(1.6), 4).filter(ImageFilter.SMOOTH_MORE)
+    bg.paste(pic, ((side - pic.width) // 2, int(side * 0.2)))
+    d.rectangle([(side - pic.width) // 2 - 6, int(side * 0.2) - 6, (side + pic.width) // 2 + 6,
+                 int(side * 0.2) + pic.height + 6], outline=(255, 214, 64), width=6)
+    try:
+        font = ImageFont.truetype(str(Path(__file__).resolve().parent / "fonts" / "DejaVuSansMono-Bold.ttf"), 30)
+    except OSError:
+        font = ImageFont.load_default()
+    text = " / ".join(x for x in labels if x) or "AI PHOTO FUN"
+    d.text((side // 2, int(side * 0.1)), "TEST PICTURE (NO AI)", fill=(255, 255, 255), font=font, anchor="mm")
+    d.text((side // 2, int(side * 0.9)), text[:40], fill=(255, 214, 64), font=font, anchor="mm")
+    buf = io.BytesIO()
+    bg.save(buf, "PNG")
+    return buf.getvalue()
+
+
+@dataclass
+class Result:
+    image: Image.Image | None = None
+    error: str = ""
+    seconds: float = 0.0
+
+
+def load_picture(data: bytes) -> Image.Image:
+    """Bytes from the service -> RGB picture (checked: really a picture, not absurdly big)."""
+    try:
+        im = Image.open(io.BytesIO(data))
+        if im.width * im.height > 40_000_000:
+            raise AiFunError("the picture in the reply is too large")
+        im.load()
+    except AiFunError:
+        raise
+    except Exception:      # noqa: BLE001
+        raise AiFunError("the reply was not a picture") from None
+    im = ImageOps.exif_transpose(im).convert("RGB")
+    im.thumbnail((MAX_SIDE_OUT, MAX_SIDE_OUT), Image.LANCZOS)
+    return im
+
+
+def generate(photo: Image.Image, prompt: str, *, provider: str, key: str, model: str = "", timeout: float = 60.0,
+             base_url: str | None = None, quality: str = "medium", labels: tuple = ("", "", "")) -> Result:
+    """Never raises: a Result with the picture, or with an error text."""
+    t0 = time.monotonic()
+    try:
+        jpeg = prep_jpeg(photo)
+        if provider == "mock":
+            data = call_mock(jpeg, prompt, labels)
+        elif provider in ("gemini", "openai"):
+            if not key:
+                raise AiFunError("no API key saved")
+            fn = call_gemini if provider == "gemini" else call_openai
+            extra = {"quality": quality if quality in QUALITIES else "medium"} if provider == "openai" else {}
+            data = fn(jpeg, prompt, key, effective_model(provider, model), timeout,
+                      base_url or PROVIDER_URL[provider], **extra)
+        else:
+            raise AiFunError("unknown AI service")
+        return Result(load_picture(data), "", round(time.monotonic() - t0, 1))
+    except AiFunError as e:
+        return Result(None, str(e), round(time.monotonic() - t0, 1))
+    except Exception as e:      # noqa: BLE001 - the booth must keep going
+        return Result(None, f"unexpected problem ({type(e).__name__})", round(time.monotonic() - t0, 1))
+
+
+# --------------------------------------------------------------------------
+# Key file (not settings.json)
+# --------------------------------------------------------------------------
+def _atomic_write(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+class KeyStore:
+    """One key per service in its own file. get() is for the server only; the browser only learns has_key."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+
+    def _read(self) -> dict:
+        try:
+            d = json.loads(self.path.read_text(encoding="utf-8"))
+            return d if isinstance(d, dict) and isinstance(d.get("keys"), dict) else {"keys": {}}
+        except (OSError, ValueError):
+            return {"keys": {}}
+
+    def get(self, provider: str) -> str:
+        k = self._read()["keys"].get(provider, "")
+        return k if isinstance(k, str) else ""
+
+    def has_key(self, provider: str) -> bool:
+        return bool(self.get(provider))
+
+    def set(self, key: str, provider: str) -> None:
+        if provider not in ("gemini", "openai"):
+            raise ValueError("unknown AI service")
+        if not isinstance(key, str):
+            raise ValueError("key must be text")
+        key = key.strip()
+        if not key:
+            self.clear(provider)
+            return
+        if not (20 <= len(key) <= 300) or not re.fullmatch(r"[A-Za-z0-9_\-.]+", key):
+            raise ValueError("That does not look like an API key (letters, digits, . - and _ only).")
+        d = self._read()
+        d["keys"][provider] = key
+        _atomic_write(self.path, d)
+
+    def clear(self, provider: str) -> None:
+        d = self._read()
+        d["keys"].pop(provider, None)
+        if any(d["keys"].values()):
+            _atomic_write(self.path, d)
+        else:
+            try:
+                self.path.unlink()
+            except FileNotFoundError:
+                pass
