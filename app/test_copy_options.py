@@ -301,6 +301,8 @@ def test_featuring_line_only_when_owner_turns_it_on(tmp_path, monkeypatch, on):
     monkeypatch.setattr(R, "render", spy)
     try:
         st.update({"edition": "friendship", "print_sticker_names": on, "printer": {**st.get()["printer"], "kind": "sim"}})
+        buf = io.BytesIO(); Image.new("RGBA", (40, 60), (255, 0, 0, 255)).save(buf, "PNG")
+        b.companions.add("Pal", buf.getvalue())
         b.start()
         b.set_people(1)
         import companions as C2
@@ -369,10 +371,11 @@ def test_booth_reads_rotation_and_mirrors_it(tmp_path):
     b, st = _env(tmp_path)
     try:
         s = st.get()
-        raw = [{"id": "a:Crown", "cx": .3, "cy": .5, "h": .2, "r": 30},
-               {"id": "a:Crown", "cx": .3, "cy": .5, "h": .2, "r": "junk"},
-               {"id": "a:Crown", "cx": .3, "cy": .5, "h": .2}]
-        st.update({"accessories_enabled": True})
+        buf = io.BytesIO(); Image.new("RGBA", (40, 60), (255, 0, 0, 255)).save(buf, "PNG")
+        b.companions.add("Crown", buf.getvalue())
+        raw = [{"id": "o:Crown", "cx": .3, "cy": .5, "h": .2, "r": 30},
+               {"id": "o:Crown", "cx": .3, "cy": .5, "h": .2, "r": "junk"},
+               {"id": "o:Crown", "cx": .3, "cy": .5, "h": .2}]
         placed, _ = b._placed_stickers(raw, st.get(), False)
         assert [p[4] for p in placed[:1]] == [30.0] and len(placed) == 2   # the junk rotation entry is skipped as a bad entry
         flipped, _ = b._placed_stickers(raw[:1], st.get(), True)

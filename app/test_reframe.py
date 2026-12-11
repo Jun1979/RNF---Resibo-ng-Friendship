@@ -66,6 +66,10 @@ def test_friendship_reframe_crops_and_keeps_the_whole_picture(tmp_path):
 def test_stickers_move_with_the_picture(tmp_path):
     b, st = make(tmp_path)
     try:
+        import io as _io
+        from PIL import Image as _Im
+        buf = _io.BytesIO(); _Im.new("RGBA", (40, 60), (255, 0, 0, 255)).save(buf, "PNG")
+        b.companions.add("Pal", buf.getvalue())
         b.start(); b.set_people(1)
         sid = next(i for i, _ in __import__("companions").enabled_items(b.companions, True, [], True))
         b.capture([{"id": sid, "cx": 0.9, "cy": 0.9, "h": 0.2}])

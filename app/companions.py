@@ -1,9 +1,8 @@
-"""Solo "kasama": when one person is in the photo, a made-up companion is stuck next to them
-so the receipt can joke that they are not alone.
+"""Stickers and companions the customer drags onto the photo: the owner's own pictures only.
 
-Built-in companions are ORIGINAL drawings made in code (no real person, no existing cartoon
-character, nothing downloaded). The owner can add pictures of their own (their own mascot or
-artwork, or pictures they have the right to use) from the admin screen.
+There are no built-in drawings any more (the owner adds real art in the admin screen, by Browse or with the Art
+maker in the hidden super-admin screen). A picture on a plain background gets its background removed. Ids:
+"o:<name>". Old ids ("b:..." built-in companions, "a:..." accessories) are ignored quietly.
 """
 from __future__ import annotations
 
@@ -14,152 +13,13 @@ from collections import Counter, deque
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
+from PIL import Image, ImageFilter, ImageOps
 
-import accessories
-
-S = 2                      # drawing scale (drawn big, shrunk for smooth edges)
 W, H = 240, 360
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .'!-]{0,23}$")
 MAX_CUSTOM = 60
 MAX_BYTES = 1_500_000
-INK = (20, 16, 10, 255)
-
-
-def _canvas():
-    img = Image.new("RGBA", (W * S, H * S), (0, 0, 0, 0))
-    return img, ImageDraw.Draw(img)
-
-
-def _el(d, box, fill, w=5):
-    d.ellipse([c * S for c in box], fill=fill, outline=INK, width=w * S)
-
-
-def _rect(d, box, fill, r=18, w=5):
-    d.rounded_rectangle([c * S for c in box], radius=r * S, fill=fill, outline=INK, width=w * S)
-
-
-def _eyes(d, y, dx=28, cx=120, r=9):
-    for x in (cx - dx, cx + dx):
-        _el(d, (x - r, y - r, x + r, y + r), (255, 255, 255, 255), 3)
-        _el(d, (x - 3, y - 3, x + 3, y + 3), INK, 1)
-
-
-def _smile(d, cx, y, w=44, h=22):
-    d.arc([(cx - w // 2) * S, (y - h // 2) * S, (cx + w // 2) * S, (y + h // 2) * S], 15, 165, fill=INK, width=4 * S)
-
-
-def _ghost():
-    img, d = _canvas()
-    d.polygon([(c[0] * S, c[1] * S) for c in
-               [(40, 330), (40, 150), (60, 70), (120, 40), (180, 70), (200, 150), (200, 330),
-                (175, 305), (150, 335), (120, 305), (90, 335), (65, 305)]],
-              fill=(250, 250, 250, 255), outline=INK, width=5 * S)
-    _eyes(d, 140); _el(d, (108, 168, 132, 200), INK, 1)
-    return img
-
-
-def _dog():
-    img, d = _canvas()
-    _rect(d, (60, 190, 180, 335), (196, 140, 80, 255), 40)
-    _el(d, (55, 70, 185, 200), (205, 150, 90, 255))
-    _el(d, (30, 85, 75, 185), (130, 85, 45, 255)); _el(d, (165, 85, 210, 185), (130, 85, 45, 255))
-    _eyes(d, 125, 26); _el(d, (104, 145, 136, 168), INK, 1)
-    d.arc([95 * S, 150 * S, 145 * S, 190 * S], 10, 170, fill=INK, width=4 * S)
-    _rect(d, (95, 300, 115, 345), (205, 150, 90, 255), 8); _rect(d, (125, 300, 145, 345), (205, 150, 90, 255), 8)
-    return img
-
-
-def _cat():
-    img, d = _canvas()
-    _rect(d, (65, 195, 175, 335), (110, 110, 120, 255), 38)
-    for y in (225, 255, 285):
-        d.line([85 * S, y * S, 155 * S, y * S], fill=INK, width=4 * S)
-    d.polygon([(58 * S, 110 * S), (70 * S, 40 * S), (112 * S, 82 * S)], fill=(120, 120, 130, 255), outline=INK, width=5 * S)
-    d.polygon([(182 * S, 110 * S), (170 * S, 40 * S), (128 * S, 82 * S)], fill=(120, 120, 130, 255), outline=INK, width=5 * S)
-    _el(d, (52, 70, 188, 205), (130, 130, 140, 255))
-    _eyes(d, 130, 28); _el(d, (112, 150, 128, 162), (230, 120, 130, 255), 2)
-    for s in (-1, 1):
-        d.line([(120 + s * 20) * S, 160 * S, (120 + s * 62) * S, 150 * S], fill=INK, width=3 * S)
-        d.line([(120 + s * 20) * S, 166 * S, (120 + s * 62) * S, 172 * S], fill=INK, width=3 * S)
-    return img
-
-
-def _robot():
-    img, d = _canvas()
-    d.line([120 * S, 40 * S, 120 * S, 70 * S], fill=INK, width=5 * S); _el(d, (108, 24, 132, 48), (230, 80, 70, 255), 4)
-    _rect(d, (55, 70, 185, 185), (170, 190, 205, 255), 22)
-    _rect(d, (70, 195, 170, 320), (150, 170, 190, 255), 18)
-    for x in (92, 148):
-        _rect(d, (x - 16, 105, x + 16, 135), (255, 245, 140, 255), 6, 4)
-    d.line([88 * S, 160 * S, 152 * S, 160 * S], fill=INK, width=5 * S)
-    _rect(d, (95, 225, 145, 265), (255, 200, 90, 255), 8, 4)
-    _rect(d, (88, 320, 112, 350), (110, 125, 140, 255), 6); _rect(d, (128, 320, 152, 350), (110, 125, 140, 255), 6)
-    return img
-
-
-def _cardboard():
-    img, d = _canvas()
-    brown = (196, 154, 108, 255)
-    _el(d, (80, 40, 160, 130), brown)
-    _rect(d, (55, 135, 185, 335), brown, 24)
-    _eyes(d, 82, 18, r=7); _smile(d, 120, 108, 36, 16)
-    d.line([75 * S, 175 * S, 165 * S, 175 * S], fill=(150, 112, 74, 255), width=3 * S)
-    _rect(d, (95, 20, 145, 44), (245, 240, 200, 235), 3, 3)       # tape
-    _rect(d, (95, 325, 145, 349), (245, 240, 200, 235), 3, 3)
-    return img
-
-
-def _angel():
-    img, d = _canvas()
-    for s in (-1, 1):
-        d.polygon([((120 + s * 20) * S, 180 * S), ((120 + s * 105) * S, 140 * S), ((120 + s * 95) * S, 240 * S),
-                   ((120 + s * 20) * S, 250 * S)], fill=(255, 255, 255, 255), outline=INK, width=5 * S)
-    _rect(d, (70, 180, 170, 330), (255, 238, 170, 255), 40)
-    _el(d, (75, 70, 165, 175), (255, 224, 190, 255))
-    d.ellipse([85 * S, 38 * S, 155 * S, 62 * S], outline=(240, 190, 30, 255), width=7 * S)
-    _eyes(d, 120, 20, r=7); _smile(d, 120, 148, 34, 18)
-    return img
-
-
-def _blob():
-    img, d = _canvas()
-    for x in (88, 152):
-        d.line([x * S, 100 * S, (x - 8 if x < 120 else x + 8) * S, 50 * S], fill=INK, width=4 * S)
-        _el(d, (x - 20 - (8 if x < 120 else -8), 20, x + 20 - (8 if x < 120 else -8), 62), (255, 255, 255, 255), 4)
-        _el(d, (x - 6 - (8 if x < 120 else -8), 36, x + 6 - (8 if x < 120 else -8), 50), INK, 1)
-    _el(d, (40, 95, 200, 335), (120, 200, 170, 255), 5)
-    _smile(d, 120, 220, 70, 36)
-    for x, y in ((75, 270), (160, 285), (105, 300)):
-        _el(d, (x - 6, y - 6, x + 6, y + 6), (90, 170, 140, 255), 2)
-    return img
-
-
-def _chicken():
-    img, d = _canvas()
-    _el(d, (45, 150, 195, 330), (255, 250, 240, 255))
-    _el(d, (70, 70, 170, 175), (255, 250, 240, 255))
-    for x in (95, 120, 145):
-        _el(d, (x - 14, 42, x + 14, 82), (225, 60, 55, 255), 4)
-    d.polygon([(105 * S, 120 * S), (135 * S, 120 * S), (120 * S, 146 * S)], fill=(250, 170, 40, 255), outline=INK, width=4 * S)
-    _eyes(d, 105, 22, r=7)
-    _el(d, (150, 215, 215, 285), (240, 235, 220, 255), 4)
-    for x in (95, 135):
-        d.line([x * S, 328 * S, x * S, 352 * S], fill=(250, 170, 40, 255), width=6 * S)
-    return img
-
-
-BUILTIN = {
-    "Ghost Buddy": _ghost, "Street Pup": _dog, "Alley Cat": _cat, "Robot Pal": _robot,
-    "Cardboard Crush": _cardboard, "Your Angel": _angel, "Imaginary Friend": _blob, "Hero Chicken": _chicken,
-}
-# Older names, so a sticker the owner switched off before the English rename stays off.
-RENAMED = {"Multo ng Barkada": "Ghost Buddy", "Tuta ni Kuya": "Street Pup", "Pusang Kalye": "Alley Cat",
-           "Robot Tropa": "Robot Pal", "Anghel Mo": "Your Angel", "Manok na Bida": "Hero Chicken"}
-
-
-def draw_builtin(name: str) -> Image.Image:
-    return BUILTIN[name]().resize((W, H), Image.LANCZOS)
+BUILTIN: dict = {}             # kept empty so old callers and saved settings keep working
 
 
 def has_real_alpha(img: Image.Image) -> bool:
@@ -236,8 +96,6 @@ class Store:
         name = " ".join(str(name).split())
         if not NAME_RE.match(name):
             raise ValueError("name: letters, numbers and spaces only (max 24)")
-        if name in BUILTIN or name in accessories.BUILTIN:
-            raise ValueError("that name is already used by a built-in companion")
         if len(raw) > MAX_BYTES:
             raise ValueError("picture is too big (max 1.5 MB)")
         if name not in self.names() and len(self.names()) >= MAX_CUSTOM:
@@ -281,30 +139,20 @@ class Store:
 
 
 def enabled_items(store: Store | None, builtin: bool = True, off=(), accessories_on: bool = False) -> list[tuple[str, str]]:
-    """[(id, name)] of stickers the customer may get. id = "b:<name>" (built-in companion), "a:<name>" (accessory:
-    hat, mustache ...) or "o:<name>" (owner's)."""
-    off = {RENAMED.get(n, n) for n in off}
-    items = [("b:" + n, n) for n in BUILTIN if builtin and n not in off]
-    if store is not None:
-        items += [("o:" + n, n) for n in store.names() if n not in off]
-    if not items and builtin is False and store is not None and not store.names():
-        items = [("b:" + n, n) for n in BUILTIN if n not in off]      # nothing of the owner's yet: do not show an empty tray
-    if accessories_on:
-        items += [("a:" + n, n) for n in accessories.BUILTIN if n not in off]
-    return items
+    """[(id, name)] of the owner's stickers the customer may get ("o:<name>"). `builtin` and `accessories_on` are old
+    settings with nothing left to switch: kept so saved settings still load."""
+    off = set(off)
+    if store is None:
+        return []
+    return [("o:" + n, n) for n in store.names() if n not in off]
 
 
 def default_h(item_id: str) -> float:
-    kind, _, name = item_id.partition(":")
-    return accessories.DEFAULT_H.get(name, 0.36) if kind == "a" else 0.36
+    return 0.36
 
 
 def art_for(item_id: str, store: Store | None) -> Image.Image:
     kind, _, name = item_id.partition(":")
-    if kind == "b" and name in BUILTIN:
-        return draw_builtin(name)
-    if kind == "a" and name in accessories.BUILTIN:
-        return accessories.draw(name)
     if kind == "o" and store is not None and name in store.names():
         return store.load(name)
     raise LookupError("no such sticker")

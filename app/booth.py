@@ -792,7 +792,7 @@ class Booth:
 
     def pf_items(self, s=None) -> list:
         s = s or self.settings.get()
-        return photoframes_mod.items(self.pframes, s["event_frame_off"])
+        return photoframes_mod.items(self.pframes, s["event_frame_off"], s["event_frame_text"])
 
     def pf_allowed(self, tpl=None) -> bool:
         """Sticker sheets are cut round / rounded, so a frame would be cut off: no frames there."""
@@ -800,14 +800,14 @@ class Booth:
         return bool(tpl) and tpl.get("style") != "sticker"
 
     def pf_enabled(self, s=None) -> bool:
-        """The customer may change the frame of this strip."""
+        """The customer may change the frame of this strip (only when there is a frame to pick besides "No frame")."""
         s = s or self.settings.get()
-        return bool(s["event_frame_pick"]) and self.pf_allowed()
+        return bool(s["event_frame_pick"]) and self.pf_allowed() and len(self.pf_items(s)) > 1
 
     def _start_frame(self, s, tpl) -> str:
         want = s["event_frame"]
         if want != "none" and self.pf_allowed(tpl):
-            ids = {i for i, _ in photoframes_mod.items(self.pframes)}       # the owner's default is used even if hidden from the picker
+            ids = {i for i, _ in photoframes_mod.items(self.pframes, (), s["event_frame_text"])}   # used even if hidden from the picker
             if want in ids:
                 return want
         return "none"

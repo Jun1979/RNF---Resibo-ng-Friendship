@@ -375,14 +375,14 @@ function bgControls(st) {
     .concat(bg.builtin.map(n => ["g:" + n, n]), bg.own.map(n => ["o:" + n, n + " (yours)"]));
   const start = fSel("Background each new strip starts with", st.event_bg_default, allIds);
   const groups = Object.entries(bg.groups || {}).map(([g, names]) => ({title: g, names, prefix: "g:", own: false}));
-  groups.push({title: "Yours", names: bg.own, prefix: "o:", own: true});
+  groups.unshift({title: "Your pictures", names: bg.own, prefix: "o:", own: true});
   const tiles = pickTiles(groups, st.event_bg_off, id => "/api/admin/background/" + encodeURIComponent(id) + ".png", "/api/admin/background/remove");
   /* green screen */
   const col = h("input", {type: "color", value: hex2(st.chroma_color), style: "width:64px;height:40px;padding:2px"});
   const tol = fRange("How much green to remove", st.chroma_tolerance, 5, 95, "Raise it if bits of the cloth (folds, shadows) stay. Lower it if parts of people disappear.");
   const soft = fRange("Edge softness", st.chroma_softness, 0, 100, "Softer edges look natural on hair. Lower it if a faint halo shows.");
   const spill = fRange("Remove green glow on hair and shoulders", st.chroma_spill, 0, 100, "");
-  const pvBg = fSel("Preview on", "checker", [["checker", "Checkerboard (see what is removed)"], ["g:Beach", "Beach"], ["g:Studio White", "Studio White"], ["g:City Night", "City Night"]]);
+  const pvBg = fSel("Preview on", "checker", [["checker", "Checkerboard (see what is removed)"], ["g:White", "White"], ["g:Sunset", "Sunset"]].concat(bg.own.slice(0, 8).map(n => ["o:" + n, n + " (yours)"])));
   const pv = h("img", {alt: "Green screen preview", style: "width:100%;max-width:480px;border-radius:10px;background:#dfe6f0;min-height:120px;display:block"});
   const pvMsg = h("p", {class: "hint"}, "");
   let pvBusy = false, pvTimer = null, pvSeen = false;
@@ -420,7 +420,8 @@ function bgControls(st) {
   const el = h("div", {},
     h("div", {class: "grp"}, "Background changer"),
     on.el, cut.el, aiWarn, green, start.el,
-    h("p", {class: "hint"}, "The customer taps Background, picks one (studio, scenery, party, or yours), and sees it live. Nothing is saved. Check = customers can pick it."),
+    h("p", {class: "hint"}, "The customer taps Background, picks one (your pictures, or a plain color), and sees it live. Nothing is saved. Check = customers can pick it. "
+      + (bg.own.length ? "" : "No pictures of yours yet: add some below, or make them with the Art maker (hidden screen, Ctrl+Shift+Alt+S).")),
     tiles.el, nameBox.el,
     importButtons("background", nameBox, 1280, 960),
     h("p", {class: "hint"}, "Browse a folder adds every PNG / JPG in it (up to 40), named after each file."));
@@ -435,25 +436,23 @@ function bgControls(st) {
 }
 
 function frameControls(st) {
-  const pf = A.pframes || {own: [], builtin: [], captions: {}};
-  const opts = [["none", "No frame"]].concat(pf.builtin.map(n => ["g:" + n, n + (pf.captions[n] ? " (" + pf.captions[n] + ")" : "")]),
-    pf.own.map(n => ["o:" + n, n + " (yours)"]));
+  const pf = A.pframes || {own: []};
+  const opts = [["none", "No frame"], ["g:Words Only", "Words only (your words below, no drawing)"]].concat(pf.own.map(n => ["o:" + n, n]));
   const start = fSel("Frame on every photo (for this event)", st.event_frame, opts);
   const pick = fChk("Let the customer change the frame", st.event_frame_pick);
-  const text = fText("Words on the built-in frames (empty = each frame's own words)", st.event_frame_text, {max: 32, ph: "e.g. Happy 7th Birthday!"});
-  const events = pf.builtin.filter(n => pf.captions[n]), simple = pf.builtin.filter(n => !pf.captions[n]);
-  const tiles = pickTiles([{title: "Event frames", names: events, prefix: "g:"}, {title: "Simple frames", names: simple, prefix: "g:"},
-    {title: "Yours", names: pf.own, prefix: "o:", own: true}], st.event_frame_off,
+  const text = fText("Your words at the foot of each photo (for \"Words only\")", st.event_frame_text, {max: 32, ph: "e.g. Happy 7th Birthday!"});
+  const tiles = pickTiles([{title: "Your frames", names: pf.own, prefix: "o:", own: true}], st.event_frame_off,
     id => "/api/admin/pframe/" + encodeURIComponent(id) + ".png", "/api/admin/pframe/remove");
   const nameBox = fText("Name of your own frame (empty = the file's name)", "", {max: 24, ph: "e.g. Company party"});
   const el = h("div", {},
     h("div", {class: "grp"}, "Event frames"),
-    h("p", {class: "hint"}, "A frame is laid over each photo of the strip (birthday balloons, wedding gold lines, Christmas holly ...). The customer sees it live while posing. Sticker sheets have no frame."),
+    h("p", {class: "hint"}, "A frame is laid over each photo of the strip. The customer sees it live while posing. Sticker sheets have no frame. "
+      + (pf.own.length ? "Check = customers can pick it. The frame chosen above is always used for new strips, even when it is unchecked here."
+        : "No frames of yours yet, so customers do not see the Frame button. Add PNG frames below, or make them with the Art maker (hidden screen, Ctrl+Shift+Alt+S).")),
     start.el, text.el, pick.el,
-    h("p", {class: "hint"}, "Check = customers can pick it. The frame chosen above is always used for new strips, even when it is unchecked here."),
     tiles.el, nameBox.el,
     importButtons("pframe", nameBox, 1400, 1400),
-    h("p", {class: "hint"}, "Your own frames must be PNG pictures with a see-through middle (where the photo shows). Browse a folder adds every PNG in it, named after each file."));
+    h("p", {class: "hint"}, "Your frames must be PNG pictures with a see-through middle (where the photo shows). Browse a folder adds every PNG in it, named after each file."));
   return {el, patch: () => ({event_frame: start.get(), event_frame_pick: pick.get(), event_frame_text: text.get(), event_frame_off: tiles.off()})};
 }
 
@@ -592,7 +591,7 @@ function bizView() {
   if (A.has_logo) loadBlob("/api/admin/logo.png").then(u => logoImg.src = u).catch(() => {});
 
   const collect = () => ({business_name: name.get(), header_mode: mode.get(), promo_text: promoT.get(),
-    promo_url: promoU.get(), layout: layout.get(), photo_size: photoSize.get(), receipt_margin: margin.get(), receipt_font: rfont.get(), receipt_face: rface.get(), title_font: tfont.get(), sticker_cut_line: cutLine.get(), receipt_scale: rscale.get(), item_one_line: oneLine.get(), privacy_notice: privOn.get(), privacy_text: privBox.value.trim() === privDefault.trim() ? "" : privBox.value, stickers_enabled: soloComp.get(), sticker_max: stkMax.get(), sticker_off: stickerOff(), sticker_dress: stickerDress(), companion_builtin: compBuiltin.get(), accessories_enabled: accOn.get(), print_sticker_names: stkNames.get(), theme: theme.get(), snap_mode: snap.get(), countdown: count.get(), retakes: retakes.get(),
+    promo_url: promoU.get(), layout: layout.get(), photo_size: photoSize.get(), receipt_margin: margin.get(), receipt_font: rfont.get(), receipt_face: rface.get(), title_font: tfont.get(), sticker_cut_line: cutLine.get(), receipt_scale: rscale.get(), item_one_line: oneLine.get(), privacy_notice: privOn.get(), privacy_text: privBox.value.trim() === privDefault.trim() ? "" : privBox.value, stickers_enabled: soloComp.get(), sticker_max: stkMax.get(), sticker_off: stickerOff(), sticker_dress: stickerDress(), print_sticker_names: stkNames.get(), theme: theme.get(), snap_mode: snap.get(), countdown: count.get(), retakes: retakes.get(),
     idle_seconds: idle.get(), rotate: Number(rot.get()),
     ...(A.platform === "win32" ? {win_fullscreen: winFs.get(), win_autostart: winAuto.get()} : {})});
   const soloComp = fChk("Floating stickers: customers place them on the live picture and swipe away the ones they do not want", A.settings.stickers_enabled);
@@ -606,24 +605,19 @@ function bizView() {
     const img = h("img", {alt: name, style: "width:64px;height:90px;object-fit:contain;background:#eef2f7;border-radius:8px"});
     loadBlob("/api/admin/sticker/" + encodeURIComponent(id) + ".png").then(u => img.src = u).catch(() => {});
     tiles.push({name, box});
-    return h("label", {style: "display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border:1px solid var(--line);border-radius:10px;width:96px;font-size:12px;text-align:center;cursor:pointer"},
-      img, h("span", {}, name), box,
+    let dress = "";
+    if (own) {                                   // a dress-up sticker starts small, on the face (hat, glasses ...)
+      const db = h("input", {type: "checkbox", "aria-label": name + " is a dress-up", checked: dressSet.has(name), onclick: ev => ev.stopPropagation()});
+      dressBoxes.push({name, box: db});
+      dress = h("span", {style: "display:flex;gap:4px;align-items:center;font-size:11px", onclick: ev => ev.stopPropagation()}, db, "Dress up");
+    }
+    return h("label", {style: "display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border:1px solid var(--line);border-radius:10px;width:96px;font-size:12px;text-align:center;cursor:pointer;position:relative"},
+      img, h("span", {}, name), box, dress,
       own ? h("button", {class: "x", type: "button", title: "Remove", onclick: ev => { ev.preventDefault(); run(async () => { A = await api("/api/admin/settings", collect()); A = await api("/api/admin/companion/remove", {name}); bizDraft = null; show(); }, "Removed"); }}, "\u00d7") : "");
   };
-  const grid = h("div", {style: "display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px"},
-    ...(A.companions.accessories || []).map(n => tile("a:" + n, n, false)),
-    ...A.companions.builtin.map(n => tile("b:" + n, n, false)), ...A.companions.own.map(n => tile("o:" + n, n, true)));
+  const grid = h("div", {style: "display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px"}, ...A.companions.own.map(n => tile("o:" + n, n, true)));
   const stkNames = fChk("Print a \"Featuring: ...\" line with the sticker names under the photo (off = stickers show on the photo only)", A.settings.print_sticker_names);
-  const accOn = fChk("Dress-up stickers (hat, curly hair, band-aid, mustache ...) for both booth types", A.settings.accessories_enabled);
-  const compBuiltin = fChk("Also use my built-in drawings (turn OFF to use only your own pictures)", A.settings.companion_builtin);
   const compName = fText("Name of your own sticker (shown on the receipt)", "", {max: 24, ph: "e.g. Mascot ng Tindahan"});
-  const compFile = h("input", {type: "file", accept: "image/png,image/jpeg,image/webp", hidden: true});
-  compFile.addEventListener("change", async () => {
-    const f = compFile.files[0]; compFile.value = ""; if (!f) return;
-    
-    let b64; try { b64 = await pictureB64(f, 480, 720); } catch (e) { return toast(e.message, "bad"); }
-    run(async () => { const keep = compName.get(); A = await api("/api/admin/settings", collect()); A = await api("/api/admin/companion/add", {name: keep, data_b64: b64}); bizDraft = null; show(); }, "Sticker added");
-  });
   const privOn = fChk("Show a privacy notice after Tap to start (the customer must agree to continue)", s.privacy_notice);
   const privDefault = (A.privacy_default || []).join("\n");
   const privBox = h("textarea", {rows: 8, maxlength: 1500, style: "width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px"});
@@ -647,10 +641,12 @@ function bizView() {
       h("label", {class: "f"}, "What customers read (one paragraph per line). The built-in text follows your settings (digital copy, online jokes); if you write your own, keep it true for how your booth works."),
       privBox,
       h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { privBox.value = privDefault; }}, "Use the built-in text"))),
-    card("Stickers", soloComp.el, stkMax.el, accOn.el, stkNames.el, compBuiltin.el,
-      h("p", {class: "hint"}, "Built-in companions are original drawings. Your own pictures should be your own artwork or mascot, or pictures you have the right to use (best: PNG with a see-through background). Photos of celebrities or cartoon characters you do not own can cause trouble when you sell or advertise the booth."),
-      h("label", {class: "f"}, "Available stickers (check = customers can get it)"), grid,
-      compName.el, h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { if (!compName.get()) return toast("Type a name first", "bad"); compFile.click(); }}, "Browse for picture…"), compFile)),
+    card("Stickers", soloComp.el, stkMax.el, stkNames.el,
+      h("p", {class: "hint"}, "Stickers are your own pictures: your artwork or mascot, pictures you have the right to use, or art made with the Art maker (hidden screen, Ctrl+Shift+Alt+S). Best: PNG with a see-through background; a plain background is removed. Photos of celebrities or cartoon characters you do not own can cause trouble when you sell or advertise the booth."),
+      A.companions.own.length ? h("label", {class: "f"}, "Available stickers (check = customers can get it)")
+        : h("p", {class: "hint"}, "No stickers yet, so customers do not see the Sticker button. Add some below."), grid,
+      compName.el, importButtons("companion", compName, 480, 720),
+      h("p", {class: "hint"}, "Browse a folder adds every PNG / JPG in it (up to 40), named after each file.")),
     A.platform === "win32" ? card("Windows kiosk", winFs.el, winAuto.el,
       h("p", {class: "hint"}, "Full screen applies the next time the booth starts. Turn these on only when the test is done and the PC is dedicated to the booth.")) : "",
     card("Screen", rot.el, h("p", {class: "hint"}, "The layout switches to tall or wide by itself, depending on how the screen is mounted. Use this only if the picture is sideways or upside down.")),

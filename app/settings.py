@@ -44,7 +44,7 @@ DEFAULTS: dict = {
     "event_templates_off": [],    # template ids the owner switched off
     "event_bg": True,             # Event type: the customer may change the background (person cut-out)
     "event_bg_off": [],           # background names the owner switched off
-    "event_bg_default": "none",   # background each new strip starts with ("none" = the real one, "g:Beach", "o:<own>")
+    "event_bg_default": "none",   # background each new strip starts with ("none" = the real one, "g:White", "o:<own>")
     "event_cut": "ai",            # how the person is cut out: "ai" (offline model, any wall) or "green" (green screen cloth)
     "chroma_color": [40, 170, 70],  # green screen: the cloth colour (set by Calibrate)
     "chroma_tolerance": 50,       # green screen: 5-95, more = removes darker parts of the cloth too
@@ -55,7 +55,7 @@ DEFAULTS: dict = {
     "event_frame_off": [],        # frame names the owner switched off
     "event_frame_text": "",       # words on the built-in frames (empty = each frame's own words)
     "print_sticker_names": False,   # print a "Featuring: ..." line with the sticker names under the photo
-    "accessories_enabled": True,  # hat, curly hair, band-aid, mustache ... stickers (both booth types)
+    "accessories_enabled": True,  # old: there are no built-in dress-up drawings any more (kept so saved settings load)
     "layout": "short",
     "photo_size": "medium",       # photo width between the margins: small / medium / large
     "receipt_margin": 40,         # blank dots at each side of the receipt (8-96)
@@ -69,7 +69,7 @@ DEFAULTS: dict = {
     "sticker_dress": [],          # names of the owner's own stickers that belong in the "Dress up" group (hats, glasses ...)
     "sticker_off": [],            # names of stickers the owner switched off
     "snap_mode": "tap",           # tap = customer taps SNAP (time to place stickers), auto = countdown starts by itself
-    "companion_builtin": True,    # include the built-in drawings (turn off to use only the owner's own pictures)
+    "companion_builtin": True,    # old: there are no built-in drawings any more (kept so saved settings load)
     "win_fullscreen": False,      # Windows test copy: open the booth full screen (kiosk)
     "win_autostart": False,       # Windows test copy: start the booth when Windows starts
     "watchdog_enabled": True,     # self-check, restart when stuck, release a stuck "printing" screen (Admin: Security)

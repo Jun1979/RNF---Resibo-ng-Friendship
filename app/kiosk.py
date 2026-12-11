@@ -36,7 +36,6 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import booth as booth_mod  # noqa: E402
 import camera as camera_mod  # noqa: E402
-import accessories as accessories_mod  # noqa: E402
 import backdrops as backdrops_mod  # noqa: E402
 import chroma as chroma_mod  # noqa: E402
 import photoframes as photoframes_mod  # noqa: E402
@@ -238,7 +237,7 @@ class App:
         s = self.settings.get()
         items = companions_mod.enabled_items(self.booth.companions, s["companion_builtin"], s["sticker_off"], s["accessories_enabled"])
         dress = set(s["sticker_dress"])
-        return {"enabled": s["stickers_enabled"], "max": s["sticker_max"],
+        return {"enabled": bool(s["stickers_enabled"] and items), "max": s["sticker_max"],
                 "items": [{"id": i, "name": n, "acc": i.startswith("a:") or (i.startswith("o:") and n in dress),
                            "h": companions_mod.default_h(i) if not (i.startswith("o:") and n in dress) else 0.28} for i, n in items]}
 
@@ -282,7 +281,7 @@ class App:
         s = self.settings.get()
         b = self.booth
         items = [{"id": i, "name": n, "group": backdrops_mod.group_of(i)} for i, n in b.bg_items(s)]
-        order = [g for g in list(backdrops_mod.GROUPS) + [backdrops_mod.OWN_GROUP] if any(it["group"] == g for it in items)]
+        order = [g for g in [backdrops_mod.OWN_GROUP] + list(backdrops_mod.GROUPS) if any(it["group"] == g for it in items)]
         return {"enabled": b.bg_enabled(s), "current": b.bg, "items": items, "groups": order}
 
     def background_png(self, bg_id: str, admin: bool = False) -> bytes:
@@ -296,14 +295,14 @@ class App:
     def frames_list(self) -> dict:
         s = self.settings.get()
         b = self.booth
-        items = [{"id": i, "name": n, "group": photoframes_mod.group_of(i) if i != "none" else "Simple"} for i, n in b.pf_items(s)]
-        order = [g for g in ("Events", "Simple", photoframes_mod.OWN_GROUP) if any(it["group"] == g for it in items)]
+        items = [{"id": i, "name": n, "group": photoframes_mod.group_of(i) if i != "none" else "Plain"} for i, n in b.pf_items(s)]
+        order = [g for g in (photoframes_mod.OWN_GROUP, "Plain") if any(it["group"] == g for it in items)]
         return {"enabled": b.pf_enabled(s), "current": b.pframe, "items": items, "groups": order}
 
     def frame_png(self, fid: str, admin: bool = False) -> bytes:
         b = self.booth
         s = self.settings.get()
-        if fid not in {i for i, _ in (photoframes_mod.items(b.pframes) if admin else b.pf_items(s))}:
+        if fid not in {i for i, _ in (photoframes_mod.items(b.pframes, (), s["event_frame_text"]) if admin else b.pf_items(s))}:
             raise LookupError("no such frame")
         buf = io.BytesIO()
         photoframes_mod.thumb(fid, b.pframes, (240, 180), s["event_frame_text"]).save(buf, "PNG")
@@ -401,13 +400,12 @@ class App:
             "edition_locked": settings_mod.locked_edition(),
             "themes": list(themes_list()),
             "has_logo": self.settings.get_logo() is not None,
-            "companions": {"own": self.booth.companions.names(), "builtin": list(companions_mod.BUILTIN),
-                           "accessories": list(accessories_mod.BUILTIN)},
+            "companions": {"own": self.booth.companions.names(), "builtin": [], "accessories": []},
             "backgrounds": {"available": self.booth.segmenter.available(), "own": self.booth.backgrounds.names(),
                             "builtin": list(backdrops_mod.BUILTIN),
                             "groups": {g: list(v) for g, v in backdrops_mod.GROUPS.items()}},
             "pframes": {"own": self.booth.pframes.names(), "builtin": list(photoframes_mod.BUILTIN),
-                        "captions": {n: v[1] for n, v in photoframes_mod.BUILTIN.items()}},
+                        "captions": {}},
             "counters": self.booth.counters.snapshot(),
             "coin": {"credit": self.booth.coin.state()["credit"],
                      "total_pesos": self.booth.coin.total_pesos,

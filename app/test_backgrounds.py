@@ -1,4 +1,4 @@
-"""Event background changer + accessory stickers (hat, curly hair, band-aid, mustache ...)."""
+"""Event background changer + the owner's stickers (dress-up ones like a hat, and companions)."""
 import base64
 import io
 import os
@@ -9,7 +9,6 @@ import pytest
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(__file__))
-import accessories as A  # noqa: E402
 import backdrops as BD  # noqa: E402
 import booth as B  # noqa: E402
 import camera as C  # noqa: E402
@@ -46,41 +45,34 @@ def to_event(b, st, tpl="strip2"):
     b.set_template(tpl)
 
 
-# ---------------- accessories ----------------
-def test_every_accessory_draws_tight_and_is_in_the_tray():
-    assert len(A.BUILTIN) >= 9
-    for n in A.BUILTIN:
-        art = A.draw(n)
-        assert art.mode == "RGBA" and art.getbbox() is not None and n in A.DEFAULT_H
-        assert art.width < 800 and art.height < 800
-    assert {"Party Hat", "Curly Hair", "Band-Aid", "Mustache"} <= set(A.BUILTIN)
-    ids = [i for i, _ in CO.enabled_items(None, True, [], True)]
-    assert "a:Mustache" in ids and "b:Ghost Buddy" in ids
-    assert not [i for i in CO.enabled_items(None, True, [], False) if i[0].startswith("a:")]
-    assert [i for i, _ in CO.enabled_items(None, True, ["Mustache"], True)].count("a:Mustache") == 0
-    assert CO.art_for("a:Crown", None).getbbox() and CO.default_h("a:Band-Aid") < CO.default_h("a:Party Hat")
-    with pytest.raises(LookupError):
-        CO.art_for("a:Nope", None)
+def own_png(color=(255, 0, 0, 255), size=(40, 60)):
+    buf = io.BytesIO(); Image.new("RGBA", size, color).save(buf, "PNG")
+    return buf.getvalue()
 
 
-def test_own_sticker_cannot_reuse_an_accessory_name(tmp_path):
+# ---------------- the owner's stickers (no built-in drawings) ----------------
+def test_only_the_owners_stickers_are_offered_and_old_ids_are_ignored(tmp_path):
+    assert CO.BUILTIN == {} and CO.enabled_items(None, True, [], True) == []
     st = CO.Store(tmp_path / "c")
-    buf = io.BytesIO(); Image.new("RGBA", (40, 60), (255, 0, 0, 255)).save(buf, "PNG")
-    with pytest.raises(ValueError):
-        st.add("Mustache", buf.getvalue())
+    assert CO.enabled_items(st, True, [], True) == []                         # nothing yet: no Sticker button
+    st.add("Party Hat", own_png()); st.add("Pal", own_png((0, 0, 255, 255)))
+    assert [i for i, _ in CO.enabled_items(st, False, ["Pal"], False)] == ["o:Party Hat"]
+    assert CO.art_for("o:Pal", st).size[1] > 0
+    for old in ("a:Mustache", "b:Ghost Buddy", "o:Nope"):
+        with pytest.raises(LookupError):
+            CO.art_for(old, st)
 
 
-def test_friendship_receipt_gets_accessories_but_they_are_not_company(env):
+def test_friendship_receipt_dress_up_stickers_are_not_company(env):
     b, st, d = env
-    st.update({"printer": {**st.get()["printer"], "kind": "sim"}})
+    b.companions.add("Party Hat", own_png()); b.companions.add("Pup", own_png((0, 0, 255, 255)))
+    st.update({"printer": {**st.get()["printer"], "kind": "sim"}, "sticker_dress": ["Party Hat"]})
     b.start(); b.set_people(kind="solo")
-    hat = {"id": "a:Party Hat", "cx": .5, "cy": .2, "h": .3}
-    pup = {"id": "b:Street Pup", "cx": .8, "cy": .7, "h": .3}
-    b.capture([hat, pup])
-    assert b.companion == "Street Pup"                              # the hat is not "with you" on the receipt
-    b.end(); st.update({"accessories_enabled": False}); b.start(); b.set_people(kind="solo")
-    b.capture([hat])
-    assert b.companion is None                                      # accessories switched off: ignored
+    hat = {"id": "o:Party Hat", "cx": .5, "cy": .2, "h": .3}
+    pup = {"id": "o:Pup", "cx": .8, "cy": .7, "h": .3}
+    old = {"id": "b:Street Pup", "cx": .3, "cy": .7, "h": .3}
+    b.capture([hat, pup, old])
+    assert b.companion == "Pup"                                     # the hat is not "with you"; an old built-in id is skipped
 
 
 # ---------------- backdrops ----------------
@@ -163,8 +155,9 @@ def test_event_background_applies_to_every_frame_and_can_change_later(env):
 def test_event_stickers_land_on_the_frame_and_stay_after_a_background_change(env):
     b, st, d = env
     b.preview.cam = type("Cam", (), {"frame": lambda self: photo_with_person(), "stop": lambda self: None, "kind": "fake"})()
+    b.companions.add("Party Hat", own_png())
     to_event(b, st, "single")
-    b.capture([{"id": "a:Party Hat", "cx": .5, "cy": .25, "h": .3}, {"id": "a:Nope", "cx": .5, "cy": .5, "h": .3}, {"id": "b:Ghost Buddy", "cx": 2, "cy": .5, "h": .3}])
+    b.capture([{"id": "o:Party Hat", "cx": .5, "cy": .25, "h": .3}, {"id": "a:Nope", "cx": .5, "cy": .5, "h": .3}, {"id": "b:Ghost Buddy", "cx": 2, "cy": .5, "h": .3}])
     with_hat = b.frame_image(0)
     assert with_hat.tobytes() != b.frames_raw[0].tobytes() and len(b.frames_stk[0]) == 1      # bad ones skipped
     b.set_background("g:Mint")
@@ -235,18 +228,23 @@ def ctx(tmp_path):
 def test_http_endpoints(ctx):
     ctx.app.settings.update({"edition": "event"})
     code, j = ctx.j("GET", "/api/kiosk/stickers")
-    assert code == 200 and any(i["acc"] and i["id"] == "a:Mustache" and i["h"] < 0.2 for i in j["items"]) and any(not i["acc"] for i in j["items"])
-    code, _, png = ctx.call("GET", "/api/kiosk/sticker/" + "a:Mustache".replace(":", "%3A") + ".png")
+    assert code == 200 and j["enabled"] is False and j["items"] == []                    # nothing of the owner's yet
+    assert ctx.call("GET", "/api/kiosk/sticker/a%3AMustache.png")[0] == 404
+    ctx.app.booth.companions.add("Hat", own_png()); ctx.app.booth.companions.add("Pal", own_png())
+    ctx.app.settings.update({"sticker_dress": ["Hat"]})
+    code, j = ctx.j("GET", "/api/kiosk/stickers")
+    assert j["enabled"] is True and any(i["acc"] and i["id"] == "o:Hat" and i["h"] < 0.3 for i in j["items"]) and any(not i["acc"] for i in j["items"])
+    code, _, png = ctx.call("GET", "/api/kiosk/sticker/o%3AHat.png")
     assert code == 200 and png[:4] == b"\x89PNG"
     code, j = ctx.j("GET", "/api/kiosk/backgrounds")
-    assert code == 200 and j["current"] == "none" and "g:Sunburst" in [i["id"] for i in j["items"]]
-    code, _, png = ctx.call("GET", "/api/kiosk/background/g%3ASunburst.png")
+    assert code == 200 and j["current"] == "none" and "g:Sunset" in [i["id"] for i in j["items"]] and j["groups"] == ["Plain"]
+    code, _, png = ctx.call("GET", "/api/kiosk/background/g%3ASunset.png")
     assert code == 200 and png[:4] == b"\x89PNG"
     assert ctx.call("GET", "/api/kiosk/background/g%3ANope.png")[0] == 404
     assert ctx.j("POST", "/api/kiosk/background", {"id": "blur"})[0] in (400, 409, 422)       # not in a session yet
     ctx.login()
     code, a = ctx.j("GET", "/api/admin/state")
-    assert "Party Hat" in a["companions"]["accessories"] and "Sunset" in a["backgrounds"]["builtin"] and "available" in a["backgrounds"]
+    assert a["companions"]["builtin"] == [] and "Sunset" in a["backgrounds"]["builtin"] and "available" in a["backgrounds"]
     raw = io.BytesIO(); Image.new("RGB", (300, 200), (200, 20, 20)).save(raw, "PNG")
     code, a = ctx.j("POST", "/api/admin/background/add", {"name": "Red Wall", "data_b64": base64.b64encode(raw.getvalue()).decode()})
     assert code == 200 and a["backgrounds"]["own"] == ["Red Wall"]

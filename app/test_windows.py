@@ -216,16 +216,21 @@ def test_kiosk_settings_validate():
 
 
 # ---------------- solo companion ----------------
-def test_builtin_companions_draw_and_composite():
+def _png(color=(255, 0, 0, 255), size=(50, 80)):
+    import io
+    buf = io.BytesIO(); Image.new("RGBA", size, color).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_no_builtin_companions_and_own_art_composites():
     import random
+    import io
     import companions as C
+    assert C.BUILTIN == {}
     ph = Image.new("RGB", (640, 480), (200, 200, 200))
-    for n in C.BUILTIN:
-        art = C.draw_builtin(n)
-        assert art.mode == "RGBA" and art.size == (C.W, C.H)
-        out = C.composite(ph, art, random.Random(1))
-        assert out.size == ph.size and out.tobytes() != ph.tobytes()
-    assert len(C.BUILTIN) >= 8
+    art = Image.open(io.BytesIO(_png())).convert("RGBA")
+    out = C.composite(ph, art, random.Random(1))
+    assert out.size == ph.size and out.tobytes() != ph.tobytes()
 
 
 def test_companion_store_validation(tmp_path):
@@ -235,7 +240,7 @@ def test_companion_store_validation(tmp_path):
     buf = io.BytesIO(); Image.new("RGBA", (50, 80), (255, 0, 0, 255)).save(buf, "PNG")
     st.add("Mascot Ko", buf.getvalue())
     assert st.names() == ["Mascot Ko"] and st.load("Mascot Ko").mode == "RGBA"
-    for bad in ("", "../x", "a/b", "x" * 40, "Ghost Buddy"):
+    for bad in ("", "../x", "a/b", "x" * 40):
         try:
             st.add(bad, buf.getvalue()); assert False, bad
         except ValueError:
@@ -263,10 +268,16 @@ def _booth(tmp_path, **patch):
     return B.Booth(tmp_path, s, H.CustomStore(tmp_path / "humor.json"), sync_print=True)
 
 
+def _own(b, *names):
+    for n in names:
+        b.companions.add(n, _png())
+
+
 def test_stickers_placed_by_customer_are_composited(tmp_path):
     b = _booth(tmp_path)
-    b.start(); b.set_people(2); b.capture([{"id": "b:Ghost Buddy", "cx": 0.8, "cy": 0.7, "h": 0.4},
-                                           {"id": "b:Robot Pal", "cx": 0.2, "cy": 0.7, "h": 0.4}])
+    _own(b, "Ghost Buddy", "Robot Pal")
+    b.start(); b.set_people(2); b.capture([{"id": "o:Ghost Buddy", "cx": 0.8, "cy": 0.7, "h": 0.4},
+                                           {"id": "o:Robot Pal", "cx": 0.2, "cy": 0.7, "h": 0.4}])
     assert b.companion == "Ghost Buddy, Robot Pal" and b.state == "review"
     b.print()
     assert b.sim_receipt_png() is not None
@@ -283,19 +294,21 @@ def test_no_stickers_left_means_none(tmp_path):
 
 def test_bad_or_disabled_stickers_are_ignored(tmp_path):
     b = _booth(tmp_path, sticker_off=["Robot Pal"])
+    _own(b, "Robot Pal", "Your Angel", "Alley Cat")
     b.start(); b.set_people(1)
-    b.capture([{"id": "b:Robot Pal", "cx": .5, "cy": .5, "h": .4},          # switched off by the owner
-               {"id": "b:Nope", "cx": .5, "cy": .5, "h": .4},                 # does not exist
+    b.capture([{"id": "o:Robot Pal", "cx": .5, "cy": .5, "h": .4},          # switched off by the owner
+               {"id": "o:Nope", "cx": .5, "cy": .5, "h": .4},                 # does not exist
                {"id": "o:../x", "cx": .5, "cy": .5, "h": .4},
-               {"id": "b:Your Angel", "cx": 5, "cy": .5, "h": .4},             # outside the picture
-               {"id": "b:Your Angel", "cx": float("nan"), "cy": .5, "h": .4},
-               {"id": "b:Alley Cat", "cx": .5, "cy": .5, "h": .4}, "junk"])
+               {"id": "o:Your Angel", "cx": 5, "cy": .5, "h": .4},             # outside the picture
+               {"id": "o:Your Angel", "cx": float("nan"), "cy": .5, "h": .4},
+               {"id": "o:Alley Cat", "cx": .5, "cy": .5, "h": .4}, "junk"])
     assert b.companion == "Alley Cat"
 
 
 def test_stickers_can_be_turned_off(tmp_path):
     b = _booth(tmp_path, stickers_enabled=False)
-    b.start(); b.set_people(1); b.capture([{"id": "b:Your Angel", "cx": .5, "cy": .5, "h": .4}])
+    _own(b, "Your Angel")
+    b.start(); b.set_people(1); b.capture([{"id": "o:Your Angel", "cx": .5, "cy": .5, "h": .4}])
     assert b.companion is None
 
 
@@ -317,13 +330,16 @@ def test_enabled_items_and_art(tmp_path):
     import io
     import companions as C
     st = C.Store(tmp_path / "c")
-    assert len(C.enabled_items(st, True, [])) == len(C.BUILTIN)
-    assert C.enabled_items(st, True, ["Your Angel"]).count(("b:Your Angel", "Your Angel")) == 0
+    assert C.enabled_items(st, True, []) == []
     buf = io.BytesIO(); Image.new("RGBA", (40, 60), (0, 200, 0, 255)).save(buf, "PNG")
     st.add("Manok", buf.getvalue())
-    own_only = C.enabled_items(st, False, [])
-    assert own_only == [("o:Manok", "Manok")]
-    assert C.art_for("o:Manok", st).mode == "RGBA" and C.art_for("b:Robot Pal", st).mode == "RGBA"
+    assert C.enabled_items(st, False, []) == C.enabled_items(st, True, []) == [("o:Manok", "Manok")]
+    assert C.enabled_items(st, True, ["Manok"]) == []
+    assert C.art_for("o:Manok", st).mode == "RGBA"
+    try:
+        C.art_for("b:Robot Pal", st); assert False
+    except LookupError:
+        pass
     try:
         C.art_for("o:Missing", st); assert False
     except LookupError:
@@ -341,7 +357,11 @@ def test_sticker_endpoints(tmp_path):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         j = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/kiosk/stickers").read())
-        assert j["enabled"] and j["max"] == 3 and len(j["items"]) >= 8
+        assert not j["enabled"] and j["items"] == []                    # nothing of the owner's yet: no Sticker button
+        for n in ("Mascot", "Pal"):
+            app.booth.companions.add(n, _png())
+        j = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/kiosk/stickers").read())
+        assert j["enabled"] and j["max"] == 3 and len(j["items"]) == 2
         sid = j["items"][0]["id"]
         png = urllib.request.urlopen(f"http://127.0.0.1:{port}/api/kiosk/sticker/{sid.replace(' ', '%20')}.png").read()
         assert png[:4] == b"\x89PNG"

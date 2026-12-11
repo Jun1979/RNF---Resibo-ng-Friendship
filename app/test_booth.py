@@ -261,7 +261,10 @@ def test_sticker_stays_where_the_customer_put_it(env):
     orig = C.composite_many
     C.composite_many = lambda photo, placed: (seen.setdefault("cx", [p[1] for p in placed]), photo)[1]
     try:
-        b.start(); b.set_people(1); b.capture([{"id": "b:Your Angel", "cx": 0.9, "cy": 0.5, "h": 0.4}])
+        import io as _io
+        buf = _io.BytesIO(); Image.new("RGBA", (40, 60), (255, 0, 0, 255)).save(buf, "PNG")
+        b.companions.add("Angel", buf.getvalue())
+        b.start(); b.set_people(1); b.capture([{"id": "o:Angel", "cx": 0.9, "cy": 0.5, "h": 0.4}])
     finally:
         C.composite_many = orig
     assert abs(seen["cx"][0] - 0.1) < 1e-9

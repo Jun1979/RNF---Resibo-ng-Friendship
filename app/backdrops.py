@@ -1,14 +1,12 @@
 """Backgrounds the customer can pick in the Event booth (the person is cut out and put on top).
 
-Built-in ones are drawn in code (studio backdrops, plain colours, gradients, scenery, party scenes, patterns; see
-scenery.py): there are no picture files to ship, so nothing is "pre-loaded" and nothing is copyrighted. The owner can add backgrounds of their own
-(admin screen). Ids: "none" (keep the real background), "blur", "g:<name>" built-in, "o:<name>" owner's.
+Built-in ones are only plain colours and soft two-colour washes (no drawn scenes or patterns: the owner adds real
+pictures of their own in the admin screen, one by one or a whole folder). There are no picture files to ship, so
+nothing is copyrighted. Ids: "none" (keep the real background), "blur", "g:<name>" built-in, "o:<name>" owner's.
 """
 from __future__ import annotations
 
 import io
-import math
-import random
 import re
 import threading
 from collections import OrderedDict
@@ -16,8 +14,6 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageOps
-
-import scenery
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 .'!-]{0,23}$")
 MAX_OWN = 40
@@ -38,94 +34,23 @@ def _grad(top, bottom):
     return f
 
 
-def _pattern(base, draw_fn):
-    def f(size):
-        img = Image.new("RGB", size, base)
-        draw_fn(ImageDraw.Draw(img), size)
-        return img
-    return f
-
-
-def _dots(d, size):
-    w, h = size
-    step = max(24, w // 14)
-    for r, y in enumerate(range(-step, h + step, step)):
-        for x in range(-step, w + step, step):
-            ox = step // 2 if r % 2 else 0
-            d.ellipse([x + ox - step // 5, y - step // 5, x + ox + step // 5, y + step // 5], fill=(255, 255, 255))
-
-
-def _stripes(d, size):
-    w, h = size
-    step = max(30, w // 12)
-    for x in range(0, w, step * 2):
-        d.rectangle([x, 0, x + step, h], fill=(255, 255, 255))
-
-
-def _checker(d, size):
-    w, h = size
-    step = max(40, w // 10)
-    for r, y in enumerate(range(0, h, step)):
-        for c, x in enumerate(range(0, w, step)):
-            if (r + c) % 2:
-                d.rectangle([x, y, x + step, y + step], fill=(255, 255, 255))
-
-
-def _confetti(d, size):
-    w, h = size
-    cols = [(255, 99, 132), (255, 205, 86), (54, 162, 235), (75, 192, 192), (153, 102, 255)]
-    rnd = random.Random(7)
-    for i in range(110):
-        x, y = rnd.randrange(w), rnd.randrange(h)
-        s = max(6, w // 70) + (i % 4) * 2
-        a = rnd.randrange(360)
-        c = cols[i % len(cols)]
-        pts = [(x + s * math.cos(math.radians(a + k)), y + s * math.sin(math.radians(a + k))) for k in (0, 90, 180, 270)]
-        d.polygon(pts, fill=c)
-
-
-def _sunburst(d, size):
-    w, h = size
-    cx, cy, n = w / 2, h * 0.55, 24
-    R = math.hypot(w, h)
-    for i in range(0, n, 2):
-        a0, a1 = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
-        d.polygon([(cx, cy), (cx + R * math.cos(a0), cy + R * math.sin(a0)), (cx + R * math.cos(a1), cy + R * math.sin(a1))], fill=(255, 236, 150))
-
-
-def _grid(d, size):
-    w, h = size
-    step = max(36, w // 12)
-    for x in range(0, w, step):
-        d.line([x, 0, x, h], fill=(120, 90, 220), width=max(2, w // 300))
-    for y in range(0, h, step):
-        d.line([0, y, w, y], fill=(120, 90, 220), width=max(2, w // 300))
-
-
 COLORS = {
-    "White": _solid((255, 255, 255)), "Sky Blue": _solid((150, 205, 245)), "Bubblegum": _solid((255, 170, 205)),
+    "White": _solid((255, 255, 255)), "Light Grey": _solid((222, 224, 228)), "Cream": _solid((246, 238, 222)),
+    "Black": _solid((18, 18, 20)), "Sky Blue": _solid((150, 205, 245)), "Bubblegum": _solid((255, 170, 205)),
     "Mint": _solid((165, 230, 205)), "Sunshine": _solid((255, 220, 90)), "Midnight": _solid((28, 34, 70)),
     "Sunset": _grad((255, 170, 70), (170, 60, 140)), "Ocean": _grad((120, 210, 240), (20, 80, 160)),
     "Candy": _grad((255, 190, 225), (150, 190, 255)),
 }
-PATTERNS = {
-    "Polka Dots": _pattern((255, 120, 150), _dots), "Stripes": _pattern((90, 170, 235), _stripes),
-    "Checker": _pattern((250, 190, 70), _checker), "Confetti": _pattern((250, 246, 238), _confetti),
-    "Sunburst": _pattern((255, 190, 70), _sunburst), "Disco Grid": _pattern((30, 20, 70), _grid),
-}
-# group name shown on the customer's tabs -> backgrounds in it (the order is the order on screen)
-GROUPS = {
-    "Clean": {**scenery.CLEAN, **COLORS},
-    "Scenery": scenery.SCENERY,
-    "Party": {**scenery.PARTY, **PATTERNS},
-}
+
+# group name shown on the customer's tabs -> backgrounds in it (the owner's own pictures get their own tab)
+GROUPS = {"Plain": COLORS}
 BUILTIN = {n: f for g in GROUPS.values() for n, f in g.items()}
 GROUP_OF = {n: g for g, items_ in GROUPS.items() for n in items_}
-OWN_GROUP = "Yours"
+OWN_GROUP = "Pictures"       # the owner's own backgrounds (the customer sees this tab first)
 
 _cache: "OrderedDict[tuple, Image.Image]" = OrderedDict()
 _cache_lock = threading.Lock()
-CACHE_MAX = 24             # drawn scenes are kept (a scene takes 20-200 ms to draw; the live preview needs it 10x a second)
+CACHE_MAX = 24             # the live preview needs the same background 10x a second
 
 
 def _cached(key, make):
@@ -217,7 +142,7 @@ def group_of(bg_id: str) -> str:
     kind, _, name = bg_id.partition(":")
     if kind == "o":
         return OWN_GROUP
-    return GROUP_OF.get(name, "Clean")
+    return GROUP_OF.get(name, "Plain")
 
 
 def render(bg_id: str, size: tuple[int, int], store: Store | None = None) -> Image.Image:
