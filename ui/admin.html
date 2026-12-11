@@ -763,6 +763,47 @@ function aifunView() {
   const scenes = aiArea(st.aifun_scenes, d.scenes, 12, 8000);
   const chars = aiArea(st.aifun_characters, d.characters, 8, 8000);
   const props = aiArea(st.aifun_props, d.props, 8, 8000);
+  // Accessories per character: after the customer picks a character, the booth shows that character's own list.
+  const ck = x => String(x || "").split(/\s+/).filter(Boolean).join(" ").toLowerCase();
+  const findIn = (obj, name) => { const k = Object.keys(obj || {}).find(x => ck(x) === ck(name)); return k === undefined ? null : obj[k]; };
+  const cpEdits = Object.assign({}, st.aifun_char_props || {});
+  const cpNames = () => chars.value.split("\n").map(x => x.split("=")[0].trim()).filter(Boolean).slice(0, 40);
+  const cpSel = h("select", {"aria-label": "Character"});
+  const cpText = aiArea("", "", 10, 4000);
+  const cpNote = h("p", {class: "hint"});
+  let cpCur = null;
+  const cpBuiltin = name => findIn(d.char_props, name);
+  const cpDrop = name => Object.keys(cpEdits).filter(x => ck(x) === ck(name)).forEach(x => { delete cpEdits[x]; });
+  const cpKeep = () => {                         // remember what was typed for the character on screen
+    if (!cpCur) return;
+    const fallback = cpBuiltin(cpCur) || props.value || d.props || "";
+    cpDrop(cpCur);
+    if (cpText.value.trim() && cpText.value.trim() !== String(fallback).trim()) cpEdits[cpCur] = cpText.value;
+  };
+  const cpLoad = () => {
+    cpCur = cpSel.value || null;
+    const own = cpCur ? findIn(cpEdits, cpCur) : null, b = cpCur ? cpBuiltin(cpCur) : null;
+    cpText.value = own || b || props.value || d.props || "";
+    cpText.disabled = !cpCur;
+    cpNote.textContent = !cpCur ? "Add characters first." : own ? "Your own list for " + cpCur + "."
+      : b ? "The built-in list for " + cpCur + "." : cpCur + " has no list of its own, so the booth shows the general list. Change it here to give " + cpCur + " its own list.";
+  };
+  const cpFill = () => {
+    const names = cpNames(), was = cpSel.value;
+    cpSel.replaceChildren(...names.map(n => h("option", {value: n, selected: n === was}, n)));
+    if (!names.includes(was)) cpSel.value = names[0] || "";
+    if (cpSel.value !== was) cpLoad();
+  };
+  cpSel.addEventListener("change", () => { cpKeep(); cpLoad(); });
+  chars.addEventListener("change", () => { cpKeep(); cpFill(); });
+  cpFill(); cpLoad();
+  const cpReset = h("button", {class: "ghost", onclick: () => { if (cpCur) { cpDrop(cpCur); cpLoad(); } }}, "Use the built-in list for this character");
+  const cpSave = () => {                         // only characters still in the list are sent
+    cpKeep();
+    const names = cpNames().map(ck), out = {};
+    Object.keys(cpEdits).forEach(k => { if (names.includes(ck(k))) out[k] = cpEdits[k]; });
+    return out;
+  };
   const style = aiArea(st.aifun_style, d.style, 4, 400);
   const consent = fChk("Ask the customer to agree before the photo is sent (recommended)", st.aifun_consent);
   const cdef = (v.consent_default || []).join("\n");
@@ -776,7 +817,7 @@ function aifunView() {
     if (key.get().trim() && prov.get() !== "mock") { A = await api("/api/admin/aifun/key", {key: key.get().trim(), provider: prov.get()}); }
     A = await api("/api/admin/settings", {aifun_enabled: on.get(), aifun_offline: offline.get(), aifun_provider: prov.get(),
       aifun_model: pickedModel(), aifun_gemini_size: gemSize.get(), aifun_usd_php: Number(rate.get()), aifun_quality: quality.get(), aifun_timeout: wait.get(), aifun_daily_limit: limit.get(), aifun_min_brightness: minBright.get(), aifun_min_detail: minDetail.get(),
-      aifun_scenes: same(scenes, d.scenes), aifun_characters: same(chars, d.characters), aifun_props: same(props, d.props),
+      aifun_scenes: same(scenes, d.scenes), aifun_characters: same(chars, d.characters), aifun_props: same(props, d.props), aifun_char_props: cpSave(),
       aifun_style: same(style, d.style), aifun_consent: consent.get(), aifun_consent_text: same(ctext, cdef)});
     show();
   };
@@ -813,11 +854,14 @@ function aifunView() {
       h("p", {class: "hint"}, listHint),
       h("label", {class: "f"}, "Scenes"), scenes,
       h("label", {class: "f"}, "Characters"), chars,
-      h("label", {class: "f"}, "Things to hold"), props,
+      h("label", {class: "f"}, "Things to hold (general list, for a character with no list of its own)"), props,
+      h("div", {class: "grp"}, "Things to hold for each character"),
+      h("p", {class: "hint"}, "After the customer picks a character, the booth shows only the things that go with it. Each of the 30 built-in characters has 10. Pick a character to change its list (2 to 40 lines). A character you add yourself shows the general list until you give it its own."),
+      h("label", {class: "f"}, "Character"), cpSel, cpNote, cpText, h("div", {class: "ctrl"}, cpReset),
       h("p", {class: "hint"}, "Words about looks, age, body, skin, religion, politics, real weapons, alcohol, adult content or famous cartoon and movie characters are refused when you save."),
       h("label", {class: "f"}, "Picture style (your own words, max 400 letters)"), style,
       h("p", {class: "hint"}, "These rules are always added and cannot be removed: " + (d.rules || "")),
-      h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { scenes.value = d.scenes; chars.value = d.characters; props.value = d.props; style.value = d.style; }}, "Use the built-in lists"))),
+      h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { scenes.value = d.scenes; chars.value = d.characters; props.value = d.props; style.value = d.style; Object.keys(cpEdits).forEach(k => { delete cpEdits[k]; }); cpCur = null; cpFill(); cpLoad(); }}, "Use the built-in lists"))),
     card("Customer notice before the photo",
       consent.el,
       h("label", {class: "f"}, "Notice text (one paragraph per line)"), ctext,

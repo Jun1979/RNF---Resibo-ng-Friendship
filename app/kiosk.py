@@ -402,6 +402,7 @@ class App:
                 "calls_today": b.aifun_limit.today(), "last_error": b.aifun_error, "log": list(b.aifun_log),
                 "counts": {"ok": b.counters.snapshot().get("aifun_ok", 0), "fail": b.counters.snapshot().get("aifun_fail", 0)},
                 "defaults": {"scenes": A.DEFAULT_SCENES, "characters": A.DEFAULT_CHARACTERS, "props": A.DEFAULT_PROPS,
+                             "char_props": dict(A.DEFAULT_CHARACTER_PROPS),
                              "style": A.DEFAULT_STYLE, "rules": A.FIXED_RULES},
                 "consent_default": b.ai_consent_paragraphs({**s, "aifun_consent_text": ""}),
                 "gemini_models": [{"id": m["id"], "label": m["label"], "sizes": list(m["sizes"]),

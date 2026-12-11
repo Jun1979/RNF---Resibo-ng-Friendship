@@ -396,7 +396,7 @@ class Booth:
                 "aifun_online": self.aifun_online(s),
             }
             if self.mode == "aifun":
-                opts = aifun_mod.options(s)
+                opts = aifun_mod.options(s, self._ai_character())
                 out["stickers_on"] = False
                 out["smart_roast"] = False
                 out["ai"] = {
@@ -470,12 +470,19 @@ class Booth:
             if self.mode != "aifun" or self.state not in AI_NEXT:
                 raise BoothError("Not now")
             kind, nxt = AI_NEXT[self.state]
-            opts = aifun_mod.options(s)[kind]
+            opts = aifun_mod.options(s, self._ai_character())[kind]     # accessories match the character picked
             if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(opts):
                 raise BoothError("Pick one")
             self.ai_pick[kind] = dict(opts[index])
+            if kind == "character":
+                self.ai_pick.pop("prop", None)           # a new character gets a fresh pick from its own accessories
             self.state = nxt if (nxt != "ai_consent" or s["aifun_consent"]) else "shoot"
             self._touch()
+
+    def _ai_character(self):
+        """The character the customer picked (its accessories are offered next), or None."""
+        c = self.ai_pick.get("character")
+        return c.get("label") if isinstance(c, dict) else None
 
     def ai_back(self):
         with self.lock:

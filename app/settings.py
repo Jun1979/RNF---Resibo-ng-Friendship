@@ -83,6 +83,7 @@ DEFAULTS: dict = {
     "aifun_scenes": "",           # one per line "Label = description"; empty = the built-in list
     "aifun_characters": "",
     "aifun_props": "",
+    "aifun_char_props": {},       # {character name: its own accessory lines}; a character not here uses the built-in list
     "aifun_style": "",            # owner's style words for the picture; empty = built-in (safety rules are always added)
     "aifun_consent": True,        # ask the customer to agree before the photo that goes online is taken
     "aifun_consent_text": "",     # owner's own consent text (one paragraph per line); empty = built-in
@@ -304,6 +305,9 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
                 aifun.parse_options(text, {"aifun_scenes": "Scenes", "aifun_characters": "Characters",
                                            "aifun_props": "Props"}[key])     # raises ValueError with the bad line
             out[key] = text
+        elif key == "aifun_char_props":
+            import aifun
+            out[key] = aifun.check_char_props(v)          # raises ValueError with the bad line
         elif key == "aifun_style":
             import aifun
             out[key] = aifun.check_style(v)

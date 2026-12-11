@@ -199,7 +199,27 @@ Wizard = a wizard with a long robe and a pointed hat with stars
 Pirate = a pirate captain with a hat and a long coat
 Superhero = an original superhero with a cape and a mask (not any famous hero)
 Chef = a chef with a tall white hat and apron
-Rock star = a rock star with a shiny jacket on a stage"""
+Rock star = a rock star with a shiny jacket on a stage
+Datu = a Filipino datu chieftain with a red putong head wrap, a gold-trimmed vest and a woven sash
+Maharlika warrior = a brave pre-colonial Filipino warrior with a woven vest, arm bands and a red headband
+Maria Clara = an elegant Maria Clara gown with a lace shawl, puffed sleeves and a long embroidered skirt
+Barong gentleman = a neat barong tagalog shirt with fine embroidery and dark slacks
+Jeepney driver = a cheerful jeepney driver with a towel on the shoulder and a cap
+Magsasaka = a Filipino farmer with a wide salakot hat and a light cotton shirt
+Mangingisda = a Filipino fisherman with a straw hat and rolled-up pants by a small banca boat
+Tinikling dancer = a folk dancer in a bright patadyong skirt or barong, ready for the tinikling
+Basketball star = a basketball star in a shiny jersey and sneakers on a court
+Diwata = a forest fairy diwata with a crown of leaves and flowers and a flowing green dress
+Ninja = a ninja in a dark outfit with a cloth mask pulled down
+Cowboy = a cowboy with a wide hat, a vest, boots and a bandana
+Firefighter = a firefighter in a yellow fire suit and helmet
+Pilot = an airline pilot in a smart uniform with a captain's hat
+Scientist = a scientist in a white lab coat with safety goggles on the head
+Mermaid = a mermaid with a shimmering fish tail sitting on a rock
+Viking = a viking with a furry cloak and a round horned helmet
+Samurai = a samurai in colorful layered armor
+Detective = a detective with a long coat and a classic hat
+Racecar driver = a racecar driver in a bright racing suit with patches"""
 
 DEFAULT_PROPS = """Sword = a shiny fantasy sword held up high
 Fire ball = a glowing magic fire ball floating above the hand
@@ -209,6 +229,314 @@ Shield = a round shield with a star on it
 Guitar = an electric guitar
 Bouquet = a bouquet of flowers
 Trophy = a big golden trophy"""
+
+
+# Ten matching accessories for each built-in character. The kiosk shows the list of the character the customer
+# picked. The owner can replace any one list in Admin (setting "aifun_char_props"); a character with no list of its
+# own (for example one the owner added) gets the general accessory list (DEFAULT_PROPS or the owner's "aifun_props").
+DEFAULT_CHARACTER_PROPS = {
+    "King": """Scepter = a golden royal scepter with a jewel on top
+Royal orb = a shiny golden orb with a cross-shaped top
+Sword = a shiny fantasy sword held up high
+Throne = a tall golden throne with red velvet
+Crown jewels = a velvet pillow with sparkling jewels
+Royal scroll = a rolled royal scroll with a wax seal
+Golden goblet = a jeweled golden cup
+Royal lion = a friendly lion sitting by the side
+Royal banner = a tall banner with a royal crest
+Treasure chest = an open chest full of gold coins""",
+    "Queen": """Scepter = a silver scepter with a crystal on top
+Bouquet = a bouquet of roses
+Royal fan = a lace hand fan
+Jewel box = an open box of sparkling jewels
+Hand mirror = a golden hand mirror
+Royal cat = a fluffy white cat on the arm
+Teacup = a fine china teacup
+Royal scroll = a rolled royal scroll with a wax seal
+Swan = a graceful white swan nearby
+Glass slipper = a sparkling glass slipper""",
+    "Astronaut": """Space helmet = a space helmet held under the arm
+Flag = a small flag on a pole
+Moon rock = a glowing moon rock
+Space blaster = a colorful toy space blaster
+Rocket model = a small rocket model
+Planet = a small glowing planet floating above the hand
+Space dog = a friendly dog in a tiny space suit
+Star = a shining star held in the hands
+Robot helper = a small friendly robot
+Space food = a pack of space food""",
+    "Knight": """Sword = a shiny fantasy sword held up high
+Shield = a round shield with a star on it
+Lance = a long striped knight's lance
+Banner = a tall flag with a castle crest
+Horse = a white horse with a colorful blanket
+Helmet = a silver helmet with a plume held in the arm
+Dragon egg = a glowing dragon egg
+Golden key = a big golden castle key
+Trophy = a big golden trophy
+Torch = a bright glowing torch""",
+    "Macho": """Barbell = a big circus barbell with round ends
+Hammer = a big magic hammer with lightning sparks
+Trophy = a big golden trophy
+Kettlebell = a shiny kettlebell
+Rope = a thick tug-of-war rope
+Anvil = a black anvil held up easily
+Medal = a gold medal on a ribbon
+Lion cub toy = a plush lion toy
+Tire = a big truck tire
+Strongman bell = a carnival strength-test bell""",
+    "Wizard": """Magic wand = a magic wand with sparkles
+Staff = a tall wooden staff with a glowing crystal
+Spell book = a big glowing spell book
+Crystal ball = a glowing crystal ball
+Fire ball = a glowing magic fire ball floating above the hand
+Owl = a wise owl on the shoulder
+Potion = a bubbling colorful potion bottle
+Broom = a flying broom
+Magic scroll = a glowing magic scroll
+Star lantern = a lantern full of tiny stars""",
+    "Pirate": """Cutlass = a curved pirate sword held up
+Treasure map = an open treasure map with a red X
+Telescope = a brass telescope
+Parrot = a colorful parrot on the shoulder
+Treasure chest = an open chest full of gold coins
+Ship wheel = a wooden ship steering wheel
+Pirate flag = a black flag with a skull and crossbones
+Compass = a shiny brass compass
+Hook = a shiny pirate hook
+Gold coins = a handful of gold coins""",
+    "Superhero": """Fire ball = a glowing magic fire ball floating above the hand
+Lightning = a bolt of lightning between the hands
+Shield = a round shield with a star on it
+Hammer = a big magic hammer with lightning sparks
+Energy orb = a glowing blue energy orb
+Cape flying = a cape flying in the wind
+Ice power = sparkling ice crystals from the hands
+Rescued kitten = a cute kitten held safely
+Hero badge = a shining hero badge
+Power ring = a glowing power ring""",
+    "Chef": """Frying pan = a frying pan with a flipping pancake
+Cake = a tall birthday cake
+Whisk = a big whisk
+Pizza = a fresh pizza on a wooden board
+Lechon = a whole lechon on a tray
+Pancit = a big bilao of pancit
+Ladle = a soup ladle
+Rolling pin = a wooden rolling pin
+Cupcakes = a tray of cupcakes
+Chef trophy = a golden chef hat trophy""",
+    "Rock star": """Guitar = an electric guitar
+Microphone = a shiny stage microphone
+Drumsticks = a pair of drumsticks
+Keytar = a colorful keytar
+Gold record = a gold record award
+Trophy = a big golden trophy
+Sunglasses = cool star-shaped sunglasses
+Stage lights = a burst of stage lights
+Ukulele = a bright ukulele
+Confetti = a burst of confetti""",
+    "Datu": """Kampilan = a long ceremonial Filipino sword held up proudly
+Shield = a carved wooden kalasag shield
+Agong = a big bronze agong gong
+Spear = a tall decorated ceremonial spear
+Golden necklace = a big gold necklace
+Woven mat = a colorful woven banig mat
+Boat paddle = a carved boat paddle
+Kulintang = a row of kulintang gongs
+Torch = a bright glowing torch
+Eagle = a Philippine eagle on the arm""",
+    "Maharlika warrior": """Kampilan = a long ceremonial Filipino sword held up proudly
+Kalasag = a tall carved wooden shield
+Spear = a tall decorated ceremonial spear
+Arnis sticks = a pair of rattan arnis sticks
+Bow and arrow = a wooden bow with an arrow
+Torch = a bright glowing torch
+Agong = a big bronze agong gong
+Eagle = a Philippine eagle on the arm
+Gold armband = a shining gold armband
+Banca paddle = a carved boat paddle""",
+    "Maria Clara": """Abaniko = a lace abaniko hand fan
+Sampaguita = a garland of sampaguita flowers
+Parasol = a lace parasol
+White bouquet = a bouquet of white flowers
+Pamaypay = a woven pamaypay fan
+Letter = a sealed love letter
+Book = a small leather book
+Hand mirror = a golden hand mirror
+Teacup = a fine china teacup
+Butterfly = a bright butterfly on the hand""",
+    "Barong gentleman": """Bouquet = a bouquet of flowers
+Hat = a classic straw hat
+Book = a leather book
+Guitar = an acoustic guitar for a harana
+Pocket watch = a gold pocket watch
+Cane = a polished walking cane
+Sampaguita = a garland of sampaguita flowers
+Trophy = a big golden trophy
+Rose = a single red rose
+Abaniko = a lace hand fan""",
+    "Jeepney driver": """Steering wheel = a jeepney steering wheel
+Coins = a handful of coins for the fare
+Jeepney sign = a route signboard
+Horse ornament = a shiny chrome horse ornament
+Towel = a small towel over the shoulder
+Horn = a shiny car horn
+Map = a city route map
+Thermos = a thermos of coffee
+Pandesal = a bag of pandesal
+Toy jeepney = a small colorful toy jeepney""",
+    "Magsasaka": """Rice stalks = a bundle of golden rice stalks
+Carabao = a friendly carabao
+Basket = a woven basket of vegetables
+Bolo = a farm bolo
+Watering can = a watering can
+Mangoes = a basket of ripe mangoes
+Bilao = a winnowing tray of rice
+Coconut = a fresh coconut
+Rooster = a proud rooster
+Banana bunch = a big bunch of bananas""",
+    "Mangingisda": """Fishing net = a big fishing net
+Fishing rod = a long fishing rod
+Big fish = a big shiny fish
+Basket of fish = a basket full of fish
+Paddle = a wooden boat paddle
+Banca = a small banca boat nearby
+Lantern = a lantern for night fishing
+Crab = a big friendly crab
+Shells = a handful of seashells
+Coconut = a fresh coconut""",
+    "Tinikling dancer": """Bamboo poles = a pair of long bamboo poles
+Fan = a colorful folk dance fan
+Salakot = a woven salakot hat
+Flower garland = a garland of flowers
+Ribbons = long colorful ribbons
+Maracas = a pair of maracas
+Banig = a woven banig mat
+Tambourine = a tambourine
+Paper lantern = a bright parol lantern
+Trophy = a big golden trophy""",
+    "Basketball star": """Basketball = a basketball spinning on a finger
+Trophy = a big golden trophy
+Medal = a gold medal on a ribbon
+Sneakers = a pair of shiny sneakers
+Whistle = a coach whistle
+Hoop = a basketball hoop nearby
+Jersey = a signed team jersey
+Towel = a sports towel
+Water bottle = a sports water bottle
+Confetti = a burst of confetti""",
+    "Diwata": """Magic wand = a magic wand with sparkles
+Flower crown = a crown of flowers
+Glowing orb = a glowing green orb
+Butterflies = a cloud of bright butterflies
+Fireflies = a jar of glowing fireflies
+Leaf staff = a staff wrapped in leaves
+Lotus = a glowing lotus flower
+Bird = a small colorful bird on the hand
+Moonlight = a glowing moon in the hands
+Mushroom = a glowing forest mushroom""",
+    "Ninja": """Wooden sword = a wooden practice sword
+Throwing stars = a few toy throwing stars
+Smoke puff = a puff of colorful smoke
+Scroll = a secret ninja scroll
+Lantern = a paper lantern
+Bamboo staff = a long bamboo staff
+Mask = a cloth ninja mask
+Grappling rope = a rope with a hook
+Fan = a large folding war fan
+Cherry blossom = a branch of cherry blossoms""",
+    "Cowboy": """Lasso = a rope lasso spinning in the air
+Horse = a brown horse
+Sheriff badge = a shiny star badge
+Guitar = an acoustic guitar
+Cowboy hat = a wide cowboy hat held up
+Lantern = a lantern
+Horseshoe = a lucky horseshoe
+Map = a treasure map
+Cactus = a small cactus pot
+Gold nugget = a big gold nugget""",
+    "Firefighter": """Fire hose = a fire hose spraying water
+Axe = a firefighter axe
+Dalmatian = a friendly dalmatian dog
+Helmet = a firefighter helmet
+Extinguisher = a red fire extinguisher
+Ladder = a red ladder
+Rescued kitten = a cute kitten held safely
+Medal = a gold medal on a ribbon
+Radio = a handheld radio
+Bell = a shiny fire bell""",
+    "Pilot": """Model plane = a small model airplane
+Pilot hat = a pilot hat held up
+Map = a flight map
+Headset = a pilot headset
+Suitcase = a rolling suitcase
+Wings badge = a shiny pilot wings badge
+Globe = a small globe
+Paper plane = a paper airplane
+Binoculars = a pair of binoculars
+Compass = a shiny brass compass""",
+    "Scientist": """Test tube = a bubbling test tube
+Microscope = a microscope
+Robot = a small friendly robot
+Atom model = a glowing atom model
+Clipboard = a clipboard with notes
+Magnifying glass = a big magnifying glass
+Lightbulb = a glowing lightbulb
+Volcano model = a bubbling volcano model
+Telescope = a brass telescope
+Rocket model = a small rocket model""",
+    "Mermaid": """Trident = a golden trident
+Seashell = a big shiny seashell
+Pearl = a glowing pearl
+Starfish = a bright starfish
+Dolphin = a friendly dolphin
+Coral crown = a crown made of coral
+Treasure chest = an open chest full of gold coins
+Sea turtle = a friendly sea turtle
+Conch = a conch shell horn
+Bubbles = a stream of shiny bubbles""",
+    "Viking": """Axe = a big viking axe
+Shield = a round wooden viking shield
+Horn = a curved horn
+Longship = a small viking longship model
+Hammer = a big magic hammer with lightning sparks
+Helmet = a horned helmet held up
+Torch = a bright glowing torch
+Map = a treasure map
+Wolf = a friendly wolf
+Banner = a viking banner""",
+    "Samurai": """Wooden sword = a wooden practice sword
+Fan = a large folding war fan
+Bow = a long bow
+Helmet = a samurai helmet
+Bonsai = a small bonsai tree
+Lantern = a paper lantern
+Scroll = a calligraphy scroll
+Cherry blossom = a branch of cherry blossoms
+Banner = a tall samurai banner
+Tea set = a small tea set""",
+    "Detective": """Magnifying glass = a big magnifying glass
+Notebook = a small notebook and pencil
+Flashlight = a flashlight
+Footprints = a trail of footprints
+Map = a city map with pins
+Badge = a detective badge
+Umbrella = a black umbrella
+Briefcase = a leather briefcase
+Puzzle piece = a big puzzle piece
+Key = a mysterious key""",
+    "Racecar driver": """Helmet = a racing helmet
+Trophy = a big golden trophy
+Checkered flag = a checkered flag
+Steering wheel = a racing steering wheel
+Toy racecar = a small toy racecar
+Medal = a gold medal on a ribbon
+Confetti = a burst of confetti
+Tire = a racing tire
+Gloves = racing gloves
+Stopwatch = a stopwatch""",
+}
+CHAR_PROPS_TEXT_MAX = 4000      # letters in one character's accessory list
 
 DEFAULT_STYLE = ("Make it a fun, colorful photo with soft cinematic light. The people from the photo stay the "
                  "main subject, in the middle of the picture.")
@@ -284,15 +612,85 @@ def parse_options(text: str, what: str = "list") -> list[dict]:
     return out
 
 
-def options(s: dict) -> dict:
-    """The three lists the customer picks from (the owner's text, or the built-in one if empty or broken)."""
+def _key(label) -> str:
+    return " ".join(str(label).split()).casefold()
+
+
+def _own_props(s: dict, character: str):
+    """The owner's own accessory text for this character, or ""."""
+    own = s.get("aifun_char_props")
+    if not isinstance(own, dict):
+        return ""
+    want = _key(character)
+    for label, text in own.items():
+        if _key(label) == want and isinstance(text, str):
+            return text
+    return ""
+
+
+def _builtin_props(character: str):
+    want = _key(character)
+    for label, text in DEFAULT_CHARACTER_PROPS.items():
+        if _key(label) == want:
+            return text
+    return ""
+
+
+def props_for(s: dict, character=None) -> list[dict]:
+    """The accessories offered after the customer picked this character: the owner's list for it, else the built-in
+    list for it, else the general list (the owner's "aifun_props" or the built-in general one). A broken list is skipped."""
+    if character:
+        for text in (_own_props(s, character), _builtin_props(character)):
+            if text:
+                try:
+                    return parse_options(text, f"Accessories for {character}")
+                except ValueError:
+                    pass
+    try:
+        return parse_options(s.get("aifun_props") or DEFAULT_PROPS, "prop")
+    except ValueError:
+        return parse_options(DEFAULT_PROPS, "prop")
+
+
+def check_char_props(v) -> dict:
+    """Validate the owner's per-character accessory lists: {character name: "Label = description" lines}.
+    An empty list removes that character's own list (it goes back to the built-in or general list)."""
+    if not isinstance(v, dict):
+        raise ValueError("Accessories per character: must be a list per character")
+    if len(v) > MAX_OPTIONS:
+        raise ValueError(f"Accessories per character: at most {MAX_OPTIONS} characters")
+    out, seen = {}, set()
+    for label, text in v.items():
+        if not isinstance(label, str) or not isinstance(text, str):
+            raise ValueError("Accessories per character: must be text")
+        name = " ".join(label.split())
+        if not name or len(name) > LABEL_MAX:
+            raise ValueError("Accessories per character: a character name is missing or too long")
+        if _BAD_CHARS.search(name) or any(ord(c) > 0x17F for c in name) or _UNSAFE.search(name):
+            raise ValueError("Accessories per character: a character name is not allowed")
+        if len(text) > CHAR_PROPS_TEXT_MAX:
+            raise ValueError(f"Accessories for {name}: too long")
+        clean = "\n".join(" ".join(x.split()) for x in text.replace("\r", "").split("\n") if x.strip())
+        if _key(name) in seen:
+            raise ValueError(f"Accessories per character: \"{name}\" is listed twice")
+        seen.add(_key(name))
+        if not clean:
+            continue
+        parse_options(clean, f"Accessories for {name}")      # raises ValueError with the bad line
+        out[name] = clean
+    return out
+
+
+def options(s: dict, character=None) -> dict:
+    """The three lists the customer picks from (the owner's text, or the built-in one if empty or broken).
+    The accessory list depends on the character picked (see props_for)."""
     out = {}
-    for kind, key, dflt in (("scene", "aifun_scenes", DEFAULT_SCENES), ("character", "aifun_characters", DEFAULT_CHARACTERS),
-                            ("prop", "aifun_props", DEFAULT_PROPS)):
+    for kind, key, dflt in (("scene", "aifun_scenes", DEFAULT_SCENES), ("character", "aifun_characters", DEFAULT_CHARACTERS)):
         try:
             out[kind] = parse_options(s.get(key) or dflt, kind)
         except ValueError:
             out[kind] = parse_options(dflt, kind)
+    out["prop"] = props_for(s, character)
     return out
 
 

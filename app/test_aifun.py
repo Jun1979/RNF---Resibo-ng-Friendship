@@ -366,9 +366,9 @@ def test_whole_ai_flow_with_print(bench):
     assert b.state == "ai_wait" and b.ai_source is not None
     b.run_ai_now()
     ps = b.public_state()
-    assert ps["state"] == "review" and ps["ai"]["pick"] == {"scene": "Outer space", "character": "Astronaut", "prop": "Hammer"}
+    assert ps["state"] == "review" and ps["ai"]["pick"] == {"scene": "Outer space", "character": "Astronaut", "prop": "Moon rock"}
     assert b.photo.size == (768, 768)
-    assert b._ai_tagline() == "Astronaut with Hammer, Outer space"
+    assert b._ai_tagline() == "Astronaut with Moon rock, Outer space"
     n = len(b.printer.jobs)
     b.print()
     assert b.state == "done" and len(b.printer.jobs) == n + 1
@@ -960,3 +960,99 @@ def test_customer_can_pick_the_last_of_thirty_scenes(bench):
     b.ai_back()
     with pytest.raises(B.BoothError):
         b.ai_choose(30)
+
+
+def test_thirty_characters_each_with_ten_matching_things():
+    chars = A.parse_options(A.DEFAULT_CHARACTERS, "Characters")
+    labels = [c["label"] for c in chars]
+    assert len(chars) == 30 and labels[:10] == ["King", "Queen", "Astronaut", "Knight", "Macho", "Wizard", "Pirate",
+                                                "Superhero", "Chef", "Rock star"]
+    assert {"Datu", "Maria Clara", "Jeepney driver", "Mangingisda", "Diwata", "Ninja", "Mermaid"} <= set(labels)
+    assert sorted(A.DEFAULT_CHARACTER_PROPS) == sorted(labels)
+    for c in labels:
+        things = A.props_for({}, c)
+        assert len(things) == 10, c
+        assert all(len(o["label"]) <= A.LABEL_MAX and len(o["desc"]) <= A.DESC_MAX for o in things)
+    assert [o["label"] for o in A.props_for({}, "Pirate")][:4] == ["Cutlass", "Treasure map", "Telescope", "Parrot"]
+    assert A.props_for({}, "  pirate ")[0]["label"] == "Cutlass"           # spacing and capitals do not matter
+    assert A.options({}, "Chef")["prop"][4]["label"] == "Lechon"
+    assert A.options({})["prop"] == A.parse_options(A.DEFAULT_PROPS)       # no character yet: the general list
+
+
+def test_character_without_own_list_uses_the_general_list():
+    general = [o["label"] for o in A.parse_options(A.DEFAULT_PROPS)]
+    assert [o["label"] for o in A.props_for({}, "Flower vendor")] == general
+    assert [o["label"] for o in A.props_for({"aifun_props": "Fan = a fan\nHat = a hat"}, "Flower vendor")] == ["Fan", "Hat"]
+    # a broken general list falls back to the built-in general list
+    assert [o["label"] for o in A.props_for({"aifun_props": "only one"}, "Flower vendor")] == general
+
+
+def test_owner_list_per_character_wins_and_can_be_removed(tmp_path):
+    st = Settings(tmp_path)
+    st.update({"aifun_char_props": {"Pirate": "Parrot = a red parrot\r\n\r\n  Map   = a map", "Flower vendor": "Roses = red roses\nBasket = a basket"}})
+    s = st.get()
+    assert s["aifun_char_props"] == {"Pirate": "Parrot = a red parrot\nMap = a map", "Flower vendor": "Roses = red roses\nBasket = a basket"}
+    assert [o["label"] for o in A.props_for(s, "Pirate")] == ["Parrot", "Map"]
+    assert [o["label"] for o in A.props_for(s, "flower vendor")] == ["Roses", "Basket"]
+    assert A.props_for(s, "King")[0]["label"] == "Scepter"                # other characters keep theirs
+    st.update({"aifun_char_props": {"Pirate": "  "}})                    # empty = back to the built-in list
+    assert st.get()["aifun_char_props"] == {}
+    assert A.props_for(st.get(), "Pirate")[0]["label"] == "Cutlass"
+    # a broken saved list never blocks the booth: the built-in list is used
+    assert A.props_for({"aifun_char_props": {"Pirate": "only one"}}, "Pirate")[0]["label"] == "Cutlass"
+    assert A.props_for({"aifun_char_props": "not a dict"}, "Pirate")[0]["label"] == "Cutlass"
+
+
+def test_owner_list_per_character_refusals(tmp_path):
+    st = Settings(tmp_path)
+    for bad in ({"aifun_char_props": "Pirate = x"}, {"aifun_char_props": {"Pirate": "Gun = a gun\nMap = a map"}},
+                {"aifun_char_props": {"Pirate": "Map = a map"}},                       # only one thing
+                {"aifun_char_props": {"Pirate": "x" * 4001}},
+                {"aifun_char_props": {"": "A = a\nB = b"}},
+                {"aifun_char_props": {"A" * 25: "A = a\nB = b"}},
+                {"aifun_char_props": {"Batman": "A = a\nB = b"}},
+                {"aifun_char_props": {"Pi<rate": "A = a\nB = b"}},
+                {"aifun_char_props": {"Pirate": 5}},
+                {"aifun_char_props": {"Pirate": "A = a\nB = b", " pirate ": "C = c\nD = d"}},
+                {"aifun_char_props": {f"C{i}": "A = a\nB = b" for i in range(41)}}):
+        with pytest.raises(ValueError):
+            st.update(bad)
+    assert st.get()["aifun_char_props"] == {}
+    ok = {f"C{i}": "A = a\nB = b" for i in range(40)}
+    assert len(st.update({"aifun_char_props": ok})["aifun_char_props"]) == 40
+
+
+def test_booth_shows_the_things_that_match_the_character(bench):
+    b, st, d = bench
+    mock_on(st, edition="both")
+    st.update({"aifun_char_props": {"Pirate": "Parrot = a red parrot\nMap = a map"}})
+    b.start()
+    b.set_mode("aifun")
+    b.ai_choose(0)                                     # scene
+    assert len(b.public_state()["ai"]["options"]["character"]) == 30
+    b.ai_choose(29)                                    # Racecar driver, the last character
+    ps = b.public_state()
+    assert ps["state"] == "ai_prop" and ps["ai"]["options"]["prop"][:3] == ["Helmet", "Trophy", "Checkered flag"]
+    assert len(ps["ai"]["options"]["prop"]) == 10
+    b.ai_choose(9)                                     # the last of its 10
+    assert b.ai_pick["prop"]["label"] == "Stopwatch"
+    b.ai_back()                                        # back to the things
+    b.ai_back()                                        # back to the characters
+    assert b.state == "ai_char"
+    b.ai_choose(6)                                     # Pirate: the owner's own list of 2
+    assert "prop" not in b.ai_pick                     # a new character never keeps the old pick
+    assert b.public_state()["ai"]["options"]["prop"] == ["Parrot", "Map"]
+    with pytest.raises(B.BoothError):
+        b.ai_choose(2)
+    b.ai_choose(1)
+    assert b.ai_pick["prop"] == {"label": "Map", "desc": "a map"}
+
+
+def test_admin_gets_the_built_in_lists_per_character(tmp_path):
+    import kiosk as K
+    app = K.App(tmp_path, pin_iterations=1000, start_copy=False)
+    try:
+        dflt = app.admin_state()["aifun"]["defaults"]
+        assert len(dflt["char_props"]) == 30 and dflt["char_props"]["Datu"].startswith("Kampilan")
+    finally:
+        app.close()
