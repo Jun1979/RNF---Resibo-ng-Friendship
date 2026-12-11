@@ -393,3 +393,12 @@ def test_kind_buttons_pick_the_right_lines(built):
     assert not any(("couple" in l.tags or "double" in l.tags) for k in ("items", "quotes") for l in built[k] if duo.fits(l))
     double = H.Context(MON, 4, "double")
     assert any("double" in l.tags for l in built["items"] if double.fits(l))
+
+
+def test_two_people_never_get_group_size_items(built):
+    """A Duo or Couple receipt must not print an item worded for a big group."""
+    for kind in ("duo", "couple"):
+        ctx = H.Context(SAT, H.KIND_PEOPLE[kind], kind)
+        texts = [l.text for l in built["items"] if ctx.fits(l)]
+        assert "Yakap (group size)" not in texts, kind
+        assert not any("group" in l.tags for l in built["items"] if ctx.fits(l)), kind

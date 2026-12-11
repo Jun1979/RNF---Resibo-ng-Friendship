@@ -55,7 +55,9 @@ const DEMO = (() => {
     const when = new Date(), c = ctxOf(when, people, kind), n = ri(3, 5);
     const chosen = pick("items", POOL.items, c, n);
     for (let i = chosen.length - 1; i > 0; i--) { const j = ri(0, i); [chosen[i], chosen[j]] = [chosen[j], chosen[i]]; }
-    const items = chosen.map(l => ({qty: [1, 1, 1, 1, 1, 1, 2, 2, 2, 3][ri(0, 9)], name: l.t, cents: l.c}));
+    // An item that already names how many ("Ka-chika (isa)", "set of 2") prints as 1x (same rule as app/receipt.py).
+    const COUNTED = /\b(isa|isang|iisa|dalawa|tatlo|one|two|three|set of \d+|\d+)\b/i;
+    const items = chosen.map(l => { const q = [1, 1, 1, 1, 1, 1, 2, 2, 2, 3][ri(0, 9)]; return {qty: COUNTED.test(l.t) ? 1 : q, name: l.t, cents: l.c}; });
     const store = pick("stores", POOL.stores, c)[0].t;
     let cl = pick("closings", POOL.closings, c);
     const hl = pick("hulas", POOL.hulas, c);

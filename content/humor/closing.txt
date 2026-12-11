@@ -33,6 +33,9 @@
 [solo] Ang ganda ng ngiti mo ngayon. I-save mo yan.
 [solo] Wala kang kasama, pero and tindi ng aura mo.
 [solo] Pasalamat ka sa sarili mo, suki. Ang tapang mo.
+[solo] Thank you, suki. Next round, may kasama ka na sana.
+[solo] Small break, big smile. Deserve mo yan.
+[solo] One photo, one happy customer. Salamat ha!
 [solo umaga] Magandang umaga! Ang aga ng ngiti mo.
 [solo tanghali] Tanghali pa lang pero full charge ka na.
 [solo hapon] Hapon na, Taas pa din ng energy ah!.

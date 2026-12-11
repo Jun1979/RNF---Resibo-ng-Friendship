@@ -1,6 +1,6 @@
 # Fake receipt items. Format:  [optional tags] name|price   (price 0 = free, prints ₱0.00)
 # Tags (a tagged line only shows when ALL its tags match the situation):
-#   people: solo many (2 or more) duo trio group      time: umaga tanghali hapon gabi      day: weekend weekday
+#   people: solo many (2 or more) duo trio group couple double      time: umaga tanghali hapon gabi      day: weekend weekday
 # A leading "1x " is ignored (the generator picks the quantity).
 # Style: English backbone, Tagalog for the punch. Light and friendly, no brand names.
 
@@ -35,7 +35,7 @@
 # --- kept from the old pool: group-size lines ---
 [many] Sabay-sabay na "Ay!"|0
 [many] Group chat na laging active|0
-[many] Yakap (group size)|0
+[group] Yakap (group size)|0
 [many] Sabay na gutom|0
 [many] Sabay-sabay na pose|0
 [many] Sabay-sabay na "Ready na!"|0
@@ -56,6 +56,74 @@
 [group] Tropa na hindi mapagkasya sa frame|0
 [group] Sigawan para sa picture|0
 [group] Isang picture, sampung opinyon|0
+
+# --- any group size (no people tag): everyday situations, never about looks ---
+Ngiti na pang-ID picture (upgraded)|0
+Extra take (kasi may pumikit)|0
+Pose na pinag-praktisan sa salamin|0
+Wacky shot (bonus, walang bayad)|0
+Candid na hindi naman candid|0
+Tawa na may sound effects|0
+Kuwentuhan (unlimited refill)|0
+Chismis (hot, bagong luto)|0
+Memories (no expiry date)|0
+Good vibes (tax included)|0
+Saya (large, extra toppings)|0
+Stress (removed, no refund)|0
+Problems (iniwan sa labas)|0
+Pambawi sa long week|0
+Picture muna bago kumain|0
+Plano na naging spontaneous|0
+"Saglit lang" na inabot ng isang oras|0
+Retake request (approved)|0
+Selfie arm (on leave today)|0
+Phone battery (5%, laban pa rin)|0
+Pasalubong na kuwento|0
+Bagong profile picture (finally)|0
+Kodigo para sa next pose|0
+Happiness (buy 1, take 1)|0
+Tawang walang off switch|0
+Peace sign (classic edition)|0
+Finger heart (limited stock)|0
+Ngiting abot-langit|0
+Kaba bago mag-countdown|0
+"Isa pa!" (requested again)|0
+Sweldo mood (kahit wala pang sweldo)|0
+Utang na tawa (bayad na)|0
+Kape na lumamig sa kuwentuhan|0
+Snacks (shared, mostly)|0
+Lakad na walang direksyon|0
+Hugot (medium rare)|0
+Inside joke (hindi ma-explain)|0
+Throwback material (in advance)|0
+Late excuse (pending approval)|0
+Pa-cute (unlimited supply)|0
+Overthinking (cancelled for today)|0
+Saya na walang filter|0
+Countdown na hindi sinunod|0
+Phone storage (puno na naman)|0
+Snack break na naging photoshoot|0
+Good mood (fresh stock)|0
+Pose na last minute naisip|0
+Kuwento na "next time na lang"|0
+
+# --- couple (only for the Couple button) ---
+[couple] Kilig (extra large, walang sukli)|0
+[couple] Sweet talk (sugar level 100%)|0
+[couple] Holding hands (free upgrade)|0
+[couple] "Ikaw na bahala" (sa ulam)|0
+[couple] Monthsary reminder (huwag kalimutan)|0
+[couple] Selos (small, display only)|0
+[couple] Tampo (resolved in 5 minutes)|0
+[couple] Couple pose (rehearsed, medyo)|0
+
+# --- double date (only for the Double date button) ---
+[double] Double date (double the kilig)|0
+[double] Couple vs couple pose-off|0
+[double] Bill splitting (per couple)|0
+[double] Third wheel (cancelled, may kasama na)|0
+[double] Kilig times two (free refill)|0
+[double] Ligawan stories (exchange program)|0
 
 # --- Receipt-story items (prints as a bought item; 2-3 lines on paper, ends with a joke or a kind word) ---
 # Same tags as above. Price 0 = free. Max 72 characters.

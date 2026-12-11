@@ -28,6 +28,7 @@ import dataclasses
 import datetime as dt
 import math
 import random
+import re
 import sys
 import textwrap
 from dataclasses import dataclass, field
@@ -103,6 +104,16 @@ class Receipt:
         return money(self.total_cents) if self.priced else (self.total_label or DEFAULT_TOTAL)
 
 
+# An item that already names how many ("Ka-chika (isa)", "Bestfriend (set of 2)",
+# "Two people, one brain cell") prints as 1x, so the quantity never contradicts it.
+COUNTED = re.compile(r"\b(isa|isang|iisa|dalawa|tatlo|one|two|three|set of \d+|\d+)\b", re.I)
+
+
+def item_qty(text: str, rng: random.Random) -> int:
+    q = rng.choices([1, 2, 3], [6, 3, 1])[0]      # always drawn, so the random sequence stays the same
+    return 1 if COUNTED.search(text) else q
+
+
 def make_receipt(pool: Pool, rng: random.Random | None = None, number: int = 1,
                  when: dt.datetime | None = None, n_items: int | None = None,
                  customer: str = "REGULAR", people: int | None = None,
@@ -135,8 +146,7 @@ def make_receipt(pool: Pool, rng: random.Random | None = None, number: int = 1,
     if not chosen:
         raise ValueError("no items fit this situation")
     rng.shuffle(chosen)
-    items = [Item(rng.choices([1, 2, 3], [6, 3, 1])[0], l.text, l.cents)
-             for l in chosen]
+    items = [Item(item_qty(l.text, rng), l.text, l.cents) for l in chosen]
     items += [Item(1, t, 0) for t in lead]
     rng.shuffle(items)
 

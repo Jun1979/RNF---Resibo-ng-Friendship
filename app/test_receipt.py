@@ -379,3 +379,16 @@ def test_photo_tune_from_settings():
     t = R.PhotoTune.from_settings({"photo_dither": "atkinson", "photo_contrast": 20})
     assert t.dither == "atkinson" and t.contrast == 20 and t.local == 100
     assert R.Look.from_settings({"photo_sharpen": 10}).tune.sharpen == 10
+
+
+def test_item_that_names_a_count_prints_once():
+    """'2x Ka-chika (isa)' or '3x Bestfriend (set of 2)' must never print."""
+    for text in ("Ka-chika (isa)", "Bestfriend (set of 2)", "Two people, one brain cell",
+                 "Three people, one gulo", "Isang picture, sampung opinyon"):
+        assert {R.item_qty(text, random.Random(s)) for s in range(60)} == {1}, text
+    assert {R.item_qty("Saya (large, extra toppings)", random.Random(s)) for s in range(60)} == {1, 2, 3}
+    for s in range(200):
+        r = R.make_receipt(H.load_pool(), random.Random(s), people=1, kind="solo")
+        for it in r.items:
+            if R.COUNTED.search(it.name):
+                assert it.qty == 1, it
