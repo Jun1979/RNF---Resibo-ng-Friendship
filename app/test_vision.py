@@ -364,7 +364,7 @@ def _chat_reply(lines, pt=300, ct=40):
 
 
 @pytest.mark.parametrize("provider,path,model,tok_key", [
-    ("openai", "/v1/chat/completions", "gpt-5-mini", "max_completion_tokens"),
+    ("openai", "/v1/chat/completions", "gpt-6.1-terra", "max_completion_tokens"),
     ("deepseek", "/chat/completions", "deepseek-flash", "max_tokens"),
 ])
 def test_openai_style_providers(fake, provider, path, model, tok_key):
@@ -424,7 +424,7 @@ def test_booth_uses_the_chosen_services_key(bench):
     st.update({"smart_roast": True, "vision_provider": "openai", "vision_model": ""})
     session(b)
     assert fake.calls[0]["headers"]["Authorization"] == "Bearer sk-" + "o" * 30
-    assert fake.calls[0]["body"]["model"] == "gpt-5-mini" and seen["lead"]
+    assert fake.calls[0]["body"]["model"] == "gpt-6.1-terra" and seen["lead"]
 
 
 def test_privacy_notice_text_follows_the_settings(bench):

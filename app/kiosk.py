@@ -515,7 +515,7 @@ class App:
             "camera_error": self.booth.preview.error, "camera_note": self.booth.preview.note, "camera_black_restarts": self.booth.preview.black_restarts,
             "camera_fixing": self.booth.preview.fixing, "camera_fixes": self.booth.preview.fixes,
             "robot": {"greet": robot_mod.BUILTIN_GREET, "greet_buddy": robot_mod.BUILTIN_GREET_BUDDY,
-                      "buddy": robot_mod.BUILTIN_BUDDY, "themes": list(robot_mod.THEMES),
+                      "buddy": robot_mod.BUILTIN_BUDDY, "themes": list(robot_mod.THEMES), "styles": list(robot_mod.STYLES),
                       "max_lines": robot_mod.MAX_LINES, "max_len": robot_mod.LINE_MAX},
             "vision": {"has_key": self.booth.vision_key.has_key(self.settings.get()["vision_provider"]),
                        "has_keys": {p: self.booth.vision_key.has_key(p) for p in ("anthropic", "openai", "deepseek")},
@@ -743,9 +743,26 @@ class App:
                         key=self.booth.vision_key.get(s["vision_provider"]), model=s["vision_model"],
                         timeout=float(s["vision_timeout"]) + 4, base_url=self.booth.vision_base_url,
                         prompt=s["vision_prompt"])
-        self.booth.vision_error = res.error if not res.lines else ""
+        self.booth.vision_error = res.error if not res.lines else res.note
         self.booth.note_tokens(res)
-        return {"lines": res.lines, "error": res.error, "tokens_in": res.tokens_in, "tokens_out": res.tokens_out}
+        return {"lines": res.lines, "error": res.error, "tokens_in": res.tokens_in, "tokens_out": res.tokens_out,
+                "model": res.model, "note": res.note}
+
+    def admin_vision_models(self, body: dict) -> dict:
+        """Ask OpenAI which chat models the saved Smart roast key may use (free; no picture is sent)."""
+        import vision as V
+        prov = body.get("provider") or self.settings.get()["vision_provider"]
+        if prov != "openai":
+            raise ValueError("This check is for GPT (OpenAI) only")
+        key = self.booth.vision_key.get("openai")
+        if not key:
+            raise ValueError("Save the OpenAI key first")
+        try:
+            found = V.list_openai_chat_models(key, timeout=20.0, base_url=self.booth.vision_base_url)
+        except V.VisionError as e:
+            raise ValueError("OpenAI did not answer the check: " + str(e)) from None
+        return {"models": found, "default": V.PROVIDER_MODEL["openai"],
+                "using": V.effective_model("openai", self.settings.get()["vision_model"])}
 
     def admin_aifun_key(self, body: dict) -> dict:
         """Save (or with an empty key, remove) the AI Photo Fun key. The key is never sent back."""
@@ -1018,7 +1035,7 @@ ADMIN_POST = {
     "printer/test": "admin_printer_test", "printer/receipt": "admin_receipt_test",
     "coin/simulate": "admin_coin_simulate", "coin/refund": "admin_coin_refund",
     "hotspot/apply": "admin_hotspot", "counters": "admin_counters_reset", "restart": "admin_restart",
-    "photo/preview": "admin_photo_preview", "camera/rescan": "admin_camera_rescan", "vision/key": "admin_vision_key", "vision/meter": "admin_vision_meter", "vision/test": "admin_vision_test",
+    "photo/preview": "admin_photo_preview", "camera/rescan": "admin_camera_rescan", "vision/key": "admin_vision_key", "vision/meter": "admin_vision_meter", "vision/test": "admin_vision_test", "vision/models": "admin_vision_models",
     "aifun/key": "admin_aifun_key", "aifun/test": "admin_aifun_test", "aifun/compare": "admin_aifun_compare",
     "aifun/models": "admin_aifun_models",
     "art/state": "admin_art_state", "art/start": "admin_art_start", "art/status": "admin_art_status",

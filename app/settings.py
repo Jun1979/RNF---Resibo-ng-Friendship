@@ -124,6 +124,7 @@ DEFAULTS: dict = {
     "robot_buddy": False,         # solo customers may bring the robot buddy into their photo
     "robot_sensitivity": 50,      # 1-100: how small a movement wakes the robot (higher = notices more)
     "robot_theme": "blue",        # robot face colour: blue, teal, pink, gold
+    "robot_style": "head",        # robot look: "head" (1, robot head) or "face" (2, face only on a dark screen)
     "robot_lines": "",            # owner's greetings, one per line; empty = the built-in lines
     "robot_buddy_lines": "",      # what the buddy says during the countdown, one per line; empty = built-in
     "mirror": True,               # the live view is mirrored (like a selfie)
@@ -425,6 +426,10 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
         elif key == "robot_theme":
             if v not in robot_mod.THEMES:
                 raise ValueError(f"robot_theme: one of {list(robot_mod.THEMES)}")
+            out[key] = v
+        elif key == "robot_style":
+            if v not in robot_mod.STYLES:
+                raise ValueError(f"robot_style: one of {list(robot_mod.STYLES)}")
             out[key] = v
         elif key in ("robot_lines", "robot_buddy_lines"):
             out[key] = robot_mod.check_lines(v, key)

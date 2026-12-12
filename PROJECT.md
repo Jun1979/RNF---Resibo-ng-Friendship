@@ -208,7 +208,7 @@ Business and content:
 
 ## AI service choice, privacy notice, tuned photo defaults
 - Photo tone defaults are now brightness 20 and contrast -10 (local contrast 100, sharpness 70), the values the owner tuned on the real printer; dark webcams printed too dark before.
-- Smart roast service is selectable in Admin > Camera: Claude (Anthropic), GPT (OpenAI) or DeepSeek, each with its own saved key and an editable model name (empty = default: claude-haiku-5-5, gpt-5-mini, deepseek-flash). OpenAI and DeepSeek use the Chat Completions format with the photo as a base64 image. A model name left over from another service falls back to the default. "Save and test with the sample picture" saves first.
+- Smart roast service is selectable in Admin > Camera: Claude (Anthropic), GPT (OpenAI) or DeepSeek, each with its own saved key and an editable model name (empty = default: claude-haiku-5-5, gpt-6.1-terra, deepseek-flash). OpenAI and DeepSeek use the Chat Completions format with the photo as a base64 image. A model name left over from another service falls back to the default. "Save and test with the sample picture" saves first.
 - Checked in the vendors' docs (web search, Dec 2026): DeepSeek now accepts images on deepseek-flash through api.deepseek.com; OpenAI chat models accept base64 images. NOT verified with real keys: model names, per-call cost, answer quality, speed. Older DeepSeek models were text-only; if DeepSeek answers 400, the model name is the first thing to check.
 - Privacy notice: after Tap to start the customer must tap "I agree, continue" (or "No thanks", which ends the turn and refunds coin credit). The built-in text follows the real settings (photo taken at Snap, not stored, digital copy minutes, online jokes service name, children). The owner can turn it off or write their own in Admin > Business > Privacy notice. This is a plain notice, not legal advice: check Philippine Data Privacy Act obligations for your use before selling.
 
@@ -220,7 +220,7 @@ Business and content:
 
 ## Smart roast peso balance meter + DeepSeek cutoff fix (Dec 2026)
 - Admin → Business (first card): prepaid-load style meter in pesos. Owner types the credit loaded in the AI service and presses "Load credit (new bill)" (restarts the used amount at zero); each online check subtracts tokens × price × exchange rate. Shows remaining ₱, bar (red at 20% or less), used/loaded, estimated checks left. File: data/vision_meter.json. `vision.Meter`, endpoint `vision/meter`.
-- It is an ESTIMATE only. Default prices (USD per 1M in/out, public price pages checked Dec 2026, sources disagree for DeepSeek): Claude Haiku 5.5 0.10/0.50, GPT-5 mini 0.25/2.00, DeepSeek Flash 0.44/1.32 (peak; off-peak half). Editable in Admin. The exchange rate (58) is a PLACEHOLDER; the owner must set today's rate. The service's own dashboard is the real balance. The meter warns but does not block checks at zero.
+- It is an ESTIMATE only. Default prices (USD per 1M in/out, public price pages checked Dec 2026, sources disagree for DeepSeek): Claude Haiku 5.5 0.10/0.50, GPT-6.1 Terra 1.00/5.00 (was GPT-5 mini 0.25/2.00 until OpenAI shut it down Dec 11, 2026), DeepSeek Flash 0.44/1.32 (peak; off-peak half). Editable in Admin. The exchange rate (58) is a PLACEHOLDER; the owner must set today's rate. The service's own dashboard is the real balance. The meter warns but does not block checks at zero.
 - Input tokens per check (~1000) are per call, not cumulative: system prompt + shrunken photo, no history is sent. The "since the booth started" counter is the running total.
 - DeepSeek/OpenAI-style call: DeepSeek max_tokens raised 400 → 1200. The failure "sent no lines" with exactly 400 out was the answer being cut off (the model likely thinks first). Real-key retest needed.
 
@@ -497,3 +497,23 @@ Client request: put the robot face that reacts to people walking by (like shop s
 - Tests: app/test_magazine.py (31): every cover at 384 and 576 dots, 1-bit output with real ink, words inside the paper, owner words and limits, name cleaning, cut-out hides the masthead, peso fallback, colour copy, booth flow with name / Skip / no name screen / layouts off / idle timeout / cut-out switch, kiosk and admin endpoints. test_decor license count updated (11 OFL files).
 - Simulation: dummy-data run through the real kiosk server (start -> layout -> name -> live cover -> capture -> review -> print, simulated printer) and the images looked at: live overlay, review cover, thermal print and photo-printer colour copy all match.
 - Not verified: no browser in this build workspace, so the new kiosk name screen and the Admin card were not screenshot-tested (JavaScript syntax checked only). Not tried on the real booth: real thermal print darkness of the small words over a real photo, the person-in-front-of-title cut-out with the real webcam, the colour photo printer. numpy/opencv were not installed here, so test_booth/test_brand and other camera tests were not run this time.
+
+## Robot look option and the Smart roast 404 (Dec 12, 2026)
+
+Client request: a second robot look with no head, only the face (like the shop PC robot), and why "Save and test with the sample picture" gave "service answered 404 (model or address not found)" with GPT (OpenAI).
+
+**Robot look** (`robot_style`, Admin > Camera > Robot greeter > Robot look):
+- **1. Robot head** (`head`, default): the round head with antenna, ears and visor, as before.
+- **2. Face only** (`face`): every head part (class `hd` in the SVG) is hidden; the eyes, cheeks and mouth (`#rfFeat`) are drawn 1.75x bigger on a dark idle screen, glowing in the chosen colour. Gaze, blink, happy eyes, sleep, talking mouth and the speech bubble work the same. The page switches look within one poll after Save.
+- The robot buddy in solo photos keeps its own sticker art (unchanged).
+
+**Smart roast 404:**
+- Cause: the model box was empty, so the booth used its default `gpt-5-mini`. OpenAI shut down `gpt-5` and `gpt-5-mini` on Dec 11, 2026 and now answers 404 `model_not_found` for them. OpenAI's deprecations page names `gpt-6.1-terra` as the replacement (its model page: text and image input, Chat Completions supported, USD 1.00 in / 5.00 out per 1M tokens).
+- New default: `gpt-6.1-terra`. Shut-down OpenAI chat names (`OPENAI_SHUT_DOWN`, including dated snapshots) typed in the model box are never sent; the default is used instead.
+- When OpenAI answers 404 for a model, the booth asks `GET /v1/models` (free, sends no picture). If the default is open to the key it tries once with the default and notes it under Last problem ("model X was not found, so gpt-6.1-terra answered instead"); otherwise the error names up to six chat models the key can use.
+- **Check which models my key can use (free)** button in the Smart roast card (OpenAI only, `/api/admin/vision/models`): lists the chat models of the saved key; tapping one puts it in the model box.
+- The meter's saved OpenAI price follows the new default only when it still equals the old starting price 0.25/2.00; an owner-edited price is kept.
+- Not checked on a real OpenAI account: whether a given key's project allows `gpt-6.1-terra`, and how long it takes to answer with its default reasoning (the wait setting still caps it).
+
+Tests: `app/test_vision_models.py` (fake OpenAI server: model list, 404 fallback, names the usable models, meter price move, admin endpoint) and `app/test_robot_style.py`. Browser simulation: face look in landscape and portrait (blue and teal), open card, switch back to head; admin Smart roast test and model check with a fake OpenAI.
+

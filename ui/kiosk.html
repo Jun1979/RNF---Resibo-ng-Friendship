@@ -129,6 +129,17 @@ body.portrait #robotSay::after{right:auto;left:3vmin;border-right:1.8vmin solid 
 #robotSay.on{opacity:1;transform:none}
 body.portrait #robotSay{left:58%;right:auto;max-width:40vw}
 .robotNote{font-size:clamp(11px,1.9vmin,16px);color:var(--muted);opacity:.8}
+/* robot look 2: face only. The head, antenna and visor are hidden; bigger glowing eyes and mouth float on a dark
+   screen, like the shop PC robot. Look 1 (head) is the default. */
+body.robotface #idle{background:radial-gradient(ellipse at 50% 45%,#0D1830 0%,#050A14 70%)}
+#robotPanel[data-style="face"] #rf .hd{display:none}
+#robotPanel[data-style="face"] #rfFeat{transform-box:view-box;transform-origin:200px 250px;transform:translateY(-14px) scale(1.75)}
+#robotPanel[data-style="face"] #rf .mouth{fill:url(#rfEye);fill-opacity:.35}
+#robotPanel[data-style="face"] #rf .cheek{opacity:.22} #robotPanel[data-style="face"] #rf[data-eyes="happy"] .cheek{opacity:.5}
+#robotPanel[data-style="face"] #rf .zzz{fill:#9FB3CC}
+#robotPanel[data-style="face"] #robotFace::before{inset:12% 0 6%;background:radial-gradient(circle at 50% 55%,var(--glowC),transparent 70%)}
+body.robotface .robotNote{color:#9FB3CC}
+body.robotface #adminBtn{color:#9FB3CC}
 /* robot alone on the idle screen; one tap brings the receipt card (and its choices) beside it */
 body.robot:not(.robotopen) #idle .strip{display:none}
 body.robot:not(.robotopen) #robotFace{width:min(80vmin,58vw)}
@@ -359,22 +370,23 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
             <linearGradient id="rfEar" x1="0" y1="0" x2="0" y2="1"><stop class="sEarA" offset="0"/><stop class="sEarB" offset="1"/></linearGradient>
             <radialGradient id="rfEye" cx=".5" cy=".42" r=".62"><stop class="sEyeA" offset="0"/><stop class="sEyeB" offset=".45"/><stop class="sEyeC" offset="1"/></radialGradient>
             <radialGradient id="rfBulb" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#FFF4C7"/><stop offset=".5" stop-color="#FFC633"/><stop offset="1" stop-color="#E89A00"/></radialGradient>
-            <filter id="rfGlow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+            <filter id="rfGlow" x="-100%" y="-150%" width="300%" height="400%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
             <filter id="rfSoft" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="9"/></filter>
           </defs>
-          <ellipse cx="200" cy="392" rx="120" ry="10" fill="#0F2440" opacity=".10"/>
+          <ellipse class="hd" cx="200" cy="392" rx="120" ry="10" fill="#0F2440" opacity=".10"/>
           <g id="rfHead">
-            <line x1="200" y1="96" x2="200" y2="58" stroke="#0F2440" stroke-width="14" stroke-linecap="round"/>
-            <line x1="200" y1="96" x2="200" y2="58" stroke="#9AA9BF" stroke-width="6" stroke-linecap="round"/>
-            <circle class="bulb" cx="200" cy="44" r="26" fill="#FFC633" filter="url(#rfSoft)"/>
-            <circle cx="200" cy="44" r="17" fill="url(#rfBulb)" stroke="#0F2440" stroke-width="6"/>
-            <rect x="20" y="190" width="34" height="96" rx="17" fill="url(#rfEar)" stroke="#0F2440" stroke-width="6"/>
-            <rect x="346" y="190" width="34" height="96" rx="17" fill="url(#rfEar)" stroke="#0F2440" stroke-width="6"/>
-            <rect x="40" y="96" width="320" height="280" rx="76" fill="url(#rfShell)" stroke="#0F2440" stroke-width="7"/>
-            <rect x="40" y="96" width="320" height="280" rx="76" fill="url(#rfSide)"/>
-            <path d="M92 136 Q130 112 190 114" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" opacity=".9"/>
-            <rect x="72" y="140" width="256" height="196" rx="52" fill="url(#rfVisor)" stroke="#0F2440" stroke-width="5"/>
-            <path d="M100 172 Q110 154 144 152 L210 152" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" opacity=".16"/>
+            <line class="hd" x1="200" y1="96" x2="200" y2="58" stroke="#0F2440" stroke-width="14" stroke-linecap="round"/>
+            <line class="hd" x1="200" y1="96" x2="200" y2="58" stroke="#9AA9BF" stroke-width="6" stroke-linecap="round"/>
+            <circle class="bulb hd" cx="200" cy="44" r="26" fill="#FFC633" filter="url(#rfSoft)"/>
+            <circle class="hd" cx="200" cy="44" r="17" fill="url(#rfBulb)" stroke="#0F2440" stroke-width="6"/>
+            <rect class="hd" x="20" y="190" width="34" height="96" rx="17" fill="url(#rfEar)" stroke="#0F2440" stroke-width="6"/>
+            <rect class="hd" x="346" y="190" width="34" height="96" rx="17" fill="url(#rfEar)" stroke="#0F2440" stroke-width="6"/>
+            <rect class="hd" x="40" y="96" width="320" height="280" rx="76" fill="url(#rfShell)" stroke="#0F2440" stroke-width="7"/>
+            <rect class="hd" x="40" y="96" width="320" height="280" rx="76" fill="url(#rfSide)"/>
+            <path class="hd" d="M92 136 Q130 112 190 114" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" opacity=".9"/>
+            <rect class="hd" x="72" y="140" width="256" height="196" rx="52" fill="url(#rfVisor)" stroke="#0F2440" stroke-width="5"/>
+            <path class="hd" d="M100 172 Q110 154 144 152 L210 152" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" opacity=".16"/>
+            <g id="rfFeat">
             <g id="rfEyes">
               <g class="eye"><rect class="open" x="129" y="216" width="46" height="66" rx="23" fill="url(#rfEye)" filter="url(#rfGlow)"/><circle class="open" cx="160" cy="234" r="7" fill="#FFFFFF" opacity=".85"/>
                 <path class="happy" d="M126 264 Q152 224 178 264" fill="none" stroke="url(#rfEye)" stroke-width="15" stroke-linecap="round" filter="url(#rfGlow)"/>
@@ -386,6 +398,7 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
             <ellipse class="cheek" cx="126" cy="298" rx="19" ry="10" fill="#FF7AA8"/>
             <ellipse class="cheek" cx="274" cy="298" rx="19" ry="10" fill="#FF7AA8"/>
             <path class="mouth" d="M168 292 Q200 328 232 292 Z" fill="#FF8FB1" stroke="url(#rfEye)" stroke-width="7" stroke-linejoin="round" filter="url(#rfGlow)"/>
+            </g>
             <text class="zzz z1" x="300" y="150" font-size="30" font-weight="800" fill="#586A82">z</text>
             <text class="zzz z2" x="318" y="128" font-size="24" font-weight="800" fill="#586A82">z</text>
             <text class="zzz z3" x="332" y="110" font-size="18" font-weight="800" fill="#586A82">z</text>
@@ -740,6 +753,9 @@ function render(){
   $("bizLine").style.display = both ? "none" : "";
   document.body.classList.toggle("robot", !!(S.robot_idle || RB.demo));
   $("robotPanel").dataset.theme = S.robot_theme || "blue";
+  const rbLook = S.robot_style === "face" ? "face" : "head";
+  if ($("robotPanel").dataset.style !== rbLook) $("robotPanel").dataset.style = rbLook;
+  document.body.classList.toggle("robotface", !!(S.robot_idle || RB.demo) && rbLook === "face");
   $("soloBuddy").style.display = S.robot_buddy ? "inline-flex" : "none";
   if (S.robot_buddy && !$("soloBuddyImg").getAttribute("src")) $("soloBuddyImg").src = "/api/kiosk/sticker/r:wave.png";
   $("soloText").textContent = S.robot_buddy ? "It is more fun with company. Call a friend over, bring the robot along, or go ahead."

@@ -732,7 +732,7 @@ function meterCard() {
       h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => run(async () => {
         const prices = {}; for (const p in priceInputs) prices[p] = [num(priceInputs[p][0], "Price"), num(priceInputs[p][1], "Price")];
         A = await api("/api/admin/vision/meter", {usd_php: num(rate, "Exchange rate"), prices}); show(); }, "Saved")}, "Save prices")),
-      h("p", {class: "hint"}, "Starting prices (checked Dec 2026, USD per 1M tokens): Claude Haiku 5.5 0.10 in / 0.50 out; GPT-5 mini 0.25 / 2.00; DeepSeek Flash 0.44 / 1.32 at peak hours (half off-peak). The exchange rate is a placeholder: set today's rate.")));
+      h("p", {class: "hint"}, "Starting prices (checked Dec 2026, USD per 1M tokens): Claude Haiku 5.5 0.10 in / 0.50 out; GPT-6.1 Terra 1.00 / 5.00 (GPT-5 mini was shut down by OpenAI on Dec 11, 2026); DeepSeek Flash 0.44 / 1.32 at peak hours (half off-peak). The exchange rate is a placeholder: set today's rate.")));
 }
 
 /* ---------- Business ---------- */
@@ -939,6 +939,8 @@ function robotCard() {
   const idle = fChk("Show the robot face on the start screen. It looks at people walking by and greets them.", st.robot_idle);
   const buddy = fChk("Let solo customers bring the robot buddy into their photo (it is printed on the receipt too)", st.robot_buddy);
   const theme = fSel("Robot colour", st.robot_theme, R.themes.map(t => [t, {blue: "Blue", teal: "Teal", pink: "Pink", gold: "Gold"}[t] || t]));
+  const look = fSel("Robot look", st.robot_style || "head", (R.styles || ["head", "face"]).map(t => [t,
+    {head: "1. Robot head (round head with antenna)", face: "2. Face only (glowing eyes and mouth on a dark screen, no head)"}[t] || t]));
   const sens = fRange("How easily the robot notices someone (1 = only people close by, 100 = any small movement)", st.robot_sensitivity, 1, 100,
     "Start at 50. Too many hellos to people walking far away: lower it. Nobody gets greeted: raise it.");
   const lines = aiArea(st.robot_lines, R.greet.join("\n"), 7, 4000);
@@ -970,11 +972,11 @@ function robotCard() {
   const pvBtn = h("button", {class: "ghost", onclick: e => toggle(e.currentTarget)}, "Start live preview");
   const clean = ta => ta.value.split("\n").map(x => x.trim()).filter(Boolean);
   const same = (ta, dflt) => JSON.stringify(clean(ta)) === JSON.stringify(dflt);
-  const save = () => { stop(); return saveSettings({robot_idle: idle.get(), robot_buddy: buddy.get(), robot_theme: theme.get(), robot_sensitivity: sens.get(),
+  const save = () => { stop(); return saveSettings({robot_idle: idle.get(), robot_buddy: buddy.get(), robot_theme: theme.get(), robot_style: look.get(), robot_sensitivity: sens.get(),
     robot_lines: same(lines, R.greet) ? "" : clean(lines).join("\n"), robot_buddy_lines: same(blines, R.buddy) ? "" : clean(blines).join("\n")}); };
   return card("Robot greeter",
     h("p", {class: "hint"}, "A friendly robot face on the start screen. It uses the booth's own camera only to notice movement (a tiny grey picture in memory). Nothing is recorded, saved or sent, and no faces are recognised. Works with no internet."),
-    idle.el, buddy.el, theme.el, sens.el,
+    idle.el, buddy.el, look.el, theme.el, sens.el,
     h("div", {class: "ctrl"}, pvBtn), meter, pv,
     h("label", {class: "f"}, "What the robot says when someone walks up (one line each, up to " + R.max_lines + " lines, " + R.max_len + " letters each)"), lines,
     st.robot_buddy ? h("p", {class: "hint"}, "With the robot buddy on, two lines inviting solo customers are added to the built-in list.") : "",
@@ -1047,7 +1049,23 @@ function smartRoastCard() {
     keyLine(keyNote, p[1], saved, (v.key_ends || {})[p[0]], v.key_backup);
     if (modelInput.value && ((p[0] === "anthropic") !== modelInput.value.startsWith("claude"))) modelInput.value = "";
     rmBtn.hidden = !saved;
+    modelsBtn.hidden = p[0] !== "openai";
+    if (p[0] !== "openai") modelsOut.replaceChildren();
   };
+  const modelsOut = h("div", {id: "roastModels"});
+  const modelsBtn = h("button", {class: "ghost", onclick: () => run(async () => {
+    if (key.get().trim()) { A = await api("/api/admin/vision/key", {key: key.get().trim(), provider: "openai"}); key.el.querySelector("input").value = ""; }
+    modelsOut.replaceChildren(h("p", {class: "hint"}, "Asking OpenAI which models this key can use..."));
+    const r = await api("/api/admin/vision/models", {provider: "openai"});
+    if (!r.models.length) { modelsOut.replaceChildren(h("p", {class: "bad"}, "OpenAI listed no chat model for this key. Check the key's project and its allowed models on platform.openai.com.")); return; }
+    modelsOut.replaceChildren(
+      h("p", r.models.includes(r.using) ? {style: "color:var(--ok);font-weight:700"} : {class: "bad"}, r.models.includes(r.using)
+        ? "\u2713 This key can use " + r.using + ", the model the booth uses now."
+        : "This key cannot use " + r.using + ". Pick one below (one that reads pictures), then press Save and test."),
+      h("p", {class: "hint"}, "Models this key can use (tap one to put it in the Model box):"),
+      h("div", {class: "ctrl", style: "flex-wrap:wrap"}, r.models.slice(0, 20).map(m =>
+        h("button", {class: "ghost", onclick: () => { modelInput.value = m === r.default ? "" : m; modelInput.focus(); }}, m + (m === r.default ? " (default)" : "")))));
+  })}, "Check which models my key can use (free)");
   const rmBtn = h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/vision/key", {key: "", provider: prov.get()}); show(); }, "Key removed")}, "Remove saved key for this service");
   prov.el.querySelector("select").addEventListener("change", syncProv);
   const wait = fNum("Wait for the online answer (seconds)", st.vision_timeout, 3, 20);
@@ -1069,7 +1087,7 @@ function smartRoastCard() {
     h("p", {class: "hint"}, "OFF by default. When it is on, each customer photo is shrunk and sent over the internet to the AI service you choose below (Claude, GPT or DeepSeek) while the customer checks the picture. It is not saved. Every check is billed to the owner of the key. If the internet or the key fails, the receipt still prints with the normal items. A short notice is shown to customers on the photo screens."),
     h("p", {class: "hint"}, "Do not use it where children may be photographed unless their parents agree."),
     on.el, prov.el, key.el, keyNote, model.el,
-    h("div", {class: "ctrl"}, rmBtn),
+    h("div", {class: "ctrl"}, rmBtn, modelsBtn), modelsOut,
     wait.el, limit.el, mark.el,
     h("label", {class: "f"}, "What the AI is asked to do (your own words; max 1500 letters). Rules about not judging looks, age, race, religion and so on are always added and cannot be removed."),
     prompt,
@@ -1085,7 +1103,9 @@ function smartRoastCard() {
         const out = $("roastOut");                  // the tab was redrawn by the save
         out.replaceChildren(h("p", {class: "hint"}, "Asking the online service..."));
         const r = await api("/api/admin/vision/test", {});
-        out.replaceChildren(r.lines.length ? h("ul", {}, r.lines.map(t => h("li", {}, t))) : h("p", {class: "bad"}, "No lines: " + (r.error || "nothing came back")), h("p", {class: "hint"}, "Tokens: " + (r.tokens_in || 0) + " in, " + (r.tokens_out || 0) + " out"));
+        out.replaceChildren(r.lines.length ? h("ul", {}, r.lines.map(t => h("li", {}, t))) : h("p", {class: "bad"}, "No lines: " + (r.error || "nothing came back")),
+          r.note ? h("p", {class: "bad"}, "Note: " + r.note) : "",
+          h("p", {class: "hint"}, (r.model ? "Model: " + r.model + " | " : "") + "Tokens: " + (r.tokens_in || 0) + " in, " + (r.tokens_out || 0) + " out"));
         A = await api("/api/admin/state");
       })}, "Save and test with the sample picture")),
     out);

@@ -20,6 +20,9 @@ from PIL import Image
 ART_DIR = Path(__file__).resolve().parent / "robot_art"
 POSES = ("wave", "cheer", "heart")
 THEMES = ("blue", "teal", "pink", "gold")
+# Robot look on the screen: 1 "head" = round robot head with antenna and visor; 2 "face" = face only (glowing eyes
+# and mouth on a dark screen, no head), like the shop PC robot.
+STYLES = ("head", "face")
 MAX_LINES = 40
 LINE_MIN, LINE_MAX = 2, 90
 

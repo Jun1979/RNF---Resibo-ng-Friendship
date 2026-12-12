@@ -416,6 +416,7 @@ class Booth:
                 "aifun_online": self.aifun_online(s),
                 "robot_idle": bool(s["robot_idle"]),
                 "robot_theme": s["robot_theme"],
+                "robot_style": s["robot_style"],
                 "robot_buddy": self.buddy_offered(s),
                 "buddy": self.buddy,
                 "buddy_lines": list(self.buddy_say) if self.buddy and self.state == "shoot" else [],
@@ -1102,7 +1103,7 @@ class Booth:
             self._log_vision(False, vision, [], self.vision_error)
             return []
         res = vision["result"]
-        self.vision_error = res.error if not res.lines else ""
+        self.vision_error = res.error if not res.lines else getattr(res, "note", "")
         self.counters.bump("vision_ok" if res.lines else "vision_fail")
         self.note_tokens(res)
         self._log_vision(bool(res.lines), vision, list(res.lines), res.error or ("" if res.lines else "nothing came back"), res)
