@@ -99,17 +99,7 @@ def color_receipt(printed: Image.Image, slots: list, photos: list, shift: int = 
             x, y, w, h = x * scale, y * scale, w * scale, h * scale
             mask = mask.resize((w, h), Image.LANCZOS) if mask is not None else None
         photo = usable[(idx + shift) % len(usable)]
-        tile = _tile_color(photo, w, h, mode)
-        extra = slot[7] if len(slot) > 7 else None
-        if extra and extra.get("cover"):                   # magazine cover: the words go back on top, in colour
-            import magazine
-            person = extra.get("person")
-            if person is not None:
-                person = ImageOps.fit(person.convert("L"), (w, h), Image.BILINEAR, centering=(0.5, 0.4))
-            tile = tile.convert("RGBA")
-            tile.alpha_composite(magazine.overlay(extra["cover"], w, h, person))
-            tile = tile.convert("RGB")
-        base.paste(tile, (x, y), mask)
+        base.paste(_tile_color(photo, w, h, mode), (x, y), mask)
     return base
 
 

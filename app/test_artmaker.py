@@ -37,7 +37,7 @@ def ctx(tmp_path):
 
 def stores(tmp_path):
     return {"background": BD.Store(tmp_path / "backgrounds"), "frame": PF.Store(tmp_path / "photoframes"),
-            "sticker": C.Store(tmp_path / "companions")}
+            "cover": PF.Store(tmp_path / "covers"), "sticker": C.Store(tmp_path / "companions")}
 
 
 def maker(tmp_path, **s_extra):
@@ -68,7 +68,7 @@ def test_idea_list_covers_every_kind_with_safe_store_names():
         assert M.check_prompt(desc) == desc                         # every built-in description passes its own check
         assert (key in ("green", "blue")) == (kind != "background")
     assert len({(c[0], c[2]) for c in M.CATALOG}) == len(M.CATALOG)
-    assert 36 <= sum(M.STARTER.values()) <= 44
+    assert 40 <= sum(M.STARTER.values()) <= 50
     assert all(M.STARTER[k] <= len(names[k]) for k in M.KINDS)
 
 
@@ -170,6 +170,47 @@ def test_cleanup_refuses_unusable_answers():
     raw, _ = M.finish("sticker", rgba, "green")
     out = Image.open(io.BytesIO(raw))
     assert np.asarray(out.getchannel("A")).max() == 255 and np.asarray(out.convert("RGB"))[out.height // 2, out.width // 2][1] > 150
+
+
+# ---------------------------------------------------------------- magazine covers
+def test_magazine_cover_ideas_and_prompt():
+    covers = [c for c in M.CATALOG if c[0] == "cover"]
+    assert len(covers) >= 10 and M.STARTER["cover"] <= len(covers) and {c[1] for c in covers} == {"Magazine covers"}
+    for _, _, name, desc, key in covers:
+        assert "'" in desc and key in ("green", "blue")          # each has its own made-up masthead in quotes
+    assert M.ASPECT["cover"] == "3:4" and M.OPENAI_SIZE["cover"] == "1024x1536"
+    f = M.full_prompt("cover", covers[0][3], "green")
+    assert covers[0][3] in f and "#00FF00" in f and "portrait 3:4" in f and "Spell every word exactly" in f
+    assert "No real magazine names" in f and "No people" in f and "Family-friendly" in f
+    assert "No text" not in f                                     # covers are the one kind that asks for words
+    with pytest.raises(ValueError):
+        M.full_prompt("cover", "a famous magazine with a real logo", "green")
+
+
+def test_test_service_cover_is_a_portrait_overlay_with_a_clear_middle():
+    for key in ("green", "blue"):
+        raw, ext = M.finish("cover", M.load_any(M.call_mock("cover", "Luxe Fashion", key)), key)
+        im = Image.open(io.BytesIO(raw))
+        assert ext == "png" and im.mode == "RGBA" and im.size == M.COVER_SIZE and len(raw) <= PF.MAX_BYTES
+        PF.check_png(raw)
+        a = np.asarray(im.getchannel("A"))
+        assert a[400:1100, 290:670].max() < 30                    # where the customer stands
+        assert a[:150, :].mean() > 200                            # the masthead is kept
+    im = Image.new("RGB", (600, 800), (0, 255, 0))                # the AI filled the middle: refused
+    ImageDraw.Draw(im).rectangle([60, 60, 540, 740], fill=(200, 40, 60))
+    with pytest.raises(M.ArtError, match="covered the middle of the cover"):
+        M.finish("cover", im, "green")
+
+
+def test_kept_cover_goes_to_the_cover_store(tmp_path):
+    mk, st = maker(tmp_path, aifun_provider="mock")
+    out = mk.start(items("Luxe Fashion", "Christmas Issue"))
+    assert out["done"] == 2 and not out["failed"]
+    w = {x["name"]: x["id"] for x in out["waiting"]}
+    assert mk.keep(w["Luxe Fashion"])["kept"] == "Luxe Fashion"
+    assert mk.keep(w["Christmas Issue"], "Noche 2026")["kept"] == "Noche 2026"
+    assert mk.stores["cover"].names() == ["Luxe Fashion", "Noche 2026"] and mk.stores["frame"].names() == []
+    assert mk.stores["cover"].load("Luxe Fashion").size == M.COVER_SIZE
 
 
 # ---------------------------------------------------------------- batch, review, keep

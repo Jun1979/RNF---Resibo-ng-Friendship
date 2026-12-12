@@ -35,7 +35,6 @@ import robot as robot_mod  # noqa: E402
 import coin as coin_mod  # noqa: E402
 import copy_share  # noqa: E402
 import event as event_mod  # noqa: E402
-import magazine as magazine_mod  # noqa: E402
 import humor as H  # noqa: E402
 import backdrops as backdrops_mod  # noqa: E402
 import printer as printer_mod  # noqa: E402
@@ -51,7 +50,7 @@ DONE_WIPE = 120
 MAX_ZOOM = 3.0                  # review screen: how far the customer can zoom a picture in
 AI_STATES = ("ai_scene", "ai_char", "ai_prop", "ai_consent", "ai_wait", "ai_fail")
 AI_FAIL_IDLE = 120          # the "AI did not work" screen waits at least this long for the customer to choose
-ACTIVE_STATES = ("mode", "template", "mag_name", "people", "shoot", "review") + AI_STATES      # coin credit is given back if the turn ends here
+ACTIVE_STATES = ("mode", "template", "people", "shoot", "review") + AI_STATES      # coin credit is given back if the turn ends here
 AI_NEXT = {"ai_scene": ("scene", "ai_char"), "ai_char": ("character", "ai_prop"), "ai_prop": ("prop", "ai_consent")}
 AI_BACK = {"ai_char": "ai_scene", "ai_prop": "ai_char", "ai_consent": "ai_prop"}
 
@@ -145,6 +144,7 @@ class Booth:
         self.backgrounds = backdrops_mod.Store(self.dir / "backgrounds")
         self.segmenter = segment_mod.Segmenter()
         self.pframes = photoframes_mod.Store(self.dir / "photoframes")
+        self.covers = photoframes_mod.Store(self.dir / "covers")      # magazine covers (Art maker or imported PNGs)
         self.picker = H.Picker(self.dir / "history.json")
         self.copy = copy_store or copy_share.CopyStore()
         self.preview = camera_mod.Preview(settings.get()["camera"]["source"], camera_opener)
@@ -197,7 +197,6 @@ class Booth:
         self.view = (1.0, 0.5, 0.5)     # friendship mode: (zoom, ox, oy)
         self.bg = "none"                # event mode: chosen background id ("none" = the real one)
         self.pframe = "none"            # event mode: the event frame laid on each photo ("none" = no frame)
-        self.cover = None               # magazine layouts: the words on this customer's cover (picked once, RAM only)
         self.strip_cache = None
         self.frame_i = 0                # event mode: which frame is being taken now
         self.companion = None           # name of the made-up companion stuck on a solo photo
@@ -402,7 +401,7 @@ class Booth:
                 "mode": self.mode,
                 "event_name": s["event_name"],
                 "templates": ([{"id": t["id"], "name": t["name"], "frames": t["frames"]}
-                               for t in event_mod.available(s["event_templates_off"])]
+                               for t in event_mod.available(self.templates_off(s))]
                               if self.state == "template" else []),
                 "template": (self.template or {}).get("id"),
                 "frames_total": len(self.frames),
@@ -445,14 +444,10 @@ class Booth:
                 out["bg_on"] = self.bg_enabled(s)
                 out["bg"] = self.bg
                 out["pf_on"] = self.pf_enabled(s)
+                out["magazine"] = self.is_magazine()
                 out["pf"] = self.pframe
                 out["smart_roast"] = False
                 out["copy_gif"] = True                 # the digital copy of a strip is a colour GIF of its photos
-                mag = bool(self.template) and self.template.get("style") == "magazine" and self.cover is not None
-                out["magazine"] = mag
-                out["cover_key"] = (format(abs(hash((self.cover["barcode"], self.cover["headline"],
-                                                     tuple(self.cover["lines"])))) % 10 ** 8, "x") if mag else "")
-                out["cover_ratio"] = magazine_mod.RATIO
             out["can_start"] = (not s["require_coin"]) or cs["credit"] >= s["price_pesos"]
             return out
 
@@ -661,7 +656,7 @@ class Booth:
                 tpl = event_mod.get(str(tid))
             except KeyError:
                 raise BoothError("Pick a layout") from None
-            if tpl not in event_mod.available(s["event_templates_off"]):
+            if tpl not in event_mod.available(self.templates_off(s)):
                 raise BoothError("That layout is not available")
             self.template = tpl
             self.frames = [None] * tpl["frames"]
@@ -673,43 +668,8 @@ class Booth:
             self.bg = self._start_bg(s)
             self.pframe = self._start_frame(s, tpl)
             self.frame_i = 0
-            self.cover = None
-            self.state = "shoot"
-            if tpl["style"] == "magazine":
-                self.cover = self._pick_cover(tpl, s)
-                if s["mag_ask_name"]:
-                    self.state = "mag_name"
-            self._touch()
-
-    def _pick_cover(self, tpl, s, name: str = "") -> dict:
-        title = s["event_name"] if s["mag_event_title"] else ""
-        return magazine_mod.pick_texts(tpl["cover"], s["mag_covers"], self.rng, name=name, event_title=title)
-
-    def set_cover_name(self, name=None):
-        """Magazine layouts: the customer typed a name for the cover headline, or tapped Skip (name None / empty).
-        The name is kept in RAM for this turn only."""
-        s = self.settings.get()
-        with self.lock:
-            if self.state != "mag_name" or not self.template or self.template["style"] != "magazine":
-                raise BoothError("Not now")
-            try:
-                clean = magazine_mod.clean_name(name)
-            except ValueError as e:
-                raise BoothError(str(e)) from None
-            if clean:
-                c = magazine_mod.get(self.template["cover"])
-                self.cover = dict(self.cover, kicker=c["kicker_name"], headline=clean.upper())
             self.state = "shoot"
             self._touch()
-
-    def cover_overlay(self, aspect) -> Image.Image | None:
-        """The cover words alone (see-through), laid over the live camera so the customer poses inside the cover."""
-        with self.lock:
-            cover = dict(self.cover) if self.cover else None
-        if cover is None:
-            return None
-        w = 600
-        return magazine_mod.overlay(cover, w, round(w * magazine_mod.RATIO))
 
     def buddy_offered(self, s=None) -> bool:
         """The solo screen offers the robot buddy (friendship photos only)."""
@@ -871,21 +831,46 @@ class Booth:
             return want
         return "none"
 
-    def pf_items(self, s=None) -> list:
+    def templates_off(self, s=None) -> list:
+        """Layouts the customer does not see: the owner's list, plus the Magazine cover layout while no cover is on."""
         s = s or self.settings.get()
+        off = list(s["event_templates_off"])
+        if not photoframes_mod.cover_items(self.covers, s["event_cover_off"]):
+            off.append(event_mod.MAGAZINE)
+        return off
+
+    def is_magazine(self, tpl=None) -> bool:
+        tpl = tpl if tpl is not None else self.template
+        return bool(tpl) and tpl.get("style") == "magazine"
+
+    def pf_store(self, tpl=None):
+        """Where the overlay of this layout comes from: the magazine covers, or the event frames."""
+        return self.covers if self.is_magazine(tpl) else self.pframes
+
+    def pf_items(self, s=None, tpl=None) -> list:
+        """What the customer may lay over the photos: the covers on a magazine layout, the event frames elsewhere."""
+        s = s or self.settings.get()
+        if self.is_magazine(tpl):
+            return photoframes_mod.cover_items(self.covers, s["event_cover_off"])
         return photoframes_mod.items(self.pframes, s["event_frame_off"], s["event_frame_text"])
 
     def pf_allowed(self, tpl=None) -> bool:
         """Sticker sheets are cut round / rounded, so a frame would be cut off: no frames there."""
         tpl = tpl if tpl is not None else self.template
-        return bool(tpl) and tpl.get("style") not in ("sticker", "magazine")   # a cover has its own words on top
+        return bool(tpl) and tpl.get("style") != "sticker"
 
     def pf_enabled(self, s=None) -> bool:
-        """The customer may change the frame of this strip (only when there is a frame to pick besides "No frame")."""
+        """The customer may change the frame of this strip (only when there is a frame to pick besides "No frame").
+        A magazine layout always lets the customer change the cover when there are two or more."""
         s = s or self.settings.get()
+        if self.is_magazine():
+            return len(self.pf_items(s)) > 1
         return bool(s["event_frame_pick"]) and self.pf_allowed() and len(self.pf_items(s)) > 1
 
     def _start_frame(self, s, tpl) -> str:
+        if self.is_magazine(tpl):                                     # a cover picked at random; the customer may change it
+            covers = [i for i, _ in self.pf_items(s, tpl)]
+            return self.rng.choice(covers) if covers else "none"
         want = s["event_frame"]
         if want != "none" and self.pf_allowed(tpl):
             ids = {i for i, _ in photoframes_mod.items(self.pframes, (), s["event_frame_text"])}   # used even if hidden from the picker
@@ -898,7 +883,7 @@ class Booth:
         if self.pframe == "none":
             return img
         s = s or self.settings.get()
-        return photoframes_mod.apply(img, self.pframe, self.pframes, s["event_frame_text"])
+        return photoframes_mod.apply(img, self.pframe, self.pf_store(), s["event_frame_text"])
 
     def _view(self, i, s=None):
         """Frame i as it goes on the strip: the customer's zoom / move, then the event frame."""
@@ -1170,8 +1155,7 @@ class Booth:
                 job = self._job
                 self.error = ""
                 self._touch()
-                strip = (self.template, [f.copy() for f in self.frames], None,
-                         dict(self.cover) if self.cover else None)
+                strip = (self.template, [f.copy() for f in self.frames])
                 photo = strip[1][0]
                 people = companion = kind = vision = None
             elif self.mode == "aifun" and self.state == "review" and self.photo is not None:
@@ -1218,15 +1202,12 @@ class Booth:
         try:
             if strip is not None:
                 tpl, photos = strip[0], strip[1]
-                tagline = strip[2] if len(strip) > 2 and strip[2] is not None else s["event_tagline"]
-                cover = strip[3] if len(strip) > 3 else None
-                person = self._cover_person(photos[0], s) if cover and photos else None
+                tagline = strip[2] if len(strip) > 2 else s["event_tagline"]
                 self.counters.take_number()
                 slots: list = []
                 img = event_mod.render_strip(tpl, photos, dt.datetime.now(), name=s["event_name"] or s["business_name"],
                                              tagline=tagline, footer=s["event_footer"],
-                                             width=s["paper_width"], look=self.look(), brand=self.brand(), slots=slots,
-                                             cover=cover, person=person)
+                                             width=s["paper_width"], look=self.look(), brand=self.brand(), slots=slots)
             else:
                 try:
                     pool = H.load_pool(custom=self.humor, theme=s["theme"] or None)
@@ -1363,28 +1344,11 @@ class Booth:
             return None
         return f"http://{s['hotspot_ip']}:{s['copy_port']}/c/{self.token}"
 
-    def _cover_person(self, photo, s):
-        """Magazine covers: the person's cut-out, so the head can stand in front of the masthead (owner's switch).
-        Any problem = no cut-out: the cover still prints, with the masthead behind nothing."""
-        if not s["mag_cutout"]:
-            return None
-        try:
-            if s["event_cut"] != "green" and not self.segmenter.available():
-                return None
-            return self._cutout(photo, s)[1]
-        except Exception:                                  # noqa: BLE001
-            return None
-
     def frame_image(self, i: int):
-        """Frame i for the review screen. A magazine cover shows the whole cover in colour."""
         with self.lock:
             if self.mode != "event" or not (0 <= i < len(self.frames)) or self.frames[i] is None:
                 return None
-            img = self.frames[i].copy()
-            cover = dict(self.cover) if self.cover and self.template and self.template["style"] == "magazine" else None
-        if cover:
-            return magazine_mod.cover_color(img, cover, 600)
-        return img
+            return self.frames[i].copy()
 
     def sim_receipt_png(self):
         with self.lock:

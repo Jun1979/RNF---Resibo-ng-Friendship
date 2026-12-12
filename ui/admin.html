@@ -358,7 +358,9 @@ function renderArt() {
         (it.edited || (artEdits[k] != null && artEdits[k] !== it.default)) ? h("button", {class: "ghost", style: "margin-top:4px;padding:4px 10px;font-size:12px",
           onclick: () => run(async () => { delete artEdits[k]; ART = await api("/api/admin/art/reset", {kind: it.kind, name: it.name}); renderArt(); }, "Description reset")}, "Back to the built-in words") : "")));
   }
-  const list = card(ART.kinds[artKind], tabs, quick, h("p", {class: "hint"}, "Tick the ideas to make. You can change each description; the technical words (plain background, no text, family-friendly) are always added."), ...rows);
+  const list = card(ART.kinds[artKind], tabs, quick, h("p", {class: "hint"}, artKind === "cover"
+    ? "Tick the covers to make. Each description names a made-up magazine and its cover lines; change the words in quotes to your own (for example your event name). The technical words (portrait shape, empty middle for the person, plain background, family-friendly) are always added. AI pictures can misspell, so check every word before you Keep a cover."
+    : "Tick the ideas to make. You can change each description; the technical words (plain background, no text, family-friendly) are always added."), ...rows);
 
   // cost and confirm
   const n = artPick.size;
@@ -403,7 +405,7 @@ function fillArtLive(live) {
     st.busy ? h("button", {class: "ghost", onclick: () => run(async () => { ART.status = await api("/api/admin/art/stop", {}); artSig = ""; fillArtLive(live); }, "Stopped: the pictures already asked for still arrive")}, "Stop") : ""));
   if (st.failed.length) kids.push(card("Not made", ...st.failed.map(f => h("p", {class: "hint"}, f.name + ": " + f.error))));
   const tiles = st.waiting.map(w => {
-    const img = h("img", {alt: w.name, style: "width:200px;height:150px;object-fit:contain;border-radius:8px;" + CHECKER});
+    const img = h("img", {alt: w.name, style: (w.kind === "cover" ? "width:180px;height:240px;" : "width:200px;height:150px;") + "object-fit:contain;border-radius:8px;" + CHECKER});
     const cached = artThumbs.get(w.id);
     if (cached) img.src = cached; else loadBlob("/api/admin/art/" + w.id + ".png").then(u => { artThumbs.set(w.id, u); img.src = u; }).catch(() => {});
     const nm = h("input", {type: "text", maxlength: 24, value: artNames[w.id] ?? w.name, style: "width:100%"});
@@ -447,7 +449,7 @@ function nameFromFile(fn) {
 }
 /* add many pictures at once (files picked one by one, or a whole folder): each gets its file's name */
 async function importMany(files, kind) {
-  const isFrame = kind === "pframe";
+  const isFrame = kind === "pframe" || kind === "cover";
   const list = [...files].filter(f => (isFrame ? /\.(png|webp)$/i : /\.(png|jpe?g|webp)$/i).test(f.name)).slice(0, 40);
   if (!list.length) return toast(isFrame ? "No PNG frames found there" : "No pictures found there", "bad");
   let ok = 0; const bad = [];
@@ -467,7 +469,7 @@ async function importMany(files, kind) {
   toast(ok + " added" + (bad.length ? ". Skipped " + bad.length + ": " + bad.slice(0, 2).join("; ") : ""), bad.length ? "bad" : "ok");
 }
 function importButtons(kind, nameBox, maxW, maxH) {
-  const accept = kind === "pframe" ? "image/png,image/webp" : "image/png,image/jpeg,image/webp";
+  const accept = kind === "pframe" || kind === "cover" ? "image/png,image/webp" : "image/png,image/jpeg,image/webp";
   const one = h("input", {type: "file", accept, hidden: true});
   const many = h("input", {type: "file", accept, multiple: true, hidden: true});
   const folder = h("input", {type: "file", multiple: true, webkitdirectory: true, hidden: true});
@@ -489,7 +491,7 @@ function pickTiles(groups, offList, thumbUrl, removePath) {
   const tiles = [];
   const tile = (id, name, own) => {
     const box = h("input", {type: "checkbox", class: "sw", checked: !offSet.has(name), "aria-label": name});
-    const img = h("img", {alt: name, style: "width:96px;height:72px;object-fit:cover;background:#eef2f7;border-radius:8px"});
+    const img = h("img", {alt: name, style: (id.startsWith("m:") ? "width:72px;height:96px" : "width:96px;height:72px") + ";object-fit:cover;background:#eef2f7;border-radius:8px"});
     loadBlob(thumbUrl(id)).then(u => img.src = u).catch(() => {});
     tiles.push({name, box});
     return h("label", {style: "display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border:1px solid var(--line);border-radius:10px;width:112px;font-size:12px;text-align:center;cursor:pointer;position:relative"},
@@ -610,6 +612,23 @@ function frameControls(st) {
   return {el, patch: () => ({event_frame: start.get(), event_frame_pick: pick.get(), event_frame_text: text.get(), event_frame_off: tiles.off()})};
 }
 
+function coverControls(st) {
+  const cv = A.covers || {own: []};
+  const tiles = pickTiles([{title: "Your magazine covers", names: cv.own, prefix: "m:", own: true}], st.event_cover_off,
+    id => "/api/admin/pframe/" + encodeURIComponent(id) + ".png", "/api/admin/cover/remove");
+  const nameBox = fText("Name of your own cover (empty = the file's name)", "", {max: 24, ph: "e.g. Debut cover"});
+  const el = h("div", {},
+    h("div", {class: "grp"}, "Magazine covers"),
+    h("p", {class: "hint"}, "The \"Magazine cover\" layout puts the customer on the cover of a magazine: one portrait photo with your cover's masthead and cover lines on top. "
+      + "The customer sees the cover live while posing and can change it. A random cover is used first. "
+      + (cv.own.length ? "Check = customers can pick it."
+        : "No covers yet, so customers do not see the Magazine cover layout. Make them with the Art maker (hidden screen, Ctrl+Shift+Alt+S, Magazine covers tab), or add your own PNG below.")),
+    tiles.el, nameBox.el,
+    importButtons("cover", nameBox, 1400, 1400),
+    h("p", {class: "hint"}, "Your own covers must be portrait PNG pictures (3:4 is best) with a see-through middle where the person shows. AI covers can misspell words, so check every word before you Keep one."));
+  return {el, patch: () => ({event_cover_off: tiles.off()})};
+}
+
 function eventCard() {
   const st = A.settings;
   const lockNames = {friendship: "Friendship Receipt only", event: "Event type only", both: "Both types"};
@@ -622,6 +641,7 @@ function eventCard() {
   const off = new Set(st.event_templates_off || []);
   const bgSection = bgControls(st);
   const pfSection = frameControls(st);
+  const cvSection = coverControls(st);
   const tpls = (A.event_templates || []).map(t => ({t, c: fChk(t.name + " (" + t.frames + (t.frames === 1 ? " photo)" : " photos)"), !off.has(t.id))}));
   return card("Booth type and event strips",
     ed.el,
@@ -631,66 +651,13 @@ function eventCard() {
     ...tpls.map(x => x.c.el),
     bgSection.el,
     pfSection.el,
+    cvSection.el,
     h("div", {class: "ctrl"}, h("button", {class: "primary", onclick: () => {
       const offNow = tpls.filter(x => !x.c.get()).map(x => x.t.id);
       if (offNow.length >= tpls.length) { toast("Keep at least one layout on", "bad"); return; }
       saveSettings({edition: ed.get(), event_name: nm.get(), event_tagline: tg.get(), event_footer: ft.get(), event_templates_off: offNow,
-        ...bgSection.patch(), ...pfSection.patch()});
+        ...bgSection.patch(), ...pfSection.patch(), ...cvSection.patch()});
     }}, "Save")));
-}
-
-/* ---------- Magazine covers: the words on each made-up magazine (empty = the built-in words) ---------- */
-let magPick = null;
-function magazineCard() {
-  const st = A.settings, M = A.magazine || {covers: [], limits: {}, price: "PRICELESS"}, L = M.limits || {};
-  if (!M.covers.length) return "";
-  const draft = JSON.parse(JSON.stringify(st.mag_covers || {}));
-  magPick = magPick && M.covers.some(c => c.id === magPick) ? magPick : M.covers[0].id;
-  const pick = fSel("Cover to change", magPick, M.covers.map(c => [c.id, c.name + " (" + c.masthead + ")"]));
-  const mast = h("input", {type: "text", maxlength: L.masthead || 16, autocomplete: "off"});
-  const issue = h("input", {type: "text", maxlength: L.issue || 24, autocomplete: "off", placeholder: "Empty = this month and year, e.g. DECEMBER 2026"});
-  const price = h("input", {type: "text", maxlength: L.price || 14, autocomplete: "off", placeholder: M.price});
-  const lines = h("textarea", {rows: 7, maxlength: 2000, style: "width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px"});
-  const img = h("img", {alt: "Sample cover", style: "max-width:260px;width:100%;border-radius:6px;display:none;margin-top:8px"});
-  const cur = () => M.covers.find(c => c.id === magPick);
-  const load = () => {
-    const d = draft[magPick] || {}, c = cur();
-    mast.value = d.masthead || ""; mast.placeholder = c.masthead;
-    issue.value = d.issue || ""; price.value = d.price || "";
-    lines.value = d.lines || ""; lines.placeholder = c.lines.join("\n");
-    img.style.display = "none";
-  };
-  const keep = () => {
-    const e = {};
-    if (mast.value.trim()) e.masthead = mast.value.trim();
-    if (issue.value.trim()) e.issue = issue.value.trim();
-    if (price.value.trim()) e.price = price.value.trim();
-    if (lines.value.trim()) e.lines = lines.value.trim();
-    if (Object.keys(e).length) draft[magPick] = e; else delete draft[magPick];
-  };
-  pick.sel.addEventListener("change", () => { keep(); magPick = pick.get(); load(); });
-  load();
-  const ask = fChk("Ask the customer for a name for the big cover headline (they can tap Skip)", st.mag_ask_name);
-  const evt = fChk("Put the event name under the magazine title (from the event name above)", st.mag_event_title);
-  const cut = fChk("Let the person stand in front of the magazine title (uses the background cut-out; try it on your camera first)", st.mag_cutout);
-  return card("Magazine covers",
-    h("p", {class: "hint"}, "The \"Magazine:\" layouts print the customer as the cover of a made-up magazine: big title, cover lines, issue date, price and barcode. The magazine names are invented, not real brands. Turn each one on or off in the layout list above. Leave a box empty to use the built-in words. Cover lines are picked at random for each customer, 3 or 4 at a time."),
-    pick.el,
-    h("div", {}, h("label", {class: "f"}, "Magazine title (up to " + (L.masthead || 16) + " letters)"), mast),
-    h("div", {}, h("label", {class: "f"}, "Cover lines, one per line (at least 3, up to " + (L.lines || 30) + "; each up to " + (L.line || 44) + " letters)"), lines),
-    h("div", {}, h("label", {class: "f"}, "Issue line ({month} and {year} are filled in for you)"), issue),
-    h("div", {}, h("label", {class: "f"}, "Price box"), price),
-    ask.el, evt.el, cut.el,
-    h("div", {class: "ctrl"},
-      h("button", {class: "ghost", onclick: () => run(async () => {
-        keep();
-        const r = await api("/api/admin/magazine/preview", {id: magPick, cover: draft[magPick] || {}, event_title: evt.get()});
-        img.src = r.image; img.style.display = "block";
-      })}, "Show sample cover"),
-      h("button", {class: "ghost", onclick: () => { delete draft[magPick]; load(); toast("Built-in words back for this cover. Tap Save to keep it.", "ok"); }}, "Use built-in words"),
-      h("button", {class: "primary", onclick: () => { keep(); saveSettings({mag_covers: draft, mag_ask_name: ask.get(), mag_event_title: evt.get(), mag_cutout: cut.get()}); }}, "Save")),
-    img,
-    h("p", {class: "hint"}, "The sample uses a plain stand-in picture. Real covers use the customer's photo, and the thermal printer prints them in black and white."));
 }
 
 /* ---------- Smart roast credit meter (shown first, like a prepaid load / electric bill) ---------- */
@@ -836,7 +803,6 @@ function bizView() {
   return h("div", {},
     meterCard(),
     eventCard(),
-    magazineCard(),
     card("Shop details", name.el, mode.el,
       h("label", {class: "f"}, "Logo (printed at the top of every receipt)"),
       h("div", {class: "logoBox"}, logoImg, h("button", {class: "ghost", onclick: () => file.click()}, "Browse for logo…"),

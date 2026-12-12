@@ -6,6 +6,10 @@ photo. The only built-in one is "Words Only": the owner's own words (Admin > Eve
 each photo, with no drawing. There are no drawn frames and no picture files to ship.
 
 Ids: "none", "g:Words Only", "o:<name>" the owner's.
+
+Magazine covers (the "Magazine cover" layout) use the same see-through overlay idea, kept in their own folder
+(data/covers, a second Store): portrait PNGs with the masthead and cover lines around a see-through middle, made with
+the Art maker or imported. Their ids are "m:<name>" so they never mix with event frames.
 """
 from __future__ import annotations
 
@@ -79,6 +83,7 @@ def _words(img, d, w, h, m, cap):
 # name -> (draw function, words used when the owner has typed none, group)
 BUILTIN = {WORDS: (_words, "", "Plain")}
 OWN_GROUP = "Frames"         # the owner's own frames
+COVER_GROUP = "Magazine covers"
 
 
 def caption_for(name: str, text: str = "") -> str:
@@ -182,10 +187,18 @@ def items(store: Store | None, off=(), text: str = "") -> list[tuple[str, str]]:
     return out
 
 
+def cover_items(store: Store | None, off=()) -> list[tuple[str, str]]:
+    """[(id, name)] of the magazine covers customers may pick (no "No frame": a cover layout always has a cover)."""
+    off = set(off)
+    return [("m:" + n, n) for n in (store.names() if store is not None else []) if n not in off]
+
+
 def group_of(fid: str) -> str:
     kind, _, name = fid.partition(":")
     if kind == "o":
         return OWN_GROUP
+    if kind == "m":
+        return COVER_GROUP
     return BUILTIN[name][2] if name in BUILTIN else "Plain"
 
 
@@ -198,12 +211,12 @@ def render(fid: str, size: tuple[int, int], store: Store | None = None, text: st
     if kind == "g" and name in BUILTIN:
         key = ("g", name, size, caption_for(name, text))
         make = lambda: draw_builtin(name, size, text)          # noqa: E731
-    elif kind == "o" and store is not None and name in store.names():
+    elif kind in ("o", "m") and store is not None and name in store.names():
         try:
             stamp = (store.dir / (name + ".png")).stat().st_mtime_ns
         except OSError:
             stamp = 0
-        key = ("o", str(store.dir), name, stamp, size)
+        key = (kind, str(store.dir), name, stamp, size)
         make = lambda: store.load(name).resize(size, Image.LANCZOS)   # noqa: E731
     else:
         raise LookupError("no such frame")
@@ -240,8 +253,13 @@ def thumb(fid: str, store: Store | None = None, size=(240, 180), text: str = "")
     wall = np.array((236, 240, 246), np.float32) * (1 - t) + np.array((196, 204, 218), np.float32) * t
     img = Image.fromarray(np.repeat(wall, w, axis=1).astype(np.uint8), "RGB")
     d = ImageDraw.Draw(img)
-    d.ellipse([w * .4, h * .24, w * .6, h * .56], fill=(150, 160, 180))
-    d.rounded_rectangle([w * .26, h * .58, w * .74, h * 1.15], radius=int(w * .1), fill=(150, 160, 180))
+    if h > w:                                     # portrait (magazine cover): a round head, shoulders lower down
+        r = w * .17
+        d.ellipse([w / 2 - r, h * .36 - r * 1.2, w / 2 + r, h * .36 + r * 1.2], fill=(150, 160, 180))
+        d.rounded_rectangle([w * .18, h * .55, w * .82, h * 1.15], radius=int(w * .14), fill=(150, 160, 180))
+    else:
+        d.ellipse([w * .4, h * .24, w * .6, h * .56], fill=(150, 160, 180))
+        d.rounded_rectangle([w * .26, h * .58, w * .74, h * 1.15], radius=int(w * .1), fill=(150, 160, 180))
     if fid == "none":
         return img
     return apply(img, fid, store, text)

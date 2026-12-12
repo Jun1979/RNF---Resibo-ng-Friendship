@@ -162,18 +162,6 @@ body.robotdemo #robotDemo{display:flex}
 body.portrait .modes{flex-direction:column}
 .strip .modes{flex-direction:column;gap:1.6vmin;max-width:100%}
 .strip .modes .btn{min-height:14vmin}
-/* magazine cover: the customer's name for the cover headline (on-screen keys, no typing on a real keyboard) */
-#magName{gap:2vmin}
-#mnBox{min-width:60%;min-height:11vmin;padding:1.4vmin 3vmin;border-radius:var(--r);background:var(--paper);
-  box-shadow:inset 0 0 0 .4vmin var(--line);font-size:clamp(24px,6vmin,54px);font-weight:800;letter-spacing:.02em;
-  display:flex;align-items:center;justify-content:center;color:var(--ink)}
-#mnBox:empty::before{content:"Your name";color:var(--line)}
-.keys{display:flex;flex-direction:column;gap:1.2vmin;align-items:center}
-.keys div{display:flex;gap:1.2vmin}
-.keys button{appearance:none;border:0;font:inherit;font-weight:700;font-size:clamp(16px,3.6vmin,32px);color:var(--ink);
-  background:var(--paper);box-shadow:inset 0 0 0 .3vmin var(--line);border-radius:1.4vmin;min-width:7.6vmin;height:8.4vmin;padding:0 1.4vmin;cursor:pointer}
-.keys button:active{background:#EDF1F6;transform:scale(.96)}
-.keys button.wide{min-width:30vmin}
 .tpls{display:flex;gap:2.4vmin;overflow-x:auto;max-width:100%;padding:1vmin 1vmin 2vmin;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
 .tpl{flex:none;scroll-snap-align:center;background:#fff;border:.5vmin solid var(--line,#d3dce8);border-radius:2vmin;padding:1.4vmin;
   display:flex;flex-direction:column;align-items:center;gap:.8vmin;font:inherit;color:var(--ink,#10213d);cursor:pointer}
@@ -250,6 +238,7 @@ body.portrait .people{grid-template-columns:repeat(2,1fr)}
 #tray .tab.on{background:var(--blue);color:#fff}
 #tray .items.big .it{width:21vmin;font-size:clamp(13px,2.3vmin,21px);font-weight:700;padding:1.2vmin}
 #tray .items.big .it img{width:19vmin;height:14.2vmin;object-fit:cover;border-radius:1vmin;background:#e9eef5}
+#tray .items.big.tall .it img{width:15vmin;height:20vmin}
 #tray .pager{display:flex;align-items:center;justify-content:center;gap:2.4vmin;font-weight:700;font-size:clamp(14px,2.6vmin,24px)}
 #tray .pager .btn{min-width:24vmin;min-height:8vmin;padding:1vmin 3vmin;font-size:clamp(15px,2.8vmin,26px)}
 #tray{position:absolute;inset:0;z-index:20;display:none;align-items:flex-end;justify-content:center;background:rgba(8,20,38,.5)}
@@ -467,17 +456,6 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
     <div class="tpls" id="tpls"></div>
   </section>
 
-  <section class="screen col hasSteps" id="magName">
-    <h2>Put your name on the cover?</h2>
-    <p class="small">It goes on the cover in big letters. It is not saved after your turn.</p>
-    <div id="mnBox"></div>
-    <div class="keys" id="mnKeys"></div>
-    <div class="row">
-      <button class="btn ghost" id="mnSkip">Skip</button>
-      <button class="btn" id="mnDone" disabled>Put it on the cover</button>
-    </div>
-  </section>
-
   <section class="screen col hasSteps" id="people">
     <h2>Who is in the photo?</h2>
     <p class="small">So the messages on your receipt fit you</p>
@@ -673,7 +651,7 @@ function show(name){
   document.querySelectorAll(".screen").forEach(e => e.classList.toggle("on", e.id === name));
   shown = name;
   robotSync();
-  const STEP = {notice:0, mode:1, template:1, magName:1, people:1, solo:1, aipick:1, aiconsent:1, shoot:2, aiwait:3, aifail:3, review:3, printing:4, done:4, copy:4}[name] || 0;
+  const STEP = {notice:0, mode:1, template:1, people:1, solo:1, aipick:1, aiconsent:1, shoot:2, aiwait:3, aifail:3, review:3, printing:4, done:4, copy:4}[name] || 0;
   document.body.dataset.step = STEP;
   document.querySelectorAll("#steps li").forEach((li, i) => { li.classList.toggle("done", i + 1 < STEP); li.classList.toggle("cur", i + 1 === STEP); });
   if (name === "shoot"){ $("cam").classList.toggle("mirror", !!(S && S.mirror)); $("cam").src = "/camera.mjpg?t=" + Date.now(); $("camProblem").classList.remove("on"); camWatch(); }
@@ -762,6 +740,7 @@ function render(){
   $("aiAgainBtn").textContent = "New AI picture" + (S.ai && S.ai.tries_left > 1 ? " (" + S.ai.tries_left + ")" : "");
   $("bgBtn2").style.display = S.mode === "event" && S.bg_on && S.state === "review" ? "" : "none";
   $("pfBtn2").style.display = S.mode === "event" && S.pf_on && S.state === "review" ? "" : "none";
+  $("pfBtn2").textContent = S.magazine ? "Change cover" : "Change frame";
   $("retakeLeft").textContent = S.retakes_left > 1 ? "(" + S.retakes_left + ")" : "";
   $("copyBtn").style.display = S.copy_enabled ? "" : "none";
   $("copyBtn").textContent = "Get your colored copy on your phone";
@@ -788,7 +767,6 @@ function render(){
       else show(soloPick ? "solo" : "people");
       break;
     case "ai_char": case "ai_prop": buildAiPick(); show("aipick"); break;
-    case "mag_name": if (shown !== "magName"){ mnText = ""; mnDraw(); } show("magName"); break;
     case "ai_consent": {
       const box = $("aiConsentText"), sig = JSON.stringify(S.ai.consent);
       if (box.dataset.sig !== sig){ box.dataset.sig = sig; box.replaceChildren(...S.ai.consent.map(t => { const p = document.createElement("p"); p.textContent = t; return p; })); }
@@ -849,11 +827,7 @@ function placeGuide(){
   if (fa > ar){ h = r.w / fa; y = r.y + (r.h - h) * 0.4; }          // 0.4 = same vertical bias as the print crop
   else { w = r.h * fa; x = r.x + (r.w - w) / 2; }
   const box = "left:" + x + "px;top:" + y + "px;width:" + w + "px;height:" + h + "px";
-  if (S.magazine && S.cover_key){                                     // magazine: the cover words over the live picture
-    const src = "/api/kiosk/cover_live.png?k=" + S.cover_key;
-    if (pf.dataset.src !== src){ pf.dataset.src = src; pf.src = src; }
-    pf.style.cssText = "display:block;" + box;
-  } else if (S.pf && S.pf !== "none"){                                // the event frame, laid over the live picture
+  if (S.pf && S.pf !== "none"){                                       // the event frame, laid over the live picture
     const src = "/api/kiosk/pframe_live/" + encodeURIComponent(S.pf) + ".png?a=" + fa.toFixed(4);
     if (pf.dataset.src !== src){ pf.dataset.src = src; pf.src = src; }
     pf.style.cssText = "display:block;" + box;
@@ -962,6 +936,7 @@ function updateStkUi(){
   $("addStk").style.display = on && !counting && stk.length < (S.mode === "event" ? 12 : 6) ? "" : "none";
   $("bgBtn").style.display = S && S.mode === "event" && S.bg_on && !counting ? "" : "none";
   $("pfBtn").style.display = S && S.mode === "event" && S.pf_on && !counting ? "" : "none";
+  if (S) $("pfBtn").textContent = S.magazine ? "Cover" : "Frame";
   const bud = S && S.buddy && S.mode === "friendship";
   $("buddyBtn").style.display = bud && !counting && !buddyStk() ? "" : "none";
   $("buddyBtn").style.top = $("addStk").style.display === "" ? "10vmin" : "2.5vmin";
@@ -1053,7 +1028,7 @@ function drawPicker(){
   const list = p.groups.length > 1 ? p.items.filter(it => it.group === p.tab) : p.items;
   const pages = Math.max(1, Math.ceil(list.length / PICK_PAGE));
   p.page = Math.min(Math.max(0, p.page), pages - 1);
-  const box = document.createElement("div"); box.className = "items big";
+  const box = document.createElement("div"); box.className = "items big" + (p.tall ? " tall" : "");
   list.slice(p.page * PICK_PAGE, (p.page + 1) * PICK_PAGE).forEach(it => {
     const b = document.createElement("button"); b.className = "it" + (it.id === p.current ? " cur" : ""); b.type = "button";
     const im = new Image(); im.src = p.src(it); im.alt = ""; im.draggable = false; im.loading = "lazy";
@@ -1087,7 +1062,8 @@ $("bgBtn").onclick = pickBackground; $("bgBtn2").onclick = pickBackground;
 async function pickFrame(){
   let j; try { j = await api("/api/kiosk/frames"); } catch (e) { banner(e.message); return; }
   if (!j.enabled) return;
-  openPicker({title: "Pick a frame", items: j.items, groups: j.groups || [], current: j.current,
+  openPicker({title: j.magazine ? "Pick a magazine cover" : "Pick a frame", tall: !!j.magazine,
+    items: j.items, groups: j.groups || [], current: j.current,
     startTab: j.current === "none" ? (j.groups || [])[0] : null,       // no frame yet: show the event frames first
     src: it => "/api/kiosk/pframe/" + encodeURIComponent(it.id) + ".png", onPick: it => act("pframe", {id: it.id})});
 }
@@ -1115,23 +1091,6 @@ function camWatch(){
 $("camRetry").onclick = () => { $("cam").src = "/camera.mjpg?t=" + Date.now(); camWatch(); };
 $("camAdmin").onclick = () => { location.href = "/admin"; };
 /*ENDCAMWATCH*/
-/* ---- magazine cover: name keys ---- */
-let mnText = "";
-const MN_MAX = 20;
-function mnDraw(){ $("mnBox").textContent = mnText; $("mnDone").disabled = !mnText.trim(); }
-(function(){
-  const rows = ["QWERTYUIOP", "ASDFGHJKL\u00d1", "ZXCVBNM'-&"];
-  const box = $("mnKeys");
-  const key = (label, fn, cls) => { const b = document.createElement("button"); b.textContent = label; if (cls) b.className = cls; b.onclick = () => { fn(); mnDraw(); act2ping(); }; return b; };
-  rows.forEach(r => { const d = document.createElement("div"); [...r].forEach(ch => d.append(key(ch, () => { if (mnText.length < MN_MAX) mnText += ch; }))); box.append(d); });
-  const last = document.createElement("div");
-  last.append(key("Space", () => { if (mnText && !mnText.endsWith(" ") && mnText.length < MN_MAX) mnText += " "; }, "wide"),
-              key("\u232b Delete", () => { mnText = mnText.slice(0, -1); }));
-  box.append(last);
-})();
-$("mnSkip").onclick = () => act("mag_name", {skip: true});
-$("mnDone").onclick = () => act("mag_name", {name: mnText.trim()});
-
 $("backBtn").onclick = async () => { counting = false; clearTimeout(camT); await act("end"); };
 $("snapBtn").onclick = () => { $("snapBtn").style.display = "none"; startCountdown(); };
 
@@ -1155,8 +1114,7 @@ function evShoot(first){
   if (evKey === key) return;
   evKey = key; counting = false; clearTimeout(evT);
   const label = "Photo " + (S.frame_i + 1) + " of " + S.frames_total;
-  $("shootTip").textContent = S.magazine ? "Strike a cover pose! Keep your face below the big title"
-    : label + " - fit inside the frame and smile!"; $("shootTip").style.opacity = 1;
+  $("shootTip").textContent = label + " - fit inside the frame and smile!"; $("shootTip").style.opacity = 1;
   $("stk").classList.remove("locked"); updateStkUi();
   const manual = S.snap_mode === "tap" && S.frames_done === 0;          // only the first photo waits for a tap
   $("snapBtn").style.display = manual ? "" : "none";
@@ -1259,7 +1217,7 @@ let evSig = "";
 function buildEvFrames(){
   if (S.mode !== "event") return;
   const box = $("evFrames");
-  const sig = S.frame_ready.join(",") + "|" + S.retakes_left + "|" + S.bg + "|" + S.pf + "|" + (S.cover_key || "") + "|" + JSON.stringify(S.frame_views || []);
+  const sig = S.frame_ready.join(",") + "|" + S.retakes_left + "|" + S.bg + "|" + S.pf + "|" + JSON.stringify(S.frame_views || []);
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
   box.replaceChildren(...S.frame_ready.map((ok, i) => {

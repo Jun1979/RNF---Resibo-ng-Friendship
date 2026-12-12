@@ -191,7 +191,7 @@ class App:
         self.exit_fn = os._exit             # tests replace this
         self.robot_tune_sens = 50           # sensitivity on the owner's slider while the live preview is open
         b = self.booth
-        self.art = artmaker.Maker({"background": b.backgrounds, "frame": b.pframes, "sticker": b.companions},
+        self.art = artmaker.Maker({"background": b.backgrounds, "frame": b.pframes, "cover": b.covers, "sticker": b.companions},
                                   self.settings.get, lambda prov: b.aifun_key.get(prov),
                                   base_url_fn=lambda: b.aifun_base_url, models_fn=lambda: list(b.aifun_openai_models),
                                   log=b.aifun_log, sync=sync_print)
@@ -303,15 +303,29 @@ class App:
         return buf.getvalue()
 
     def template_png(self, tid: str) -> bytes:
-        """Small picture of an event template for the selector screen (cached; no customer data)."""
+        """Small picture of an event template for the selector screen (cached; no customer data).
+        The Magazine cover layout shows the first cover on a sample person (redrawn when the covers change)."""
         import event as E
         cache = self.__dict__.setdefault("_tpl_png", {})
-        if tid not in cache:
-            tpl = E.get(tid)                      # KeyError -> 404
+        tpl = E.get(tid)                          # KeyError -> 404
+        photo, key = None, tid
+        if tpl["style"] == "magazine":
+            b = self.booth
+            covers = photoframes_mod.cover_items(b.covers, self.settings.get()["event_cover_off"])
+            if covers:
+                cid = covers[0][0]
+                try:
+                    stamp = (b.covers.dir / (covers[0][1] + ".png")).stat().st_mtime_ns
+                except OSError:
+                    stamp = 0
+                key = (tid, cid, stamp)
+                if key not in cache:
+                    photo = photoframes_mod.thumb(cid, b.covers, (300, 400))
+        if key not in cache:
             buf = io.BytesIO()
-            E.thumbnail(tpl, 384).save(buf, "PNG")
-            cache[tid] = buf.getvalue()
-        return cache[tid]
+            E.thumbnail(tpl, 384, photo).save(buf, "PNG")
+            cache[key] = buf.getvalue()
+        return cache[key]
 
     def backgrounds_list(self) -> dict:
         s = self.settings.get()
@@ -332,13 +346,23 @@ class App:
         s = self.settings.get()
         b = self.booth
         items = [{"id": i, "name": n, "group": photoframes_mod.group_of(i) if i != "none" else "Plain"} for i, n in b.pf_items(s)]
-        order = [g for g in (photoframes_mod.OWN_GROUP, "Plain") if any(it["group"] == g for it in items)]
-        return {"enabled": b.pf_enabled(s), "current": b.pframe, "items": items, "groups": order}
+        order = [g for g in (photoframes_mod.COVER_GROUP, photoframes_mod.OWN_GROUP, "Plain") if any(it["group"] == g for it in items)]
+        return {"enabled": b.pf_enabled(s), "current": b.pframe, "items": items, "groups": order,
+                "magazine": b.is_magazine()}
 
     def frame_png(self, fid: str, admin: bool = False) -> bytes:
+        """Picker thumbnail of an event frame ("o:" / "g:") or a magazine cover ("m:", portrait)."""
         b = self.booth
         s = self.settings.get()
-        if fid not in {i for i, _ in (photoframes_mod.items(b.pframes, (), s["event_frame_text"]) if admin else b.pf_items(s))}:
+        if fid.startswith("m:"):
+            ok = photoframes_mod.cover_items(b.covers, ()) if admin else (b.pf_items(s) if b.is_magazine() else [])
+            if fid not in {i for i, _ in ok}:
+                raise LookupError("no such cover")
+            buf = io.BytesIO()
+            photoframes_mod.thumb(fid, b.covers, (180, 240)).save(buf, "PNG")
+            return buf.getvalue()
+        if fid not in {i for i, _ in (photoframes_mod.items(b.pframes, (), s["event_frame_text"]) if admin
+                                      else [] if b.is_magazine() else b.pf_items(s))}:
             raise LookupError("no such frame")
         buf = io.BytesIO()
         photoframes_mod.thumb(fid, b.pframes, (240, 180), s["event_frame_text"]).save(buf, "PNG")
@@ -357,35 +381,10 @@ class App:
         if not 0.3 <= a <= 3.5:
             raise LookupError("bad shape")
         w, h = (720, max(8, int(720 / a))) if a >= 1 else (max(8, int(720 * a)), 720)
-        over = photoframes_mod.render(fid, (w, h), b.pframes, s["event_frame_text"])
+        over = photoframes_mod.render(fid, (w, h), b.pf_store(), s["event_frame_text"])
         buf = io.BytesIO()
         over.save(buf, "PNG")
         return buf.getvalue()
-
-    def cover_live_png(self) -> bytes:
-        """The magazine cover words alone (see-through PNG), laid over the live camera while the customer poses."""
-        over = self.booth.cover_overlay(None)
-        if over is None:
-            raise LookupError("no cover")
-        buf = io.BytesIO()
-        over.save(buf, "PNG")
-        return buf.getvalue()
-
-    def magazine_preview(self, body: dict) -> dict:
-        """Admin: a sample cover with the owner's (unsaved) words on a plain stand-in picture."""
-        import magazine as M
-        cid = body.get("id")
-        if cid not in M.BY_ID:
-            raise ValueError("Pick a cover")
-        custom = M.check_covers({cid: body.get("cover") or {}})
-        s = self.settings.get()
-        texts = M.pick_texts(cid, custom, __import__("random").Random(), name=M.clean_name(body.get("name") or ""),
-                             event_title=s["event_name"] if body.get("event_title") else "")
-        img = M.cover_color(M.sample_photo(), texts, 420)
-        buf = io.BytesIO()
-        img.save(buf, "JPEG", quality=85)
-        import base64
-        return {"image": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()}
 
     def kiosk_post(self, name: str, body: dict) -> dict:
         b = self.booth
@@ -395,8 +394,6 @@ class App:
             b.set_mode(body.get("mode"))
         elif name == "template":
             b.set_template(body.get("id"))
-        elif name == "mag_name":
-            b.set_cover_name(None if body.get("skip") is True else body.get("name"))
         elif name == "people":
             b.set_people(body.get("n"), body.get("kind"), body.get("buddy") is True)
         elif name == "capture":
@@ -495,6 +492,7 @@ class App:
                             "groups": {g: list(v) for g, v in backdrops_mod.GROUPS.items()}},
             "pframes": {"own": self.booth.pframes.names(), "builtin": list(photoframes_mod.BUILTIN),
                         "captions": {}},
+            "covers": {"own": self.booth.covers.names(), "max": photoframes_mod.MAX_OWN},
             "counters": self.booth.counters.snapshot(),
             "coin": {"credit": self.booth.coin.state()["credit"],
                      "total_pesos": self.booth.coin.total_pesos,
@@ -505,9 +503,6 @@ class App:
                         "winprinters": printer_mod.list_windows_printers(),
                         "photoprinters": printer_mod.list_windows_printers() or printer_mod.list_cups_printers()},
             "event_templates": [{"id": t["id"], "name": t["name"], "frames": t["frames"]} for t in __import__("event").TEMPLATES],
-            "magazine": {"covers": [{"id": c["id"], "name": c["name"], "masthead": c["masthead"], "lines": c["lines"]}
-                                    for c in __import__("magazine").COVERS],
-                         "limits": __import__("magazine").LIMITS, "price": __import__("magazine").DEFAULT_PRICE},
             "platform": sys.platform,
             "watchdog": self.watchdog_info(),
             "lan_ips": lan_ips(),
@@ -608,6 +603,19 @@ class App:
 
     def admin_pframe_remove(self, body: dict) -> dict:
         self.booth.pframes.remove(str(body.get("name", "")))
+        return self.admin_state()
+
+    def admin_cover_add(self, body: dict) -> dict:
+        """The owner's own magazine cover: a portrait PNG with a see-through middle (same checks as a frame)."""
+        try:
+            raw = base64.b64decode(str(body.get("data_b64", "")), validate=True)
+        except Exception:      # noqa: BLE001
+            raise ValueError("could not read the file") from None
+        self.booth.covers.add(str(body.get("name", "")), raw)
+        return self.admin_state()
+
+    def admin_cover_remove(self, body: dict) -> dict:
+        self.booth.covers.remove(str(body.get("name", "")))
         return self.admin_state()
 
     def admin_chroma_calibrate(self, body: dict) -> dict:
@@ -1014,7 +1022,8 @@ ADMIN_POST = {
     "settings": "admin_settings", "logo": "admin_logo", "logo/clear": "admin_logo_clear",
     "companion/add": "admin_companion_add", "companion/remove": "admin_companion_remove",
     "background/add": "admin_background_add", "background/remove": "admin_background_remove",
-    "pframe/add": "admin_pframe_add", "pframe/remove": "admin_pframe_remove", "chroma/calibrate": "admin_chroma_calibrate",
+    "pframe/add": "admin_pframe_add", "pframe/remove": "admin_pframe_remove",
+    "cover/add": "admin_cover_add", "cover/remove": "admin_cover_remove", "chroma/calibrate": "admin_chroma_calibrate",
     "printer/test": "admin_printer_test", "printer/receipt": "admin_receipt_test",
     "coin/simulate": "admin_coin_simulate", "coin/refund": "admin_coin_refund",
     "hotspot/apply": "admin_hotspot", "counters": "admin_counters_reset", "restart": "admin_restart",
@@ -1024,12 +1033,11 @@ ADMIN_POST = {
     "art/state": "admin_art_state", "art/start": "admin_art_start", "art/status": "admin_art_status",
     "art/keep": "admin_art_keep", "art/discard": "admin_art_discard", "art/stop": "admin_art_stop",
     "art/reset": "admin_art_reset",
-    "magazine/preview": "magazine_preview",
     "robot/preview": "admin_robot_preview", "robot/relearn": "admin_robot_relearn", "robot/test": "admin_robot_test",
 }
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
-KIOSK_POST = ("start", "mode", "template", "mag_name", "people", "capture", "retake", "background", "pframe", "reframe", "print", "copy", "end", "ping",
+KIOSK_POST = ("start", "mode", "template", "people", "capture", "retake", "background", "pframe", "reframe", "print", "copy", "end", "ping",
               "ai_pick", "ai_back", "ai_agree", "ai_retry", "ai_plain")
 
 
@@ -1150,8 +1158,6 @@ def make_handler(app: App, allowed_hosts: set):
                     return self._json(200, app.frames_list())
                 if p.startswith("/api/kiosk/pframe/") and p.endswith(".png"):
                     return self._send(200, app.frame_png(unquote(p[len("/api/kiosk/pframe/"):-4])), "image/png")
-                if p == "/api/kiosk/cover_live.png":
-                    return self._send(200, app.cover_live_png(), "image/png")
                 if p.startswith("/api/kiosk/pframe_live/") and p.endswith(".png"):
                     aspect = parse_qs(url.query).get("a", [""])[0]
                     return self._send(200, app.frame_live_png(unquote(p[len("/api/kiosk/pframe_live/"):-4]), aspect), "image/png")
@@ -1229,7 +1235,7 @@ def make_handler(app: App, allowed_hosts: set):
             except ValueError:
                 return self._json(400, {"error": "bad length"})
             limit = MAX_LOGO_BODY if p in ("/api/admin/logo", "/api/admin/companion/add", "/api/admin/background/add",
-                                           "/api/admin/pframe/add") else MAX_BODY
+                                           "/api/admin/pframe/add", "/api/admin/cover/add") else MAX_BODY
             if n < 0 or n > limit:
                 self.close_connection = True
                 return self._json(413, {"error": "file too big"})

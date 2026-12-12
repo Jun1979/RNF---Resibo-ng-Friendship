@@ -1,4 +1,4 @@
-"""Art maker: the owner makes backgrounds, event frames, stickers and companions with the AI picture service that is
+"""Art maker: the owner makes backgrounds, event frames, magazine covers, stickers and companions with the AI picture service that is
 saved in Admin > AI Photo Fun (same key, same service, same model). It lives in the hidden Art maker screen of Admin
 (Ctrl+Shift+Alt+S). Nothing here runs for customers.
 
@@ -11,6 +11,9 @@ How it works:
   * frames and stickers need real see-through parts. The service is asked for a flat green (or blue) background and
     the booth's own green-screen cut (chroma.py) removes it, so it also works when the service cannot make
     transparent pictures. A frame whose middle is not see-through is refused, exactly like a Browse import.
+  * magazine covers are portrait overlays for the "Magazine cover" layout: the AI draws a premium made-up magazine
+    (masthead, cover lines, barcode) around a flat key-colour middle where the customer stands. They are the only art
+    that asks the AI for words, so the owner checks the spelling before Keep (AI pictures can misspell).
   * after Keep the art is on the booth: it works with no internet.
 
 Safety: the API key is read from the key file only when a picture is asked for and is never logged, stored with the
@@ -41,8 +44,9 @@ import chroma
 import companions
 import photoframes
 
-KINDS = ("background", "frame", "sticker", "companion")
-KIND_LABEL = {"background": "Backgrounds", "frame": "Event frames", "sticker": "Stickers", "companion": "Companions"}
+KINDS = ("background", "frame", "cover", "sticker", "companion")
+KIND_LABEL = {"background": "Backgrounds", "frame": "Event frames", "cover": "Magazine covers", "sticker": "Stickers",
+              "companion": "Companions"}
 MAX_BATCH = 40              # pictures in one go
 MAX_PENDING = 48            # pictures waiting for Keep / Discard (RAM)
 WORKERS = 3                 # pictures asked for at the same time
@@ -95,6 +99,19 @@ CATALOG = [
     ("frame", "Event frames", "Halloween", "cute friendly pumpkins, bats and candy along the border, orange and purple, not scary", "green"),
     ("frame", "Event frames", "Company Party", "a modern clean frame of gold and navy geometric lines and confetti, for a company event", "green"),
     ("frame", "Event frames", "Reunion", "warm vintage polaroid style corners with small flowers and string lights", "green"),
+    # ---- magazine covers (portrait; words around the edges, the middle left as the key colour for the customer)
+    ("cover", "Magazine covers", "Luxe Fashion", "a luxury fashion monthly. Magazine name 'LUXE' in tall thin black Didone serif letters with a gold edge. Cover lines: 'STYLE ICON', 'THE ELEGANCE ISSUE', 'Beauty secrets'. Black, white and gold, lots of white space, very high-end", "green"),
+    ("cover", "Magazine covers", "Showbiz Star", "a glossy celebrity entertainment weekly. Magazine name 'SIKAT' in huge bold red letters with a thin white outline. Cover lines: 'STAR OF THE NIGHT', 'EXCLUSIVE', 'Behind the glam'. Red, white and bright yellow accents", "green"),
+    ("cover", "Magazine covers", "Sports Champion", "a sports magazine. Magazine name 'PANALO' in heavy condensed italic white letters on an orange band. Cover lines: 'CHAMPION', 'THE WINNING ISSUE', 'Game day'. Orange, white and black, energetic diagonal stripes", "green"),
+    ("cover", "Magazine covers", "Business Leader", "a premium business magazine. Magazine name 'ASENSO' in clean bold navy blue letters. Cover lines: 'LEADER OF THE YEAR', 'The power list', 'Success stories'. Navy, white and gold, sharp and serious", "green"),
+    ("cover", "Magazine covers", "Travel Escape", "a travel lifestyle magazine. Magazine name 'LAKBAY' in elegant white serif letters with a soft shadow. Cover lines: 'ISLAND ESCAPE', 'Where to go next', 'The summer issue'. Sky blue, sand and coral accents", "green"),
+    ("cover", "Magazine covers", "Wedding Bride", "a bridal magazine. Magazine name 'FOREVER' in graceful ivory and gold serif letters. Cover lines: 'THE WEDDING ISSUE', 'Our love story', 'Just married'. Ivory, blush pink and gold, romantic and classy", "green"),
+    ("cover", "Magazine covers", "Debut Glam", "a glamorous debut magazine for an eighteenth birthday. Magazine name 'DALAGA' in rose gold serif letters with sparkle. Cover lines: 'EIGHTEEN AND FABULOUS', 'The debut issue', 'A night to remember'. Rose gold, pink and white", "green"),
+    ("cover", "Magazine covers", "Kids Birthday Star", "a fun kids magazine. Magazine name 'BIDA' in big round playful letters in rainbow colours. Cover lines: 'BIRTHDAY STAR', 'Party of the year', 'Fun and games'. Bright, cheerful, small stars and confetti", "green"),
+    ("cover", "Magazine covers", "Pop Music", "a pop music magazine. Magazine name 'HIMIG' in neon pink and purple letters with a glow. Cover lines: 'POP SENSATION', 'World tour', 'New single out now'. Purple, pink and electric blue, concert style", "green"),
+    ("cover", "Magazine covers", "Kilig Teen", "a sweet teen magazine. Magazine name 'KILIG' in pastel pink rounded letters with small hearts. Cover lines: 'CRUSH OF THE MONTH', 'Sweet moments', 'Best friends forever'. Pastel pink, lilac and white", "green"),
+    ("cover", "Magazine covers", "Christmas Issue", "a Christmas holiday magazine. Magazine name 'NOCHE' in red and gold serif letters with small parol stars. Cover lines: 'THE CHRISTMAS ISSUE', 'Merry and bright', 'Family time'. Red, gold and white", "blue"),
+    ("cover", "Magazine covers", "Gala Night", "a red carpet gala magazine. Magazine name 'GALA' in big black and silver letters. Cover lines: 'NIGHT OF STARS', 'Best dressed', 'Awards night'. Black, silver and champagne, very elegant", "green"),
     # ---- stickers
     ("sticker", "Stickers", "Party Hat", "a striped cone party hat with a pom-pom on top", "green"),
     ("sticker", "Stickers", "Balloon Bunch", "a bunch of three shiny balloons, red, yellow and blue, with curly strings", "green"),
@@ -126,7 +143,7 @@ CATALOG = [
     ("companion", "Companions", "Owl", "a cute round brown owl with big eyes", "green"),
     ("companion", "Companions", "Red Fox", "a cute red fox sitting with a fluffy tail", "blue"),
 ]
-STARTER = {"background": 14, "frame": 10, "sticker": 10, "companion": 6}      # about 40 for a first set
+STARTER = {"background": 14, "frame": 10, "cover": 6, "sticker": 10, "companion": 6}   # about 46 for a first set
 
 _BAD_CHARS = re.compile(r"[\x00-\x1f\x7f{}\[\]<>\"`|\\]")
 # words the owner may not put in a description (adult, gore, weapons, drugs, hate, politics, famous characters)
@@ -202,6 +219,17 @@ def full_prompt(kind: str, desc: str, key: str = "") -> str:
                 f"Bright, clean, high quality, realistic photo style. {rules}")
     k = KEY_WORDS.get(key or "green", KEY_WORDS["green"])
     colour = (key or "green")
+    if kind == "cover":
+        return (f"A premium glossy magazine cover design that is laid over a photo, portrait 3:4, like a real "
+                f"newsstand magazine with professional print typography. Design: {desc}. The magazine name goes large "
+                "across the top. Put the cover lines in small neat type along the left and right edges and near the "
+                "bottom, and a small barcode box in a bottom corner. Spell every word exactly as written in the design "
+                "and add no other words. Leave the middle of the cover empty for the cover person, who is added later: "
+                "from about one fifth to four fifths of the width, and from just under the magazine name to near the "
+                f"bottom, it is one flat {k} colour with no shading, no pattern, no texture and no shadow, and every other "
+                f"empty space is that same flat colour too. Do not use any {colour} colour in the design. No people, no "
+                "faces, no bodies, no photos. No real magazine names, no real brands, no watermark, no signature, no "
+                "famous characters. Family-friendly. One picture only.")
     if kind == "frame":
         return (f"A decorative photo frame overlay for a photo booth, landscape 4:3. Decorations: {desc}. "
                 "Put the decorations ONLY along the outer edges and corners, about the outer sixth of each side. "
@@ -232,8 +260,10 @@ def price_each(s: dict, models: list | None = None) -> float | None:
 
 
 # ---------------------------------------------------------------- talking to the service (no photo, words only)
-ASPECT = {"background": "4:3", "frame": "4:3", "sticker": "1:1", "companion": "3:4"}
-OPENAI_SIZE = {"background": "1536x1024", "frame": "1536x1024", "sticker": "1024x1024", "companion": "1024x1536"}
+ASPECT = {"background": "4:3", "frame": "4:3", "cover": "3:4", "sticker": "1:1", "companion": "3:4"}
+OPENAI_SIZE = {"background": "1536x1024", "frame": "1536x1024", "cover": "1024x1536", "sticker": "1024x1024",
+               "companion": "1024x1536"}
+COVER_SIZE = (960, 1280)    # saved magazine covers (3:4 portrait, the shape of the Magazine cover layout)
 
 
 def call_gemini_words(prompt: str, key: str, model: str, timeout: float, base_url: str, aspect: str) -> bytes:
@@ -299,7 +329,8 @@ def call_mock(kind: str, name: str, key: str = "green", seed: int = 0) -> bytes:
     """Offline stand-in (tests, demo): a simple TEST picture the way a real service answers, key colour included
     (slightly noisy, like a compressed AI picture), so the clean-up and the review run for real."""
     rnd = np.random.default_rng(seed or abs(hash(name)) % 10_000)
-    w, h = {"background": (1536, 1024), "frame": (1536, 1024), "sticker": (1024, 1024), "companion": (1024, 1536)}[kind]
+    w, h = {"background": (1536, 1024), "frame": (1536, 1024), "cover": (1024, 1536), "sticker": (1024, 1024),
+            "companion": (1024, 1536)}[kind]
     hue = [(236, 96, 150), (250, 190, 60), (90, 150, 240), (240, 120, 70), (150, 100, 220)][int(rnd.integers(5))]
     if kind == "background":
         y = np.linspace(0, 1, h)[:, None, None]
@@ -324,6 +355,19 @@ def call_mock(kind: str, name: str, key: str = "green", seed: int = 0) -> bytes:
                 for xx in (band // 2, w - band // 2):
                     d.rectangle([xx - 22, j + 8, xx + 22, j + 52], fill=(250, 210, 80), outline=(255, 255, 255), width=4)
             d.text((w // 2, h - band - 40), "TEST", fill=(250, 210, 80), font=_font(40), anchor="mm")
+        elif kind == "cover":                           # masthead band, cover lines at the sides, barcode, key middle
+            d.rectangle([0, 0, w, int(h * 0.17)], fill=(150, 30, 60))    # fixed: never close to either key colour
+            d.text((w // 2, int(h * 0.085)), "TEST COVER", fill=(255, 255, 255), font=_font(110), anchor="mm")
+            for i, line in enumerate(("TEST LINE ONE", "TEST LINE TWO", "TEST")):
+                y = int(h * (0.3 + 0.2 * i))
+                d.text((int(w * 0.03), y), line[:9], fill=(255, 255, 255), font=_font(34), anchor="lm",
+                       stroke_width=3, stroke_fill=(30, 30, 30))
+                d.text((int(w * 0.97), y + 60), line[-6:], fill=(255, 255, 255), font=_font(34), anchor="rm",
+                       stroke_width=3, stroke_fill=(30, 30, 30))
+            d.rectangle([int(w * 0.80), int(h * 0.88), int(w * 0.96), int(h * 0.97)], fill=(255, 255, 255))
+            for i in range(24):
+                x = int(w * 0.81) + i * 6
+                d.rectangle([x, int(h * 0.89), x + (2 if i % 3 else 4), int(h * 0.95)], fill=(0, 0, 0))
         elif kind == "sticker":
             cx, cy, r = w // 2, h // 2, int(w * 0.3)
             pts = []
@@ -402,10 +446,11 @@ def finish(kind: str, img: Image.Image, key: str = "") -> tuple[bytes, str]:
         im.save(buf, "JPEG", quality=90)
         return buf.getvalue(), "jpg"
     cut = key_out(img, key or "green")
-    if kind == "frame":
-        cut = cut.resize((1280, 960), Image.LANCZOS)    # stretched, never cropped: the booth stretches frames too
-        for side in (1280, 1024, 800):
-            im = cut if side == 1280 else cut.resize((side, side * 3 // 4), Image.LANCZOS)
+    if kind in ("frame", "cover"):
+        W, H = COVER_SIZE if kind == "cover" else (1280, 960)
+        cut = cut.resize((W, H), Image.LANCZOS)          # stretched, never cropped: the booth stretches frames too
+        for k in (1.0, 0.8, 0.625):
+            im = cut if k == 1.0 else cut.resize((round(W * k), round(H * k)), Image.LANCZOS)
             buf = io.BytesIO()
             im.save(buf, "PNG", optimize=True)
             if len(buf.getvalue()) <= photoframes.MAX_BYTES:
@@ -414,7 +459,8 @@ def finish(kind: str, img: Image.Image, key: str = "") -> tuple[bytes, str]:
         try:
             photoframes.check_png(raw)
         except ValueError:
-            raise ArtError("the AI covered the middle of the frame, so it would hide the photo. Discard it and "
+            what = "cover" if kind == "cover" else "frame"
+            raise ArtError(f"the AI covered the middle of the {what}, so it would hide the photo. Discard it and "
                            "make it again") from None
         return raw, "png"
     a = np.asarray(cut.getchannel("A"))

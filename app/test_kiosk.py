@@ -352,3 +352,36 @@ def test_admin_status_tells_when_files_changed_after_start(tmp_path, monkeypatch
         assert app.admin_status(None)["restart_needed"] is True
     finally:
         app.close()
+
+
+def test_magazine_covers_admin_and_kiosk(ctx):
+    """Covers: added / removed by the owner, a cover thumbnail on the layout, the cover picker and its live overlay."""
+    import base64
+    import io
+    from urllib.parse import quote
+    from PIL import Image
+    from test_event import cover_png
+    ctx.login()
+    code, a = ctx.j("POST", "/api/admin/cover/add", {"name": "Luxe", "data_b64": base64.b64encode(cover_png()).decode()})
+    assert code == 200 and a["covers"]["own"] == ["Luxe"]
+    solid = io.BytesIO()
+    Image.new("RGBA", (300, 400), (10, 10, 10, 255)).save(solid, "PNG")
+    code, err = ctx.j("POST", "/api/admin/cover/add", {"name": "Solid", "data_b64": base64.b64encode(solid.getvalue()).decode()})
+    assert code == 400 and "see-through" in err["error"]
+    ctx.j("POST", "/api/admin/cover/add", {"name": "Sikat", "data_b64": base64.b64encode(cover_png()).decode()})
+    code, _, png = ctx.call("GET", "/api/admin/pframe/" + quote("m:Luxe") + ".png")
+    assert code == 200 and Image.open(io.BytesIO(png)).size == (180, 240)
+    ctx.app.settings.update({"edition": "event"})
+    ctx.j("POST", "/api/kiosk/start", {})
+    code, _, thumb = ctx.call("GET", "/api/kiosk/template/magazine.png")
+    assert code == 200 and thumb[:4] == b"\x89PNG"
+    assert ctx.call("GET", "/api/kiosk/pframe/" + quote("m:Luxe") + ".png")[0] == 404    # not on a cover layout yet
+    assert ctx.j("POST", "/api/kiosk/template", {"id": "magazine"})[0] == 200
+    code, fl = ctx.j("GET", "/api/kiosk/frames")
+    assert fl["magazine"] is True and fl["enabled"] is True and fl["groups"] == ["Magazine covers"]
+    assert [i["id"] for i in fl["items"]] == ["m:Luxe", "m:Sikat"]
+    st = ctx.j("GET", "/api/kiosk/state")[1]
+    code, _, live = ctx.call("GET", "/api/kiosk/pframe_live/" + quote(st["pf"]) + ".png?a=0.75")
+    assert code == 200 and Image.open(io.BytesIO(live)).size == (540, 720)
+    assert ctx.call("GET", "/api/kiosk/pframe/" + quote("m:Sikat") + ".png")[0] == 200
+    assert ctx.j("POST", "/api/admin/cover/remove", {"name": "Sikat"})[1]["covers"]["own"] == ["Luxe"]

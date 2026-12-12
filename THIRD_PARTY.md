@@ -64,9 +64,3 @@ Its art-specific assets (fortune text, mascot, voice clips, artist QR) must not 
 - Files: `app/fonts/Pacifico-Regular.ttf`, `GreatVibes-Regular.ttf`, `Cookie-Regular.ttf`, `Courgette-Regular.ttf`, `Kalam-Regular.ttf`, `Handlee-Regular.ttf`, `PatrickHand-Regular.ttf`. License texts in `app/fonts/licenses/OFL-*.txt`.
 - Source: Google Fonts (https://fonts.google.com). All are SIL Open Font License 1.1: free to use, embed and redistribute inside a product that is sold; the fonts may not be sold on their own. Keep the license files with the fonts.
 - Used for the receipt title / business name and the event template titles (chosen in the hidden admin screen).
-
-## Magazine cover display fonts (bundled)
-- Files: `app/fonts/Anton-Regular.ttf`, `AbrilFatface-Regular.ttf`, `ArchivoBlack-Regular.ttf`, `BebasNeue-Regular.ttf`. License texts in `app/fonts/licenses/OFL-anton.txt`, `OFL-abrilfatface.txt`, `OFL-archivoblack.txt`, `OFL-bebasneue.txt`.
-- Source: the Google Fonts repository (github.com/google/fonts). All are SIL Open Font License 1.1: free to use, embed and redistribute inside a product that is sold; the fonts may not be sold on their own. Keep the license files with the fonts.
-- Used only for the magazine cover layouts (masthead, cover lines, price). Static font files (not variable fonts) so they draw the same on every Pillow build. Only Anton has the peso sign; the code swaps it for "P" in the others.
-- The magazine names on the covers (GANDA, SIKAT, PANALO, ASENSO, LAKBAY, CHIKA, Kilig) are plain Tagalog words picked for this booth. They are not copies of any real magazine's name, logo or look.

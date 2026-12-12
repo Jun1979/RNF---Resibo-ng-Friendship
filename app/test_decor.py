@@ -23,7 +23,7 @@ def test_every_title_font_file_is_bundled_with_its_license():
             assert decor.title_font_path(fid), fid
     assert decor.title_font_path("mono") is None and decor.title_font_path("nope") is None
     lic = decor.HERE / "fonts" / "licenses"
-    assert len(list(lic.glob("OFL-*.txt"))) == 11          # 7 title fonts + 4 magazine cover fonts
+    assert len(list(lic.glob("OFL-*.txt"))) == 7
 
 
 @pytest.mark.parametrize("fid", [f for f in decor.TITLE_FONTS if f != "mono"])

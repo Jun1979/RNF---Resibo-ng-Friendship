@@ -74,7 +74,8 @@ def test_both_edition_asks_which_type(env):
     b.start()
     b.set_mode("event")
     s = b.public_state()
-    assert s["state"] == "template" and s["mode"] == "event" and len(s["templates"]) == len(E.TEMPLATES)
+    assert s["state"] == "template" and s["mode"] == "event"
+    assert len(s["templates"]) == len(E.TEMPLATES) - 1                 # no magazine cover kept yet: that layout is hidden
 
 
 def test_event_only_goes_straight_to_layouts_and_hides_off_templates(env):
@@ -87,6 +88,71 @@ def test_event_only_goes_straight_to_layouts_and_hides_off_templates(env):
         b.set_template("gazette")                  # switched off by the owner
     with pytest.raises(B.BoothError):
         b.set_template("nope")
+
+
+def cover_png(key=(255, 255, 255, 0)):
+    """A portrait magazine cover overlay like the Art maker keeps: masthead band, see-through middle."""
+    import io
+    from PIL import Image, ImageDraw
+    im = Image.new("RGBA", (300, 400), key)
+    ImageDraw.Draw(im).rectangle([0, 0, 300, 70], fill=(160, 20, 60, 255))
+    ImageDraw.Draw(im).rectangle([240, 350, 290, 390], fill=(255, 255, 255, 255))
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_magazine_layout_shows_only_with_a_cover_and_uses_the_covers(env):
+    b, st, d = env
+    st.update({"edition": "event", "event_name": "Reunion", "printer": {**st.get()["printer"], "kind": "sim"},
+               "event_frame_pick": False})
+    b.start()
+    assert E.MAGAZINE not in [t["id"] for t in b.public_state()["templates"]]
+    with pytest.raises(B.BoothError):
+        b.set_template(E.MAGAZINE)                    # hidden while there is no cover
+    b.end()
+    b.covers.add("Luxe", cover_png())
+    b.covers.add("Sikat", cover_png())
+    b.pframes.add("Party", cover_png())               # an event frame of the same picture never shows on a cover layout
+    st.update({"event_cover_off": ["Sikat"]})
+    b.start()
+    assert E.MAGAZINE in [t["id"] for t in b.public_state()["templates"]]
+    b.set_template(E.MAGAZINE)
+    s = b.public_state()
+    assert s["magazine"] is True and s["pf"] == "m:Luxe" and s["pf_on"] is False   # one cover on: nothing to change
+    assert abs(s["frame_aspect"] - 0.75) < 1e-3
+    assert b.pf_items() == [("m:Luxe", "Luxe")]
+    st.update({"event_cover_off": []})
+    assert b.public_state()["pf_on"] is True        # two covers: the customer may change it (even with frame pick off)
+    with pytest.raises(B.BoothError):
+        b.set_photo_frame("o:Party")
+    with pytest.raises(B.BoothError):
+        b.set_photo_frame("none")
+    b.capture()
+    assert b.public_state()["state"] == "review"
+    img = b.frame_image(0)
+    px = img.convert("RGB").getpixel((img.width // 2, 5))
+    assert px[0] > 120 and px[1] < 60                 # the cover's masthead is on the photo
+    b.set_photo_frame("m:Sikat")
+    assert b.public_state()["pf"] == "m:Sikat"
+    b.print()
+    assert b.public_state()["state"] == "done" and b.last_print_ok
+    b.end()
+    st.update({"event_cover_off": ["Luxe", "Sikat"]})
+    b.start()
+    assert E.MAGAZINE not in [t["id"] for t in b.public_state()["templates"]]   # every cover switched off
+
+
+def test_other_layouts_keep_event_frames_not_covers(env):
+    b, st, d = env
+    st.update({"edition": "event", "event_frame": "o:Party"})
+    b.covers.add("Luxe", cover_png())
+    b.pframes.add("Party", cover_png())
+    b.start()
+    b.set_template("single")
+    s = b.public_state()
+    assert s["magazine"] is False and s["pf"] == "o:Party"
+    assert all(i.startswith(("o:", "g:", "none")) for i, _ in b.pf_items())
 
 
 def take_all(b, n):
