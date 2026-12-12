@@ -134,6 +134,9 @@ DEFAULTS: dict = {
     "idle_seconds": 45,
     "require_coin": False,
     "price_pesos": 10,
+    "qr_enabled": False,          # cashless: after Start the customer can pay by scanning a QR Ph code (GCash, Maya, bank apps)
+    "qr_provider": "simulate",    # simulate = test mode, no account, nothing is charged; paymongo = real PayMongo QR Ph
+    "qr_expiry_seconds": 180,     # how long one QR code stays payable (60 to 900 seconds)
     "copy_enabled": False,
     "copy_photo": True,           # share page offers: colored photo
     "copy_gif": True,             # ... animated GIF of the pictures (2 or more)
@@ -445,6 +448,14 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             out[key] = _int(v, key, 15, 300)
         elif key == "price_pesos":
             out[key] = _int(v, key, 1, 1000)
+        elif key == "qr_enabled":
+            out[key] = _bool(v, key)
+        elif key == "qr_provider":
+            if v not in ("simulate", "paymongo"):
+                raise ValueError("qr_provider: simulate or paymongo")
+            out[key] = v
+        elif key == "qr_expiry_seconds":
+            out[key] = _int(v, key, 60, 900)
         elif key == "copy_ttl_minutes":
             out[key] = _int(v, key, 3, 30)
         elif key == "copy_seconds":
