@@ -362,6 +362,31 @@ class App:
         over.save(buf, "PNG")
         return buf.getvalue()
 
+    def cover_live_png(self) -> bytes:
+        """The magazine cover words alone (see-through PNG), laid over the live camera while the customer poses."""
+        over = self.booth.cover_overlay(None)
+        if over is None:
+            raise LookupError("no cover")
+        buf = io.BytesIO()
+        over.save(buf, "PNG")
+        return buf.getvalue()
+
+    def magazine_preview(self, body: dict) -> dict:
+        """Admin: a sample cover with the owner's (unsaved) words on a plain stand-in picture."""
+        import magazine as M
+        cid = body.get("id")
+        if cid not in M.BY_ID:
+            raise ValueError("Pick a cover")
+        custom = M.check_covers({cid: body.get("cover") or {}})
+        s = self.settings.get()
+        texts = M.pick_texts(cid, custom, __import__("random").Random(), name=M.clean_name(body.get("name") or ""),
+                             event_title=s["event_name"] if body.get("event_title") else "")
+        img = M.cover_color(M.sample_photo(), texts, 420)
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=85)
+        import base64
+        return {"image": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()}
+
     def kiosk_post(self, name: str, body: dict) -> dict:
         b = self.booth
         if name == "start":
@@ -370,6 +395,8 @@ class App:
             b.set_mode(body.get("mode"))
         elif name == "template":
             b.set_template(body.get("id"))
+        elif name == "mag_name":
+            b.set_cover_name(None if body.get("skip") is True else body.get("name"))
         elif name == "people":
             b.set_people(body.get("n"), body.get("kind"), body.get("buddy") is True)
         elif name == "capture":
@@ -478,6 +505,9 @@ class App:
                         "winprinters": printer_mod.list_windows_printers(),
                         "photoprinters": printer_mod.list_windows_printers() or printer_mod.list_cups_printers()},
             "event_templates": [{"id": t["id"], "name": t["name"], "frames": t["frames"]} for t in __import__("event").TEMPLATES],
+            "magazine": {"covers": [{"id": c["id"], "name": c["name"], "masthead": c["masthead"], "lines": c["lines"]}
+                                    for c in __import__("magazine").COVERS],
+                         "limits": __import__("magazine").LIMITS, "price": __import__("magazine").DEFAULT_PRICE},
             "platform": sys.platform,
             "watchdog": self.watchdog_info(),
             "lan_ips": lan_ips(),
@@ -994,11 +1024,12 @@ ADMIN_POST = {
     "art/state": "admin_art_state", "art/start": "admin_art_start", "art/status": "admin_art_status",
     "art/keep": "admin_art_keep", "art/discard": "admin_art_discard", "art/stop": "admin_art_stop",
     "art/reset": "admin_art_reset",
+    "magazine/preview": "magazine_preview",
     "robot/preview": "admin_robot_preview", "robot/relearn": "admin_robot_relearn", "robot/test": "admin_robot_test",
 }
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
-KIOSK_POST = ("start", "mode", "template", "people", "capture", "retake", "background", "pframe", "reframe", "print", "copy", "end", "ping",
+KIOSK_POST = ("start", "mode", "template", "mag_name", "people", "capture", "retake", "background", "pframe", "reframe", "print", "copy", "end", "ping",
               "ai_pick", "ai_back", "ai_agree", "ai_retry", "ai_plain")
 
 
@@ -1119,6 +1150,8 @@ def make_handler(app: App, allowed_hosts: set):
                     return self._json(200, app.frames_list())
                 if p.startswith("/api/kiosk/pframe/") and p.endswith(".png"):
                     return self._send(200, app.frame_png(unquote(p[len("/api/kiosk/pframe/"):-4])), "image/png")
+                if p == "/api/kiosk/cover_live.png":
+                    return self._send(200, app.cover_live_png(), "image/png")
                 if p.startswith("/api/kiosk/pframe_live/") and p.endswith(".png"):
                     aspect = parse_qs(url.query).get("a", [""])[0]
                     return self._send(200, app.frame_live_png(unquote(p[len("/api/kiosk/pframe_live/"):-4]), aspect), "image/png")

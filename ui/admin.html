@@ -639,6 +639,60 @@ function eventCard() {
     }}, "Save")));
 }
 
+/* ---------- Magazine covers: the words on each made-up magazine (empty = the built-in words) ---------- */
+let magPick = null;
+function magazineCard() {
+  const st = A.settings, M = A.magazine || {covers: [], limits: {}, price: "PRICELESS"}, L = M.limits || {};
+  if (!M.covers.length) return "";
+  const draft = JSON.parse(JSON.stringify(st.mag_covers || {}));
+  magPick = magPick && M.covers.some(c => c.id === magPick) ? magPick : M.covers[0].id;
+  const pick = fSel("Cover to change", magPick, M.covers.map(c => [c.id, c.name + " (" + c.masthead + ")"]));
+  const mast = h("input", {type: "text", maxlength: L.masthead || 16, autocomplete: "off"});
+  const issue = h("input", {type: "text", maxlength: L.issue || 24, autocomplete: "off", placeholder: "Empty = this month and year, e.g. DECEMBER 2026"});
+  const price = h("input", {type: "text", maxlength: L.price || 14, autocomplete: "off", placeholder: M.price});
+  const lines = h("textarea", {rows: 7, maxlength: 2000, style: "width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px"});
+  const img = h("img", {alt: "Sample cover", style: "max-width:260px;width:100%;border-radius:6px;display:none;margin-top:8px"});
+  const cur = () => M.covers.find(c => c.id === magPick);
+  const load = () => {
+    const d = draft[magPick] || {}, c = cur();
+    mast.value = d.masthead || ""; mast.placeholder = c.masthead;
+    issue.value = d.issue || ""; price.value = d.price || "";
+    lines.value = d.lines || ""; lines.placeholder = c.lines.join("\n");
+    img.style.display = "none";
+  };
+  const keep = () => {
+    const e = {};
+    if (mast.value.trim()) e.masthead = mast.value.trim();
+    if (issue.value.trim()) e.issue = issue.value.trim();
+    if (price.value.trim()) e.price = price.value.trim();
+    if (lines.value.trim()) e.lines = lines.value.trim();
+    if (Object.keys(e).length) draft[magPick] = e; else delete draft[magPick];
+  };
+  pick.sel.addEventListener("change", () => { keep(); magPick = pick.get(); load(); });
+  load();
+  const ask = fChk("Ask the customer for a name for the big cover headline (they can tap Skip)", st.mag_ask_name);
+  const evt = fChk("Put the event name under the magazine title (from the event name above)", st.mag_event_title);
+  const cut = fChk("Let the person stand in front of the magazine title (uses the background cut-out; try it on your camera first)", st.mag_cutout);
+  return card("Magazine covers",
+    h("p", {class: "hint"}, "The \"Magazine:\" layouts print the customer as the cover of a made-up magazine: big title, cover lines, issue date, price and barcode. The magazine names are invented, not real brands. Turn each one on or off in the layout list above. Leave a box empty to use the built-in words. Cover lines are picked at random for each customer, 3 or 4 at a time."),
+    pick.el,
+    h("div", {}, h("label", {class: "f"}, "Magazine title (up to " + (L.masthead || 16) + " letters)"), mast),
+    h("div", {}, h("label", {class: "f"}, "Cover lines, one per line (at least 3, up to " + (L.lines || 30) + "; each up to " + (L.line || 44) + " letters)"), lines),
+    h("div", {}, h("label", {class: "f"}, "Issue line ({month} and {year} are filled in for you)"), issue),
+    h("div", {}, h("label", {class: "f"}, "Price box"), price),
+    ask.el, evt.el, cut.el,
+    h("div", {class: "ctrl"},
+      h("button", {class: "ghost", onclick: () => run(async () => {
+        keep();
+        const r = await api("/api/admin/magazine/preview", {id: magPick, cover: draft[magPick] || {}, event_title: evt.get()});
+        img.src = r.image; img.style.display = "block";
+      })}, "Show sample cover"),
+      h("button", {class: "ghost", onclick: () => { delete draft[magPick]; load(); toast("Built-in words back for this cover. Tap Save to keep it.", "ok"); }}, "Use built-in words"),
+      h("button", {class: "primary", onclick: () => { keep(); saveSettings({mag_covers: draft, mag_ask_name: ask.get(), mag_event_title: evt.get(), mag_cutout: cut.get()}); }}, "Save")),
+    img,
+    h("p", {class: "hint"}, "The sample uses a plain stand-in picture. Real covers use the customer's photo, and the thermal printer prints them in black and white."));
+}
+
 /* ---------- Smart roast credit meter (shown first, like a prepaid load / electric bill) ---------- */
 function peso(x) { return "\u20b1" + (Math.round(x * 100) / 100).toLocaleString("en-PH", {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
 function meterCard() {
@@ -782,6 +836,7 @@ function bizView() {
   return h("div", {},
     meterCard(),
     eventCard(),
+    magazineCard(),
     card("Shop details", name.el, mode.el,
       h("label", {class: "f"}, "Logo (printed at the top of every receipt)"),
       h("div", {class: "logoBox"}, logoImg, h("button", {class: "ghost", onclick: () => file.click()}, "Browse for logo…"),

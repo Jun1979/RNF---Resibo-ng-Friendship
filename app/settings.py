@@ -44,6 +44,10 @@ DEFAULTS: dict = {
     "event_tagline": "",          # small line under the title (empty = the template's own wording)
     "event_footer": "",           # thank-you line at the bottom of the strip
     "event_templates_off": [],    # template ids the owner switched off
+    "mag_covers": {},             # Magazine covers: the owner's own masthead / cover lines / issue / price per cover (empty = built-in)
+    "mag_ask_name": True,         # Magazine covers: the customer may type a name for the big cover headline (Skip is always there)
+    "mag_event_title": False,     # Magazine covers: the event name replaces the small line under the masthead
+    "mag_cutout": False,          # Magazine covers: the person stands in front of the masthead (needs the person cut-out)
     "event_bg": True,             # Event type: the customer may change the background (person cut-out)
     "event_bg_off": [],           # background names the owner switched off
     "event_bg_default": "none",   # background each new strip starts with ("none" = the real one, "g:White", "o:<own>")
@@ -229,9 +233,16 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
                 raise ValueError(f"{key}: up to 40 letters")
             out[key] = v.strip()
         elif key == "event_templates_off":
-            if not isinstance(v, list) or len(v) > 30 or not all(isinstance(x, str) and 0 < len(x) <= 24 for x in v):
+            if not isinstance(v, list) or len(v) > 60 or not all(isinstance(x, str) and 0 < len(x) <= 24 for x in v):
                 raise ValueError("event_templates_off: a list of template ids")
             out[key] = sorted(set(v))
+        elif key == "mag_covers":
+            import magazine
+            out[key] = magazine.check_covers(v)
+        elif key in ("mag_ask_name", "mag_event_title", "mag_cutout"):
+            if not isinstance(v, bool):
+                raise ValueError(f"{key}: true or false")
+            out[key] = v
         elif key == "event_bg_off":
             if not isinstance(v, list) or len(v) > 60 or not all(isinstance(x, str) and 0 < len(x) <= 24 for x in v):
                 raise ValueError("event_bg_off: a list of background names")

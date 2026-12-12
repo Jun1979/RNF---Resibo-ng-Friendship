@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import decor  # noqa: E402
+import magazine  # noqa: E402
 import receipt as R  # noqa: E402
 
 # id, name shown to the customer, frames, columns, frame height/width, style
@@ -51,6 +52,9 @@ TEMPLATES: list[dict] = [
     {"id": "stickerrect", "name": "Sticker sheet (4 portrait)", "frames": 1, "cols": 2, "ratio": 1.3, "style": "sticker",
      "shape": "rect", "rows": 2},
 ]
+# Magazine covers: one photo, the customer printed as the cover of a made-up magazine (see magazine.py).
+TEMPLATES += [{"id": "mag_" + c["id"], "name": "Magazine: " + c["name"], "frames": 1, "cols": 1, "ratio": magazine.RATIO,
+               "style": "magazine", "cover": c["id"]} for c in magazine.COVERS]
 BY_ID = {t["id"]: t for t in TEMPLATES}
 GAP = 12
 DECOR_STYLES = ("bunting", "ribbon", "elegant", "scrap", "arch")
@@ -100,6 +104,9 @@ def _placeholder(w: int, h: int) -> Image.Image:
 def _frame_size(tpl: dict, p: "R._Page") -> tuple[int, int]:
     if "rects" in tpl:
         return p.avail, int(p.avail * tpl["area"])
+    if tpl["style"] == "magazine":                     # the cover uses the whole paper width
+        fw = (p.avail // 8) * 8
+        return fw, round(fw * tpl["ratio"])
     cols = tpl["cols"]
     if tpl["style"] in DECOR_STYLES:
         room = p.avail - 2 * 14
@@ -181,17 +188,30 @@ def _footer(p: "R._Page", when, name, footer, brand) -> None:
 
 def render_strip(tpl: dict, photos: list, when: dt.datetime, *, name: str = "", tagline: str = "", footer: str = "",
                  width: int = 576, look: "R.Look | None" = None, brand: "R.Brand | None" = None,
-                 slots: list | None = None) -> Image.Image:
-    """The printable strip, 1-bit, `width` dots wide. photos[i] may be None (a hatched empty frame, used for previews)."""
+                 slots: list | None = None, cover: dict | None = None, person: Image.Image | None = None) -> Image.Image:
+    """The printable strip, 1-bit, `width` dots wide. photos[i] may be None (a hatched empty frame, used for previews).
+    Magazine layouts: `cover` = the words picked by magazine.pick_texts (built-in sample when None);
+    `person` = optional cut-out of the person (same size as the photo) so the person stands in front of the masthead."""
     p = R._Page(width, look)
     style = tpl["style"]
     fw, fh = _frame_size(tpl, p)
     name = (name or "").strip()
 
-    if brand and brand.logo is not None:
+    if brand and brand.logo is not None and style != "magazine":
         p.logo(brand.logo)
 
-    if style == "gazette":
+    if style == "magazine":
+        texts = cover or magazine.thumb_texts(tpl["cover"])
+        photo = photos[0] if photos else None
+        x = (p.w - fw) // 2
+        alpha = _fit(person.convert("RGB"), fw, fh).convert("L") if (person is not None and photo is not None) else None
+        p.img.paste(magazine.cover_mono(_tile(photo, fw, fh, p.look.tune), texts, alpha), (x, p.y))
+        p.slots.append((x, p.y, fw, fh, 0, "fit", None, {"cover": texts, "person": person}))
+        p.y += fh + 14
+        if brand and brand.logo is not None:
+            p.logo(brand.logo)
+        _footer(p, when, name, footer, brand)
+    elif style == "gazette":
         title = f"THE {name.upper()} GAZETTE" if name else "THE DAILY GAZETTE"
         p.d.rectangle([p.pad, p.y, p.w - p.pad, p.y + 3], fill=0)
         p.gap(10)
