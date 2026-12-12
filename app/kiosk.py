@@ -48,6 +48,7 @@ import printer as printer_mod  # noqa: E402
 import watchdog as wd  # noqa: E402
 import winstartup  # noqa: E402
 import qr as qr_mod  # noqa: E402
+import robot as robot_mod  # noqa: E402
 import settings as settings_mod  # noqa: E402
 from settings import Auth, Settings, validate_patch  # noqa: E402
 
@@ -187,6 +188,7 @@ class App:
         self.monitor = None                 # the watchdog thread; main() starts it (tests do not)
         self.ui_seen = None                 # ("kiosk" | "admin", when): who on the screen last spoke to the booth
         self.exit_fn = os._exit             # tests replace this
+        self.robot_tune_sens = 50           # sensitivity on the owner's slider while the live preview is open
         b = self.booth
         self.art = artmaker.Maker({"background": b.backgrounds, "frame": b.pframes, "sticker": b.companions},
                                   self.settings.get, lambda prov: b.aifun_key.get(prov),
@@ -196,12 +198,31 @@ class App:
         if start_copy:
             self.copy_runner.start()
         threading.Thread(target=self._ticker, daemon=True).start()
+        threading.Thread(target=self._robot_loop, daemon=True).start()
 
     def _ticker(self):
         while not self.stop.wait(1.0):
             try:
                 self.booth.tick()
             except Exception:      # noqa: BLE001
+                pass
+
+    def _robot_loop(self):
+        """The idle robot looks about 5 times a second, only while it is wanted (idle screen with the robot on,
+        or the owner's live preview). Otherwise this thread only sleeps."""
+        was = False
+        while not self.stop.wait(0.2):
+            try:
+                b = self.booth
+                busy = b.state != "idle"
+                if busy and not was:
+                    b.robot.pause()                     # a customer's turn started
+                was = busy
+                if b.robot_wanted():
+                    b.robot_step(self.robot_tune_sens if b.clock() < b.robot_tune_until else None)
+                else:
+                    b.robot.step(None, 50, robot_mod.greet_lines(self.settings.get()))
+            except Exception:      # noqa: BLE001 - the robot never stops the booth
                 pass
 
     def close(self):
@@ -249,6 +270,14 @@ class App:
 
     def sticker_png(self, item_id: str) -> bytes:
         s = self.settings.get()
+        if item_id.startswith("r:"):
+            if not s["robot_buddy"]:
+                raise LookupError("no such sticker")
+            art = robot_mod.buddy_art(item_id[2:])
+            art.thumbnail((260, 330), Image.LANCZOS)
+            buf = io.BytesIO()
+            art.save(buf, "PNG")
+            return buf.getvalue()
         ok = {i for i, _ in companions_mod.enabled_items(self.booth.companions, s["companion_builtin"], s["sticker_off"], s["accessories_enabled"])}
         if item_id not in ok:
             raise LookupError("no such sticker")
@@ -341,7 +370,7 @@ class App:
         elif name == "template":
             b.set_template(body.get("id"))
         elif name == "people":
-            b.set_people(body.get("n"), body.get("kind"))
+            b.set_people(body.get("n"), body.get("kind"), body.get("buddy") is True)
         elif name == "capture":
             b.capture(body.get("stickers"))
         elif name == "retake":
@@ -393,6 +422,32 @@ class App:
             lst = lst + [{"source": cur, "label": "Camera with gphoto2"}]
         return lst
 
+    def admin_robot_preview(self, body: dict) -> dict:
+        """Owner's live preview of the walk-up detection with the slider's sensitivity (not saved).
+        Shows the camera picture with the parts that count as movement in red."""
+        sens = validate_patch({"robot_sensitivity": body.get("sensitivity", self.settings.get()["robot_sensitivity"])})["robot_sensitivity"]
+        b = self.booth
+        self.robot_tune_sens = sens
+        b.robot_tune_until = b.clock() + 4.0           # the robot keeps looking while the preview asks
+        try:
+            fr = b.preview.frame()
+        except camera_mod.CameraError as e:
+            return {"ok": False, "error": str(e) or "no camera picture", **b.robot.stats(), "robot": b.robot.public()}
+        pic = b.robot.overlay(fr, 320)
+        buf = io.BytesIO()
+        pic.save(buf, "JPEG", quality=70)
+        return {"ok": True, "jpg_b64": base64.b64encode(buf.getvalue()).decode(), **b.robot.stats(), "robot": b.robot.public()}
+
+    def admin_robot_relearn(self, body: dict) -> dict:
+        """Forget the empty scene; the next camera picture becomes the new empty scene."""
+        self.booth.robot.relearn()
+        return {"ok": True}
+
+    def admin_robot_test(self, body: dict) -> dict:
+        """Make the robot greet as if someone walked up (to check the face and the lines)."""
+        self.booth.robot.force(6.0)
+        return {"ok": True}
+
     def admin_camera_rescan(self, body: dict) -> dict:
         """Release the camera, look for webcams again, and reopen on the next preview."""
         self.booth.preview.close()
@@ -428,6 +483,9 @@ class App:
             "copy_server": {"error": self.copy_runner.error},
             "camera_error": self.booth.preview.error, "camera_note": self.booth.preview.note, "camera_black_restarts": self.booth.preview.black_restarts,
             "camera_fixing": self.booth.preview.fixing, "camera_fixes": self.booth.preview.fixes,
+            "robot": {"greet": robot_mod.BUILTIN_GREET, "greet_buddy": robot_mod.BUILTIN_GREET_BUDDY,
+                      "buddy": robot_mod.BUILTIN_BUDDY, "themes": list(robot_mod.THEMES),
+                      "max_lines": robot_mod.MAX_LINES, "max_len": robot_mod.LINE_MAX},
             "vision": {"has_key": self.booth.vision_key.has_key(self.settings.get()["vision_provider"]),
                        "has_keys": {p: self.booth.vision_key.has_key(p) for p in ("anthropic", "openai", "deepseek")},
                        "providers": [[p, __import__("vision").PROVIDER_LABEL[p], __import__("vision").PROVIDER_MODEL[p]]
@@ -931,6 +989,7 @@ ADMIN_POST = {
     "art/state": "admin_art_state", "art/start": "admin_art_start", "art/status": "admin_art_status",
     "art/keep": "admin_art_keep", "art/discard": "admin_art_discard", "art/stop": "admin_art_stop",
     "art/reset": "admin_art_reset",
+    "robot/preview": "admin_robot_preview", "robot/relearn": "admin_robot_relearn", "robot/test": "admin_robot_test",
 }
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
@@ -1018,6 +1077,8 @@ def make_handler(app: App, allowed_hosts: set):
                     return self._mjpeg()
                 if p == "/api/kiosk/state":
                     return self._json(200, app.kiosk_state())
+                if p == "/api/kiosk/robot":
+                    return self._json(200, app.booth.robot_public())
                 if p == "/api/kiosk/qr.png":
                     which = parse_qs(url.query).get("which", [""])[0]
                     return self._send(200, app.qr_png(which), "image/png")

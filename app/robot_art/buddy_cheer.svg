@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="650" viewBox="0 0 520 650">
+<defs>
+  <linearGradient id="shell" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#FFFFFF"/><stop offset=".62" stop-color="#EEF2F8"/><stop offset="1" stop-color="#CFD9E6"/>
+  </linearGradient>
+  <linearGradient id="shellSide" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#FFFFFF" stop-opacity="0"/><stop offset=".8" stop-color="#FFFFFF" stop-opacity="0"/>
+    <stop offset="1" stop-color="#B9C6D8" stop-opacity=".55"/>
+  </linearGradient>
+  <linearGradient id="visor" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#1B2F55"/><stop offset="1" stop-color="#0A1427"/>
+  </linearGradient>
+  <linearGradient id="blue" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#3D74FF"/><stop offset="1" stop-color="#1744B5"/>
+  </linearGradient>
+  <radialGradient id="eye" cx=".5" cy=".42" r=".62">
+    <stop offset="0" stop-color="#E9FBFF"/><stop offset=".45" stop-color="#4FD8FF"/><stop offset="1" stop-color="#1FA8E0"/>
+  </radialGradient>
+  <radialGradient id="bulb" cx=".4" cy=".35" r=".7">
+    <stop offset="0" stop-color="#FFF4C7"/><stop offset=".5" stop-color="#FFC633"/><stop offset="1" stop-color="#E89A00"/>
+  </radialGradient>
+  <radialGradient id="heart" cx=".4" cy=".35" r=".75">
+    <stop offset="0" stop-color="#FF9BB8"/><stop offset=".6" stop-color="#F23E6E"/><stop offset="1" stop-color="#C2184A"/>
+  </radialGradient>
+  <filter id="glow" x="-60%" y="-60%" width="220%" height="220%">
+    <feGaussianBlur stdDeviation="7" result="b"/>
+    <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+  </filter>
+  <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="10"/></filter>
+</defs>
+  <line x1="168" y1="490" x2="70" y2="370" stroke="#0F2440" stroke-width="40" stroke-linecap="round"/>
+  <line x1="168" y1="490" x2="70" y2="370" stroke="url(#shell)" stroke-width="26" stroke-linecap="round"/>
+  <circle cx="70" cy="370" r="27" fill="url(#blue)" stroke="#0F2440" stroke-width="7"/>
+  <line x1="352" y1="490" x2="450" y2="370" stroke="#0F2440" stroke-width="40" stroke-linecap="round"/>
+  <line x1="352" y1="490" x2="450" y2="370" stroke="url(#shell)" stroke-width="26" stroke-linecap="round"/>
+  <circle cx="450" cy="370" r="27" fill="url(#blue)" stroke="#0F2440" stroke-width="7"/>
+  <rect x="230" y="376" width="60" height="60" rx="18" fill="#9AA9BF" stroke="#0F2440" stroke-width="7"/>
+  <rect x="150" y="420" width="220" height="200" rx="70" fill="url(#shell)" stroke="#0F2440" stroke-width="7"/>
+  <rect x="150" y="420" width="220" height="200" rx="70" fill="url(#shellSide)"/>
+  <rect x="200" y="456" width="120" height="74" rx="20" fill="url(#visor)" stroke="#0F2440" stroke-width="5"/>
+  <rect x="220" y="482" width="80" height="10" rx="5" fill="#0A1427" stroke="#4FD8FF" stroke-width="3"/>
+  <path d="M 226 490 L 294 490 L 294 552 L 286 546 L 278 552 L 270 546
+           L 262 552 L 254 546 L 246 552 L 238 546 L 230 552 L 226 548 Z"
+        fill="#FFFFFF" stroke="#0F2440" stroke-width="4" stroke-linejoin="round"/>
+  <line x1="236" y1="506" x2="284" y2="506" stroke="#0F2440" stroke-width="3"/>
+  <line x1="236" y1="517" x2="272" y2="517" stroke="#0F2440" stroke-width="3"/>
+  <line x1="236" y1="528" x2="278" y2="528" stroke="#0F2440" stroke-width="3"/>
+  <circle cx="260" cy="584" r="12" fill="url(#bulb)" stroke="#0F2440" stroke-width="5"/>
+  <g>
+    <line x1="260" y1="116" x2="260" y2="76" stroke="#0F2440" stroke-width="14" stroke-linecap="round"/>
+    <line x1="260" y1="116" x2="260" y2="76" stroke="#9AA9BF" stroke-width="6" stroke-linecap="round"/>
+    <circle cx="260" cy="64" r="22" fill="#FFC633" opacity=".55" filter="url(#soft)"/>
+    <circle cx="260" cy="64" r="17" fill="url(#bulb)" stroke="#0F2440" stroke-width="6"/>
+    <rect x="80" y="210" width="34" height="96" rx="17" fill="url(#blue)" stroke="#0F2440" stroke-width="6"/>
+    <rect x="406" y="210" width="34" height="96" rx="17" fill="url(#blue)" stroke="#0F2440" stroke-width="6"/>
+    <rect x="100" y="110" width="320" height="280" rx="76" fill="url(#shell)" stroke="#0F2440" stroke-width="7"/>
+    <rect x="100" y="110" width="320" height="280" rx="76" fill="url(#shellSide)"/>
+    <path d="M 152 150 Q 190 126 250 128" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" opacity=".9"/>
+    <rect x="132" y="154" width="256" height="196" rx="52" fill="url(#visor)" stroke="#0F2440" stroke-width="5"/>
+    <path d="M 160 186 Q 170 168 204 166 L 270 166" fill="none" stroke="#FFFFFF" stroke-width="7"
+          stroke-linecap="round" opacity=".16"/>
+    <path d="M 186 278 Q 212 238 238 278" fill="none" stroke="url(#eye)" stroke-width="15" stroke-linecap="round" filter="url(#glow)"/><path d="M 282 278 Q 308 238 334 278" fill="none" stroke="url(#eye)" stroke-width="15" stroke-linecap="round" filter="url(#glow)"/>
+    <ellipse cx="186" cy="312" rx="19" ry="10" fill="#FF7AA8" opacity=".55"/>
+    <ellipse cx="334" cy="312" rx="19" ry="10" fill="#FF7AA8" opacity=".55"/>
+    <path d="M 228 306 Q 260 342 292 306 Z" fill="#FF8FB1" stroke="url(#eye)" stroke-width="7"
+          stroke-linejoin="round" filter="url(#glow)"/>
+  </g></svg>

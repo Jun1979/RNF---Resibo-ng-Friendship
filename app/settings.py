@@ -20,6 +20,8 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
+import robot as robot_mod  # noqa: E402
+
 PHOTO_SIZES = {"small": 0.62, "medium": 0.8, "large": 1.0}
 PRINTER_KINDS = ("sim", "device", "tcp", "winspool", "winpage", "photo")
 HEADER_MODES = ("auto", "business", "random")
@@ -114,6 +116,12 @@ DEFAULTS: dict = {
     "camera_auto_fix": True,      # restart the webcam by itself when its picture goes black or stops (no Detect + Save needed)
     "camera_black_seconds": 4,    # seconds of a black, flat picture before the webcam is restarted (2-60)
     "camera_keep_on": True,       # keep the webcam open all the time (more stable on Windows; uses a little more power)
+    "robot_idle": False,          # idle screen: robot face that looks at people walking by and greets them (webcam, offline)
+    "robot_buddy": False,         # solo customers may bring the robot buddy into their photo
+    "robot_sensitivity": 50,      # 1-100: how small a movement wakes the robot (higher = notices more)
+    "robot_theme": "blue",        # robot face colour: blue, teal, pink, gold
+    "robot_lines": "",            # owner's greetings, one per line; empty = the built-in lines
+    "robot_buddy_lines": "",      # what the buddy says during the countdown, one per line; empty = built-in
     "mirror": True,               # the live view is mirrored (like a selfie)
     "mirror_output": False,       # the photo itself (review screen, print, digital copy) is mirrored too
     "countdown": 3,
@@ -399,6 +407,16 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             if v and v not in themes:
                 raise ValueError(f"theme: one of {list(themes)} or empty")
             out[key] = v
+        elif key in ("robot_idle", "robot_buddy"):
+            out[key] = _bool(v, key)
+        elif key == "robot_sensitivity":
+            out[key] = _int(v, key, 1, 100)
+        elif key == "robot_theme":
+            if v not in robot_mod.THEMES:
+                raise ValueError(f"robot_theme: one of {list(robot_mod.THEMES)}")
+            out[key] = v
+        elif key in ("robot_lines", "robot_buddy_lines"):
+            out[key] = robot_mod.check_lines(v, key)
         elif key == "camera_black_seconds":
             out[key] = _int(v, key, 2, 60)
         elif key in ("mirror", "mirror_output", "camera_keep_on", "camera_auto_fix", "require_coin", "copy_enabled",

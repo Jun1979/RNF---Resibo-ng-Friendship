@@ -389,7 +389,7 @@ function renderArt() {
   const live = h("div", {});
   artSig = "";
   fillArtLive(live);
-  $("view").replaceChildren(h("div", {class: "single"}, head, list, cost, live));
+  $("view").replaceChildren(h("div", {class: "single"}, head, list, cost, live, robotToolsCard()));
   artPoll(live);
 }
 function fillArtLive(live) {
@@ -501,6 +501,15 @@ function pickTiles(groups, offList, thumbUrl, removePath) {
     h("div", {class: "grp"}, g.title),
     h("div", {style: "display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px"}, ...g.names.map(n => tile(g.prefix + n, n, g.own))))));
   return {el, off: () => tiles.filter(t => !t.box.checked).map(t => t.name)};
+}
+function robotToolsCard() {
+  return card("Robot face",
+    h("p", {class: "hint"}, "Maintenance for the robot greeter on the start screen."),
+    h("div", {class: "ctrl"},
+      h("button", {class: "primary", onclick: async () => { await run(() => api("/api/admin/robot/test", {})); location.href = "/#robotdemo"; }}, "Preview the robot face"),
+      h("button", {class: "ghost", onclick: () => run(() => api("/api/admin/robot/relearn", {}), "The robot will learn the empty scene again now. Step away from the camera for a few seconds.")}, "Relearn the empty scene now"),
+      h("button", {class: "ghost", onclick: () => run(() => api("/api/admin/robot/test", {}), "The robot greets now (look at the start screen)")}, "Make the robot say hello")),
+    h("p", {class: "hint"}, "Relearn when the booth was moved or the shop lights changed and the robot greets nobody, or greets an empty spot."));
 }
 const hex2 = c => "#" + c.map(v => Math.max(0, Math.min(255, v | 0)).toString(16).padStart(2, "0")).join("");
 const rgbOf = x => { const m = /^#?([0-9a-f]{6})$/i.exec(String(x).trim()); return m ? [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)) : null; };
@@ -865,7 +874,60 @@ function cameraView() {
     h("div", {class: "ctrl"},
       h("button", {class: "primary", onclick: async () => { if (await saveSettings({camera: {source: sel.get()}, mirror: mirror.get(), mirror_output: mirrorOut.get(), camera_keep_on: keepOn.get(), camera_auto_fix: autoFix.get(), camera_black_seconds: blackSecs.get()})) snap(); }}, "Save and test"),
       h("button", {class: "ghost", onclick: async () => { if (await run(async () => { A = await api("/api/admin/camera/rescan", {}); })) show(); }}, "Look for cameras again")),
-    box), photoToneCard(), smartRoastCard());
+    box), robotCard(), photoToneCard(), smartRoastCard());
+}
+
+/* ---------- Robot greeter (idle screen face + solo buddy). Works offline; the camera only notices movement. ---------- */
+let robotTimer = null;
+function robotCard() {
+  const st = A.settings, R = A.robot || {greet: [], buddy: [], themes: ["blue"], max_lines: 40, max_len: 90};
+  const idle = fChk("Show the robot face on the start screen. It looks at people walking by and greets them.", st.robot_idle);
+  const buddy = fChk("Let solo customers bring the robot buddy into their photo (it is printed on the receipt too)", st.robot_buddy);
+  const theme = fSel("Robot colour", st.robot_theme, R.themes.map(t => [t, {blue: "Blue", teal: "Teal", pink: "Pink", gold: "Gold"}[t] || t]));
+  const sens = fRange("How easily the robot notices someone (1 = only people close by, 100 = any small movement)", st.robot_sensitivity, 1, 100,
+    "Start at 50. Too many hellos to people walking far away: lower it. Nobody gets greeted: raise it.");
+  const lines = aiArea(st.robot_lines, R.greet.join("\n"), 7, 4000);
+  const blines = aiArea(st.robot_buddy_lines, R.buddy.join("\n"), 5, 4000);
+  const pv = h("div", {id: "robotPv", style: "display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap"});
+  const meter = h("p", {class: "hint"}, "Press Start live preview, then walk in front of the booth.");
+  let live = false;
+  const stop = () => { live = false; clearTimeout(robotTimer); robotTimer = null; };
+  const tick = async () => {
+    if (!live || !document.body.contains(pv)) { stop(); return; }
+    try {
+      const r = await api("/api/admin/robot/preview", {sensitivity: sens.get()});
+      if (!r.ok) { pv.replaceChildren(h("p", {class: "bad"}, "No camera picture: " + r.error)); }
+      else {
+        pv.replaceChildren(h("img", {src: "data:image/jpeg;base64," + r.jpg_b64, alt: "What the robot sees", style: "width:320px;max-width:100%;border-radius:8px;border:1px solid var(--line)"}),
+          h("div", {style: "font-size:15px;line-height:1.5"},
+            h("div", {}, "Movement now: ", h("b", {}, r.level.toFixed(1) + "%")),
+            h("div", {}, "Needed to notice someone: ", h("b", {}, r.need.toFixed(1) + "%")),
+            h("div", {style: "font-weight:700;color:" + (r.seen ? "var(--ok, #1E9E5A)" : "var(--muted, #586A82)")}, r.seen ? "Someone is there" : "Nobody there"),
+            r.robot && r.robot.line && r.seen ? h("div", {class: "hint"}, "Robot says: " + r.robot.line) : ""));
+      }
+    } catch (e) { pv.replaceChildren(h("p", {class: "bad"}, e.message)); }
+    if (live) robotTimer = setTimeout(tick, 400);
+  };
+  const toggle = btn => {
+    if (live) { stop(); btn.textContent = "Start live preview"; pv.replaceChildren(); meter.textContent = "Press Start live preview, then walk in front of the booth."; }
+    else { live = true; btn.textContent = "Stop live preview"; meter.textContent = "Walk in front of the booth. Red shows what the robot counts as movement. Move the slider to try other values (press Save to keep one)."; tick(); }
+  };
+  const pvBtn = h("button", {class: "ghost", onclick: e => toggle(e.currentTarget)}, "Start live preview");
+  const clean = ta => ta.value.split("\n").map(x => x.trim()).filter(Boolean);
+  const same = (ta, dflt) => JSON.stringify(clean(ta)) === JSON.stringify(dflt);
+  const save = () => { stop(); return saveSettings({robot_idle: idle.get(), robot_buddy: buddy.get(), robot_theme: theme.get(), robot_sensitivity: sens.get(),
+    robot_lines: same(lines, R.greet) ? "" : clean(lines).join("\n"), robot_buddy_lines: same(blines, R.buddy) ? "" : clean(blines).join("\n")}); };
+  return card("Robot greeter",
+    h("p", {class: "hint"}, "A friendly robot face on the start screen. It uses the booth's own camera only to notice movement (a tiny grey picture in memory). Nothing is recorded, saved or sent, and no faces are recognised. Works with no internet."),
+    idle.el, buddy.el, theme.el, sens.el,
+    h("div", {class: "ctrl"}, pvBtn), meter, pv,
+    h("label", {class: "f"}, "What the robot says when someone walks up (one line each, up to " + R.max_lines + " lines, " + R.max_len + " letters each)"), lines,
+    st.robot_buddy ? h("p", {class: "hint"}, "With the robot buddy on, two lines inviting solo customers are added to the built-in list.") : "",
+    h("label", {class: "f"}, "What the robot buddy says during the countdown of a solo photo"), blines,
+    h("div", {class: "ctrl"},
+      h("button", {class: "primary", onclick: save}, "Save"),
+      h("button", {class: "ghost", onclick: () => { stop(); saveSettings({robot_lines: "", robot_buddy_lines: ""}, "Back to the built-in lines"); }}, "Back to the built-in lines")),
+    h("p", {class: "hint"}, "To see the face without waiting for a customer: hidden screen (Ctrl+Shift+Alt+S) > Robot face."));
 }
 
 /* ---------- Photo tone (contrast, dithering) ---------- */

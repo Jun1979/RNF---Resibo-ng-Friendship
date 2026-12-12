@@ -31,6 +31,7 @@ from PIL import Image, ImageFilter, ImageOps
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import camera as camera_mod  # noqa: E402
 import companions as companions_mod  # noqa: E402
+import robot as robot_mod  # noqa: E402
 import coin as coin_mod  # noqa: E402
 import copy_share  # noqa: E402
 import event as event_mod  # noqa: E402
@@ -172,6 +173,8 @@ class Booth:
         self._ai_net = {"ok": None, "t": 0.0, "busy": False, "host": ""}
         self.vision_error = ""                         # last online-check problem, shown to the owner only
         self._vision = None
+        self.robot = robot_mod.Watcher(clock=clock, rng=self.rng)   # idle screen robot (RAM only, never saves a picture)
+        self.robot_tune_until = 0.0                    # the owner's live preview keeps the robot looking while it is open
         self._reset()
         self.apply_settings()
 
@@ -196,6 +199,9 @@ class Booth:
         self.strip_cache = None
         self.frame_i = 0                # event mode: which frame is being taken now
         self.companion = None           # name of the made-up companion stuck on a solo photo
+        self.buddy = False              # a solo customer chose to bring the robot buddy into the photo
+        self.buddy_used = False         # the robot buddy is really in the photo (it was not swiped away)
+        self.buddy_say = []             # what the buddy says during this turn's countdown (picked once per turn)
         self.sim_png = None             # simulator receipt picture, RAM only, wiped with the photo
         self.printed = None             # (1-bit receipt picture, photo slots) of what was just printed, RAM only
         self.retakes_used = 0
@@ -272,6 +278,9 @@ class Booth:
             label = aifun_mod.PROVIDER_LABEL.get(s["aifun_provider"], "an AI service")
             out.append(f"AI Photo Fun: only if you choose it, your photo is sent over the internet to {label} to make the AI picture. "
                        "This booth does not save it. The service handles it under its own terms.")
+        if s["robot_idle"]:
+            out.append("The robot on the start screen uses the camera only to notice movement in front of the booth. "
+                       "Nothing is recorded, saved or sent.")
         out.append("Children should ask a parent or guardian before using the booth.")
         return out
 
@@ -403,6 +412,11 @@ class Booth:
                 "accessories": bool(s["accessories_enabled"]),
                 "modes": self.modes(s),
                 "aifun_online": self.aifun_online(s),
+                "robot_idle": bool(s["robot_idle"]),
+                "robot_theme": s["robot_theme"],
+                "robot_buddy": self.buddy_offered(s),
+                "buddy": self.buddy,
+                "buddy_lines": list(self.buddy_say) if self.buddy and self.state == "shoot" else [],
             }
             if self.mode == "aifun":
                 opts = aifun_mod.options(s, self._ai_character())
@@ -655,8 +669,14 @@ class Booth:
             self.state = "shoot"
             self._touch()
 
-    def set_people(self, n=None, kind=None):
-        """The customer pressed one of the six buttons (kind), or an old client sent only a number."""
+    def buddy_offered(self, s=None) -> bool:
+        """The solo screen offers the robot buddy (friendship photos only)."""
+        s = s or self.settings.get()
+        return bool(s["robot_buddy"]) and self.mode == "friendship"
+
+    def set_people(self, n=None, kind=None, buddy=False):
+        """The customer pressed one of the six buttons (kind), or an old client sent only a number.
+        buddy: a solo customer chose to bring the robot buddy (ignored unless the owner turned it on)."""
         with self.lock:
             if self.state != "people":
                 raise BoothError("Not now")
@@ -668,6 +688,11 @@ class Booth:
                 raise BoothError("Pick how many")
             self.people = n
             self.kind = kind
+            self.buddy = bool(buddy is True and kind == "solo" and self.buddy_offered())
+            self.buddy_used = False
+            if self.buddy:
+                pool = robot_mod.buddy_lines(self.settings.get())
+                self.buddy_say = self.rng.sample(pool, min(4, len(pool)))
             self.state = "shoot"
             self._touch()
 
@@ -744,6 +769,7 @@ class Booth:
             self.photo = self.photo_full = photo
             self.view = (1.0, 0.5, 0.5)
             self.companion = ", ".join(dict.fromkeys(names)) or None
+            self.buddy_used = bool(self.buddy and "Robot buddy" in names)
             self.state = "review"
             self.error = ""
             self._touch()
@@ -753,20 +779,33 @@ class Booth:
     def _placed_stickers(self, stickers, s, flipped):
         """What the customer left on the preview -> ([(art, cx, cy, h)], [companion names]). Bad entries are skipped."""
         placed, names = [], []
-        if not (s["stickers_enabled"] and isinstance(stickers, list)):
+        buddy = self.buddy and self.mode == "friendship"      # the robot buddy may be placed even when stickers are off
+        if not ((s["stickers_enabled"] or buddy) and isinstance(stickers, list)):
             return placed, names
-        allowed = {i for i, _ in companions_mod.enabled_items(self.companions, s["companion_builtin"], s["sticker_off"],
-                                                              s["accessories_enabled"])}
-        for st in stickers[:12 if self.mode == "event" else 6]:
+        allowed = ({i for i, _ in companions_mod.enabled_items(self.companions, s["companion_builtin"], s["sticker_off"],
+                                                               s["accessories_enabled"])} if s["stickers_enabled"] else set())
+        if buddy:
+            allowed |= {"r:" + p for p in robot_mod.POSES}
+        robots = 0
+        for st in stickers[:12 if self.mode == "event" else 7]:
             try:
                 sid, cx, cy, hf = str(st["id"]), float(st["cx"]), float(st["cy"]), float(st["h"])
                 if sid not in allowed or not all(map(math.isfinite, (cx, cy, hf))) or not (0 <= cx <= 1 and 0 <= cy <= 1):
                     continue
                 rot = float(st.get("r", 0) or 0)
                 rot = rot % 360 if math.isfinite(rot) else 0.0
-                placed.append((companions_mod.art_for(sid, self.companions), (1 - cx) if flipped else cx, cy, min(0.9, max(0.04, hf)),
+                if sid.startswith("r:"):
+                    robots += 1
+                    if robots > 1:                          # one robot buddy per photo
+                        continue
+                    art = robot_mod.buddy_art(sid[2:])
+                else:
+                    art = companions_mod.art_for(sid, self.companions)
+                placed.append((art, (1 - cx) if flipped else cx, cy, min(0.9, max(0.04, hf)),
                                (-rot if flipped else rot) % 360))
-                if not sid.startswith("a:") and not (sid.startswith("o:") and sid[2:] in s["sticker_dress"]):   # hats and mustaches are not "company"
+                if sid.startswith("r:"):
+                    names.append("Robot buddy")
+                elif not sid.startswith("a:") and not (sid.startswith("o:") and sid[2:] in s["sticker_dress"]):   # hats and mustaches are not "company"
                     names.append(sid.partition(":")[2])
             except (KeyError, TypeError, ValueError, LookupError, OSError):
                 continue
@@ -1123,13 +1162,14 @@ class Booth:
             self._touch()
             photo, people, companion, kind = self.photo.copy(), self.people, self.companion, self.kind
             vision = self._vision
+            buddy = self.buddy_used
         if self.sync_print:
-            self._print_job(photo, people, companion, vision, kind, job=job)
+            self._print_job(photo, people, companion, vision, kind, job=job, buddy=buddy)
         else:
             threading.Thread(target=self._print_job, args=(photo, people, companion, vision, kind),
-                             kwargs={"job": job}, daemon=True).start()
+                             kwargs={"job": job, "buddy": buddy}, daemon=True).start()
 
-    def _print_job(self, photo, people, companion=None, vision=None, kind=None, strip=None, job=None):
+    def _print_job(self, photo, people, companion=None, vision=None, kind=None, strip=None, job=None, buddy=False):
         s = self.settings.get()
         ok = False
         try:
@@ -1149,7 +1189,8 @@ class Booth:
                 now = dt.datetime.now()
                 r = R.make_receipt(pool, self.rng, number=self.counters.take_number(),
                                    when=now, people=people, picker=self.picker,
-                                   lead_items=self._mark(self._vision_lines(vision, s), s), kind=kind)
+                                   lead_items=(([self.rng.choice(robot_mod.BUDDY_ITEMS)] if buddy else [])
+                                               + self._mark(self._vision_lines(vision, s), s))[:3], kind=kind)
                 if s["business_name"] and s["header_mode"] in ("auto", "business"):
                     r = dataclasses.replace(r, store=s["business_name"])
                 slots = []
@@ -1339,6 +1380,34 @@ class Booth:
         self.preview.reap()
         self.preview.tick()                   # a camera that went black or stopped is restarted by itself
         self.ai_online()                      # keeps the internet check fresh for the screens
+
+    # -- idle screen robot ------------------------------------------------
+    def robot_wanted(self, s=None) -> bool:
+        """The robot looks at the camera: idle screen with the robot on, or the owner's live preview is open."""
+        s = s or self.settings.get()
+        return (bool(s["robot_idle"]) and self.state == "idle") or self.clock() < self.robot_tune_until
+
+    def robot_step(self, sensitivity=None) -> dict:
+        """One look for the idle robot (the server calls this about 5 times a second). Uses the same camera
+        picture as the live view; a black or missing picture is simply skipped, so the camera's own
+        black-screen restart keeps working."""
+        s = self.settings.get()
+        img = None
+        if self.robot_wanted(s):
+            try:
+                fr = self.preview.frame()
+                if not camera_mod.is_dead_black(fr):
+                    img = fr
+            except camera_mod.CameraError:
+                img = None
+        sens = s["robot_sensitivity"] if sensitivity is None else sensitivity
+        return self.robot.step(img, sens, robot_mod.greet_lines(s))
+
+    def robot_public(self) -> dict:
+        s = self.settings.get()
+        out = self.robot.public()
+        out["on"] = bool(s["robot_idle"])
+        return out
 
     def idle_ping(self):
         """UI activity during a session (e.g. countdown running)."""

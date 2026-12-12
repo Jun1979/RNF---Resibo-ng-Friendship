@@ -87,6 +87,63 @@ body:not([data-step="0"]):not([data-step="2"]) #steps{display:flex}
 #adminBtn{position:absolute;right:2.4vmin;bottom:2.4vmin;appearance:none;border:0;background:transparent;color:var(--muted);
   font:inherit;font-size:clamp(12px,2.1vmin,17px);font-weight:600;padding:1.4vmin 2.4vmin;border-radius:99px;cursor:pointer;opacity:.7}
 
+/* idle robot: a friendly face beside the receipt that looks at whoever walks by (owner setting) */
+#robotPanel{display:none;position:relative;flex-direction:column;align-items:center;justify-content:center;gap:1.4vmin;
+  --eyeA:#4FD8FF;--eyeB:#1FA8E0;--eyeC:#E9FBFF;--earA:#3D74FF;--earB:#1744B5;--glowC:rgba(79,216,255,.34)}
+#robotPanel[data-theme="teal"]{--eyeA:#4DF5C8;--eyeB:#12B89A;--eyeC:#E6FFF8;--earA:#22C3A6;--earB:#0B7F6E;--glowC:rgba(77,245,200,.32)}
+#robotPanel[data-theme="pink"]{--eyeA:#FF8FD0;--eyeB:#E0459B;--eyeC:#FFF0F8;--earA:#FF5FA2;--earB:#C2185B;--glowC:rgba(255,143,208,.34)}
+#robotPanel[data-theme="gold"]{--eyeA:#FFD25E;--eyeB:#F0A400;--eyeC:#FFF8E1;--earA:#FFB020;--earB:#C77700;--glowC:rgba(255,210,94,.36)}
+body.robot #robotPanel{display:flex}
+body.robot #idle{flex-direction:row;gap:5vmin}
+body.robot #idle .strip{width:min(66vmin,46%)}
+body.robot.portrait #idle{flex-direction:column;gap:2vmin}
+body.robot.portrait #idle .strip{width:min(78vmin,92%)}
+#robotFace{position:relative;width:min(70vmin,46vw);aspect-ratio:1/1;cursor:pointer;animation:rbFloat 4.6s ease-in-out infinite}
+body.portrait #robotFace{width:min(44vh,74vw)}
+#robotFace::before{content:"";position:absolute;inset:6% 4% 0;border-radius:50%;background:radial-gradient(circle at 50% 55%,var(--glowC),transparent 66%);
+  animation:rbGlow 3.2s ease-in-out infinite}
+#robotFace svg{position:relative;width:100%;height:100%;overflow:visible}
+@keyframes rbFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.6vmin)}}
+@keyframes rbGlow{0%,100%{opacity:.75}50%{opacity:1}}
+#rf .sEyeA{stop-color:var(--eyeC)} #rf .sEyeB{stop-color:var(--eyeA)} #rf .sEyeC{stop-color:var(--eyeB)}
+#rf .sEarA{stop-color:var(--earA)} #rf .sEarB{stop-color:var(--earB)}
+#rf .eye{transform-box:fill-box;transform-origin:center;transition:transform .09s ease-out}
+#rf.blink .eye .open{transform:scaleY(.08)}
+#rf .open{transform-box:fill-box;transform-origin:center;transition:transform .08s}
+#rf .happy,#rf .shut{opacity:0} #rf[data-eyes="happy"] .open,#rf[data-eyes="shut"] .open{opacity:0}
+#rf[data-eyes="happy"] .happy{opacity:1} #rf[data-eyes="shut"] .shut{opacity:1}
+#rf .cheek{opacity:.42;transition:opacity .3s} #rf[data-eyes="happy"] .cheek{opacity:.85}
+#rf .mouth{transform-box:fill-box;transform-origin:50% 0}
+#rf.talking .mouth{animation:rbTalk .16s ease-in-out infinite alternate}
+@keyframes rbTalk{from{transform:scaleY(.55)}to{transform:scaleY(1.3)}}
+#rf .bulb{animation:rbBulb 2.4s ease-in-out infinite} #rf[data-eyes="shut"] .bulb{animation:none;opacity:.45}
+@keyframes rbBulb{0%,100%{opacity:.55}50%{opacity:1}}
+#rf .zzz{opacity:0} #rf[data-eyes="shut"] .zzz{animation:rbZ 3s ease-in infinite}
+#rf[data-eyes="shut"] .zzz.z2{animation-delay:1s} #rf[data-eyes="shut"] .zzz.z3{animation-delay:2s}
+@keyframes rbZ{0%{opacity:0;transform:translate(0,0)}25%{opacity:.9}100%{opacity:0;transform:translate(26px,-60px)}}
+#robotSay{position:absolute;right:60%;top:-2%;width:max-content;max-width:min(44vmin,26vw);background:#fff;color:var(--ink);border-radius:3vmin;padding:1.8vmin 2.6vmin;
+  font-size:clamp(16px,3.2vmin,30px);font-weight:700;line-height:1.25;text-align:left;box-shadow:0 1vmin 3vmin rgba(15,36,64,.18);
+  opacity:0;transform:translateY(1vmin) scale(.96);transition:opacity .25s,transform .25s;pointer-events:none;z-index:2;min-height:1.25em}
+#robotSay::after{content:"";position:absolute;right:3vmin;bottom:-1.6vmin;border:1.8vmin solid transparent;border-top-color:#fff;border-bottom:0;border-right:0}
+body.portrait #robotSay::after{right:auto;left:3vmin;border-right:1.8vmin solid transparent;border-left:0}
+#robotSay.on{opacity:1;transform:none}
+body.portrait #robotSay{left:58%;right:auto;max-width:40vw}
+.robotNote{font-size:clamp(11px,1.9vmin,16px);color:var(--muted);opacity:.8}
+#robotDemo{display:none;position:absolute;left:50%;top:2vmin;transform:translateX(-50%);z-index:8;background:var(--ink);color:#fff;border-radius:99px;
+  padding:1vmin 1.2vmin 1vmin 3vmin;align-items:center;gap:2vmin;font-size:clamp(12px,2.2vmin,19px);font-weight:600;white-space:nowrap}
+#robotDemo .btn{min-height:0;min-width:0;padding:1vmin 2.6vmin;font-size:clamp(12px,2.2vmin,19px);background:#fff;color:var(--ink)}
+body.robotdemo #robotDemo{display:flex}
+/* robot buddy on the solo screen and during the countdown */
+#soloBuddy{display:none;align-items:center;gap:1.6vmin}
+#soloBuddy img{height:9vmin;width:auto;margin:-1vmin 0}
+#buddyBtn{position:absolute;right:2.5vmin;top:10vmin;z-index:4;padding:1.4vmin 3vmin;min-height:0;min-width:0;
+  background:rgba(255,255,255,.94);color:var(--ink);box-shadow:none;font-size:clamp(14px,2.6vmin,24px)}
+#buddySay{position:absolute;z-index:6;max-width:34vmin;background:#fff;color:var(--ink);border-radius:2.4vmin;padding:1.2vmin 2vmin;
+  font-size:clamp(14px,2.8vmin,26px);font-weight:700;line-height:1.2;box-shadow:0 .8vmin 2.4vmin rgba(0,0,0,.35);display:none;
+  transform:translate(-50%,-100%);text-align:center;pointer-events:none}
+#buddySay::after{content:"";position:absolute;left:50%;bottom:-1.4vmin;margin-left:-1.4vmin;border:1.4vmin solid transparent;border-top-color:#fff;border-bottom:0}
+#buddySay.on{display:block;animation:enter .2s ease-out}
+
 /* people */
 .modes{display:flex;gap:3vmin;width:100%;max-width:150vmin;justify-content:center}
 .modes .btn{flex:1;min-height:26vmin;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1vmin}
@@ -271,6 +328,52 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
   <ol id="steps" aria-hidden="true"><li>Who</li><li>Photo</li><li>Check</li><li>Print</li></ol>
 
   <section class="screen col on" id="idle">
+    <div id="robotPanel" data-theme="blue">
+      <div id="robotFace" role="button" aria-label="Robot. Tap to start">
+        <svg id="rf" viewBox="0 0 400 400" data-eyes="open" aria-hidden="true">
+          <defs>
+            <linearGradient id="rfShell" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".62" stop-color="#EEF2F8"/><stop offset="1" stop-color="#CFD9E6"/></linearGradient>
+            <linearGradient id="rfSide" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0"/><stop offset=".8" stop-color="#FFFFFF" stop-opacity="0"/><stop offset="1" stop-color="#B9C6D8" stop-opacity=".55"/></linearGradient>
+            <linearGradient id="rfVisor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1B2F55"/><stop offset="1" stop-color="#0A1427"/></linearGradient>
+            <linearGradient id="rfEar" x1="0" y1="0" x2="0" y2="1"><stop class="sEarA" offset="0"/><stop class="sEarB" offset="1"/></linearGradient>
+            <radialGradient id="rfEye" cx=".5" cy=".42" r=".62"><stop class="sEyeA" offset="0"/><stop class="sEyeB" offset=".45"/><stop class="sEyeC" offset="1"/></radialGradient>
+            <radialGradient id="rfBulb" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#FFF4C7"/><stop offset=".5" stop-color="#FFC633"/><stop offset="1" stop-color="#E89A00"/></radialGradient>
+            <filter id="rfGlow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+            <filter id="rfSoft" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="9"/></filter>
+          </defs>
+          <ellipse cx="200" cy="392" rx="120" ry="10" fill="#0F2440" opacity=".10"/>
+          <g id="rfHead">
+            <line x1="200" y1="96" x2="200" y2="58" stroke="#0F2440" stroke-width="14" stroke-linecap="round"/>
+            <line x1="200" y1="96" x2="200" y2="58" stroke="#9AA9BF" stroke-width="6" stroke-linecap="round"/>
+            <circle class="bulb" cx="200" cy="44" r="26" fill="#FFC633" filter="url(#rfSoft)"/>
+            <circle cx="200" cy="44" r="17" fill="url(#rfBulb)" stroke="#0F2440" stroke-width="6"/>
+            <rect x="20" y="190" width="34" height="96" rx="17" fill="url(#rfEar)" stroke="#0F2440" stroke-width="6"/>
+            <rect x="346" y="190" width="34" height="96" rx="17" fill="url(#rfEar)" stroke="#0F2440" stroke-width="6"/>
+            <rect x="40" y="96" width="320" height="280" rx="76" fill="url(#rfShell)" stroke="#0F2440" stroke-width="7"/>
+            <rect x="40" y="96" width="320" height="280" rx="76" fill="url(#rfSide)"/>
+            <path d="M92 136 Q130 112 190 114" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" opacity=".9"/>
+            <rect x="72" y="140" width="256" height="196" rx="52" fill="url(#rfVisor)" stroke="#0F2440" stroke-width="5"/>
+            <path d="M100 172 Q110 154 144 152 L210 152" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" opacity=".16"/>
+            <g id="rfEyes">
+              <g class="eye"><rect class="open" x="129" y="216" width="46" height="66" rx="23" fill="url(#rfEye)" filter="url(#rfGlow)"/><circle class="open" cx="160" cy="234" r="7" fill="#FFFFFF" opacity=".85"/>
+                <path class="happy" d="M126 264 Q152 224 178 264" fill="none" stroke="url(#rfEye)" stroke-width="15" stroke-linecap="round" filter="url(#rfGlow)"/>
+                <path class="shut" d="M130 252 Q152 262 174 252" fill="none" stroke="url(#rfEye)" stroke-width="10" stroke-linecap="round"/></g>
+              <g class="eye"><rect class="open" x="225" y="216" width="46" height="66" rx="23" fill="url(#rfEye)" filter="url(#rfGlow)"/><circle class="open" cx="256" cy="234" r="7" fill="#FFFFFF" opacity=".85"/>
+                <path class="happy" d="M222 264 Q248 224 274 264" fill="none" stroke="url(#rfEye)" stroke-width="15" stroke-linecap="round" filter="url(#rfGlow)"/>
+                <path class="shut" d="M226 252 Q248 262 270 252" fill="none" stroke="url(#rfEye)" stroke-width="10" stroke-linecap="round"/></g>
+            </g>
+            <ellipse class="cheek" cx="126" cy="298" rx="19" ry="10" fill="#FF7AA8"/>
+            <ellipse class="cheek" cx="274" cy="298" rx="19" ry="10" fill="#FF7AA8"/>
+            <path class="mouth" d="M168 292 Q200 328 232 292 Z" fill="#FF8FB1" stroke="url(#rfEye)" stroke-width="7" stroke-linejoin="round" filter="url(#rfGlow)"/>
+            <text class="zzz z1" x="300" y="150" font-size="30" font-weight="800" fill="#586A82">z</text>
+            <text class="zzz z2" x="318" y="128" font-size="24" font-weight="800" fill="#586A82">z</text>
+            <text class="zzz z3" x="332" y="110" font-size="18" font-weight="800" fill="#586A82">z</text>
+          </g>
+        </svg>
+        <div id="robotSay"></div>
+      </div>
+      <p class="robotNote">I only notice movement. Nothing is recorded.</p>
+    </div>
     <div class="strip">
       <span class="tag" id="idleTag">Official friendship receipt</span>
       <h1 id="title">Friendship Receipt</h1>
@@ -283,6 +386,8 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
       <button class="btn" id="startBtn">Tap to start</button>
     </div>
     <button id="adminBtn" aria-label="Admin">Admin</button>
+    <div id="robotDemo"><span>Robot face preview. Move the mouse and the robot looks at it.</span>
+      <button class="btn" id="robotDemoGreet">Make it say hello</button><button class="btn" id="robotDemoBack">Back to admin</button></div>
   </section>
 
   <section class="screen col" id="notice">
@@ -355,8 +460,9 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
 
   <section class="screen col hasSteps" id="solo">
     <h2>Just you?</h2>
-    <p>It is more fun with company. Call a friend over, or go ahead.</p>
+    <p id="soloText">It is more fun with company. Call a friend over, or go ahead.</p>
     <div class="row">
+      <button class="btn alt" id="soloBuddy"><img alt="" id="soloBuddyImg">Bring the robot buddy</button>
       <button class="btn" id="soloYes">Go ahead</button>
       <button class="btn ghost" id="soloNo">I will wait for a friend</button>
     </div>
@@ -368,6 +474,8 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
         <div id="stk"><div id="rotH" title="Turn" aria-label="Turn sticker">&#8635;</div></div>
     <div id="stkTip"></div>
     <button class="btn" id="addStk" style="display:none">+ Sticker</button>
+    <button class="btn" id="buddyBtn" style="display:none">+ Robot buddy</button>
+    <div id="buddySay"></div>
     <button class="btn" id="bgBtn" style="display:none">Background</button>
     <button class="btn" id="pfBtn" style="display:none">Frame</button>
     <img id="pfLive" alt="">
@@ -531,6 +639,7 @@ function show(name){
   closeTray();
   document.querySelectorAll(".screen").forEach(e => e.classList.toggle("on", e.id === name));
   shown = name;
+  robotSync();
   const STEP = {notice:0, mode:1, template:1, people:1, solo:1, aipick:1, aiconsent:1, shoot:2, aiwait:3, aifail:3, review:3, printing:4, done:4, copy:4}[name] || 0;
   document.body.dataset.step = STEP;
   document.querySelectorAll("#steps li").forEach((li, i) => { li.classList.toggle("done", i + 1 < STEP); li.classList.toggle("cur", i + 1 === STEP); });
@@ -596,6 +705,12 @@ function render(){
   $("idlePerf").style.display = $("idleTotal").style.display = $("startBtn").style.display = both ? "none" : "";
   $("idleTag").textContent = both ? "Tap what you want" : "Official friendship receipt";
   $("bizLine").style.display = both ? "none" : "";
+  document.body.classList.toggle("robot", !!(S.robot_idle || RB.demo));
+  $("robotPanel").dataset.theme = S.robot_theme || "blue";
+  $("soloBuddy").style.display = S.robot_buddy ? "inline-flex" : "none";
+  if (S.robot_buddy && !$("soloBuddyImg").getAttribute("src")) $("soloBuddyImg").src = "/api/kiosk/sticker/r:wave.png";
+  $("soloText").textContent = S.robot_buddy ? "It is more fun with company. Call a friend over, bring the robot along, or go ahead."
+                                            : "It is more fun with company. Call a friend over, or go ahead.";
   $("bizLine").textContent = biz ? "at " + biz : "";
   let info = "";
   if (S.require_coin){
@@ -675,6 +790,7 @@ function render(){
       if (S.copy_ready) show("copy");
       break;
   }
+  robotSync();
 }
 
 /* ---- floating stickers: place them on the live picture, swipe away the ones you do not want ---- */
@@ -806,6 +922,10 @@ function updateStkUi(){
   $("addStk").style.display = on && !counting && stk.length < (S.mode === "event" ? 12 : 6) ? "" : "none";
   $("bgBtn").style.display = S && S.mode === "event" && S.bg_on && !counting ? "" : "none";
   $("pfBtn").style.display = S && S.mode === "event" && S.pf_on && !counting ? "" : "none";
+  const bud = S && S.buddy && S.mode === "friendship";
+  $("buddyBtn").style.display = bud && !counting && !buddyStk() ? "" : "none";
+  $("buddyBtn").style.top = $("addStk").style.display === "" ? "10vmin" : "2.5vmin";
+  if (bud && !on){ $("stkTip").textContent = counting ? "" : "Drag the robot where you want it. Swipe it away if you want to be alone."; return; }
   $("stkTip").textContent = on && !counting ? "Drag a sticker where you want it. Swipe it away to remove it. Pinch to resize, twist to turn (or use the mouse wheel; Shift + wheel turns; drag the round handle)." : "";
 }
 async function initShoot(){
@@ -820,7 +940,28 @@ async function initShoot(){
     const pool = stkItems.filter(i => !i.acc).sort(() => Math.random() - 0.5).slice(0, S.sticker_max == null ? 3 : S.sticker_max);
     pool.forEach((it, i) => addSticker(it, pool.length === 1 ? 0.8 : 0.18 + 0.64 * i / (pool.length - 1) + (Math.random() - .5) * 0.06, 0.66 + (Math.random() - .5) * 0.08));
   }
+  $("buddySay").classList.remove("on");
+  if (S.buddy && S.mode === "friendship"){
+    stk.filter(s => !s.id.startsWith("r:") && s.cx > 0.55).forEach(s => removeStk(s));   // room for the robot at the side
+    addBuddy();
+    setTimeout(() => buddySay(0), 700);
+  }
   updateStkUi();
+}
+function addBuddy(){
+  const poses = ["wave", "cheer", "heart"];
+  addSticker({id: "r:" + poses[Math.floor(Math.random() * poses.length)], h: 0.62}, 0.79, 0.6);
+}
+function buddyStk(){ return stk.find(s => s.id.startsWith("r:")); }
+function buddySay(i){                // the buddy talks next to where it stands on the live picture
+  const el = $("buddySay"), b = buddyStk(), lines = (S && S.buddy_lines) || [];
+  if (!b || !lines.length || shown !== "shoot"){ el.classList.remove("on"); return; }
+  const r = camRect(), top = r.y + (b.cy - b.h / 2) * r.h;
+  el.textContent = lines[i % lines.length];
+  el.style.left = Math.min(r.x + r.w - 120, Math.max(r.x + 120, r.x + b.cx * r.w)) + "px";
+  el.style.top = Math.max(70, top - 8) + "px";
+  el.classList.remove("on"); void el.offsetWidth; el.classList.add("on");
+  clearTimeout(buddySay.t); buddySay.t = setTimeout(() => el.classList.remove("on"), 3200);
 }
 /* ---- tray: pick a sticker or a background (a big sheet from the bottom) ---- */
 function openTray(title, groups){
@@ -1082,10 +1223,12 @@ async function startCountdown(){
     $("count").textContent = i;
     $("count").classList.remove("tick"); void $("count").offsetWidth; $("count").classList.add("tick");
     $("shootTip").style.opacity = i === n ? 1 : 0;
+    if (S.buddy) buddySay(n - i + 1);
     await new Promise(r => setTimeout(r, 1000));
   }
   if (!counting) return;
   $("count").textContent = "";
+  $("buddySay").classList.remove("on");
   const f = $("flash"); f.classList.add("on"); setTimeout(() => f.classList.remove("on"), 60);
   counting = false;
   await act("capture", {stickers: stk.map(s => ({id: s.id, cx: s.cx, cy: s.cy, h: s.h, r: s.rot || 0}))});
@@ -1094,6 +1237,93 @@ async function startCountdown(){
 async function poll(){
   try { S = await api("/api/kiosk/state"); setRot(S.rotate); render(); } catch (e) { /* server restarting */ }
   setTimeout(poll, 700);
+}
+
+/* ---- idle robot: looks toward whoever the booth's camera notices, greets them, dozes when nobody comes ----
+   The booth sends only where the movement is (no picture). #robotdemo = owner's preview from the admin page. */
+const RB = {demo: location.hash === "#robotdemo", on: false, seq: -1, seen: false, tx: 0, ty: 0, gx: 0, gy: 0, near: 0,
+  mood: "calm", lastSeen: 0, wanderAt: 0, happyUntil: 0, ptrUntil: 0, raf: 0, pollT: null, blinkT: null};
+if (RB.demo) document.body.classList.add("robotdemo");
+function robotSync(){
+  const on = !!(S && (S.robot_idle || RB.demo) && shown === "idle");
+  if (on === RB.on) return;
+  RB.on = on;
+  if (on){ RB.seq = -1; robotPoll(); robotBlink(); RB.raf = requestAnimationFrame(robotFrame); }
+  else { clearTimeout(RB.pollT); clearTimeout(RB.blinkT); cancelAnimationFrame(RB.raf); robotSay(""); }
+}
+async function robotPoll(){
+  clearTimeout(RB.pollT);
+  if (!RB.on) return;
+  try {
+    const r = await api("/api/kiosk/robot");
+    const now = performance.now();
+    RB.seen = !!r.seen; RB.mood = r.mood || "calm";
+    if (r.seen){ RB.tx = Number(r.x) || 0; RB.ty = (Number(r.y) || 0) * 0.6; RB.near = Number(r.near) || 0; RB.lastSeen = now; }
+    if (RB.seq < 0){ RB.seq = r.seq; if (RB.demo && r.seen && r.line) robotSay(r.line, r.mood); }   // an old line is not said (preview: the test hello is)
+    else if (r.seq !== RB.seq){ RB.seq = r.seq; if (r.line) robotSay(r.line, r.mood); }
+  } catch (e) { /* server restarting */ }
+  if (RB.on) RB.pollT = setTimeout(robotPoll, 250);
+}
+function robotSay(text, mood){
+  const el = $("robotSay");
+  clearInterval(robotSay.typ); clearTimeout(robotSay.hide);
+  $("rf").classList.remove("talking");
+  if (!text){ el.classList.remove("on"); return; }
+  RB.happyUntil = performance.now() + (mood === "bye" ? 2400 : 1800);
+  el.style.width = ""; el.style.maxWidth = ""; el.textContent = text;   // measure the whole line first
+  const box = el.getBoundingClientRect(), st = $("stage").getBoundingClientRect();
+  let w = box.width;
+  if (document.body.classList.contains("portrait")) w = Math.min(w, st.right - 8 - box.left);   // bubble grows to the right
+  else w = Math.min(w, box.right - st.left - 8);                                             // bubble grows to the left
+  w = Math.max(120, Math.floor(w));
+  el.style.maxWidth = w + "px"; el.style.width = w + "px";      // fixed size: the line wraps instead of leaving the screen
+  el.textContent = ""; el.classList.add("on"); $("rf").classList.add("talking");
+  let i = 0;
+  robotSay.typ = setInterval(() => {
+    i += 1; el.textContent = text.slice(0, i);
+    if (i >= text.length){ clearInterval(robotSay.typ); $("rf").classList.remove("talking"); }
+  }, 38);
+  robotSay.hide = setTimeout(() => el.classList.remove("on"), Math.max(4800, text.length * 95));
+}
+function robotBlink(){
+  clearTimeout(RB.blinkT);
+  if (!RB.on) return;
+  RB.blinkT = setTimeout(() => {
+    const rf = $("rf");
+    if (rf.dataset.eyes === "open"){
+      rf.classList.add("blink"); setTimeout(() => rf.classList.remove("blink"), 130);
+      if (Math.random() < 0.25) setTimeout(() => { rf.classList.add("blink"); setTimeout(() => rf.classList.remove("blink"), 120); }, 260);
+    }
+    robotBlink();
+  }, 2200 + Math.random() * 3800);
+}
+function robotFrame(){
+  if (!RB.on) return;
+  const now = performance.now(), rf = $("rf");
+  const asleep = RB.mood === "sleep" && !RB.seen && now > RB.ptrUntil;
+  if (asleep){ RB.tx = 0; RB.ty = 0.35; }
+  else if (!RB.seen && now > RB.ptrUntil && now - RB.lastSeen > 1500 && now > RB.wanderAt){
+    RB.tx = (Math.random() - 0.5) * 1.1; RB.ty = (Math.random() - 0.5) * 0.6;     // looks around the shop
+    RB.wanderAt = now + 2200 + Math.random() * 3200;
+  }
+  const k = RB.seen || now < RB.ptrUntil ? 0.16 : 0.06;
+  RB.gx += (RB.tx - RB.gx) * k; RB.gy += (RB.ty - RB.gy) * k;
+  const near = RB.seen ? RB.near : 0, sc = 1 + near * 0.12;
+  $("rfEyes").setAttribute("transform", "translate(" + (RB.gx * 30).toFixed(1) + " " + (RB.gy * 18).toFixed(1) + ")");
+  document.querySelectorAll("#rf .eye").forEach(e => { e.style.transform = "scale(" + sc.toFixed(3) + ")"; });
+  $("rfHead").setAttribute("transform", "translate(" + (RB.gx * 9).toFixed(1) + " " + (RB.gy * 5).toFixed(1) + ") rotate(" + (RB.gx * 5).toFixed(2) + " 200 236)");
+  const eyes = asleep ? "shut" : now < RB.happyUntil ? "happy" : "open";
+  if (rf.dataset.eyes !== eyes) rf.dataset.eyes = eyes;
+  RB.raf = requestAnimationFrame(robotFrame);
+}
+if (RB.demo){
+  document.addEventListener("pointermove", e => {
+    const r = $("robotFace").getBoundingClientRect();
+    if (!r.width) return;
+    RB.tx = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / (innerWidth / 2)));
+    RB.ty = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / (innerHeight / 2))) * 0.8;
+    RB.ptrUntil = performance.now() + 2500; RB.mood = "calm";
+  });
 }
 
 // --- buttons
@@ -1116,6 +1346,22 @@ document.querySelectorAll("#people .btn").forEach(b => b.onclick = () => {
   if (kind === "solo") { soloPick = true; show("solo"); } else act("people", {kind});
 });
 $("soloYes").onclick = () => { soloPick = false; act("people", {kind: "solo"}); };
+$("soloBuddy").onclick = () => { soloPick = false; act("people", {kind: "solo", buddy: true}); };
+$("buddyBtn").onclick = () => { if (!buddyStk()){ addBuddy(); act2ping(); buddySay(0); } };
+$("robotFace").onclick = () => {
+  if (RB.demo) return;
+  if ($("startBtn").style.display !== "none" && !$("startBtn").disabled) $("startBtn").click();
+};
+/*ROBOTDEMO*/
+$("robotDemoBack").onclick = () => { location.href = "/admin"; };
+$("robotDemoGreet").onclick = async () => {
+  let tok = ""; try { tok = sessionStorage.getItem("rnf_t") || ""; } catch (e) { /* storage blocked */ }
+  try {
+    const r = await fetch("/api/admin/robot/test", {method: "POST", headers: {"X-RNF": "1", "X-RNF-Token": tok, "Content-Type": "application/json"}, body: "{}"});
+    if (!r.ok) throw new Error();
+  } catch (e) { robotSay("Hello! (Log in to the admin page to hear your own lines.)", "greet"); }
+};
+/*ENDROBOTDEMO*/
 $("soloNo").onclick = () => { soloPick = false; show("people"); };
 $("printBtn").onclick = async () => { await flushReframe(); act("print"); };
 $("retakeBtn").onclick = () => { counting = false; act("retake"); };
