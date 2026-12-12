@@ -418,19 +418,26 @@ class Meter:
                 "set": d["topup_php"] > 0}
 
 
+def _vision_has_keys(d: dict) -> bool:
+    keys = d.get("keys") if isinstance(d.get("keys"), dict) else {}
+    return bool(isinstance(d.get("key"), str) and d.get("key")) or any(isinstance(v, str) and v for v in keys.values())
+
+
 class KeyStore:
     """API keys on their own file, one per provider. get() is for the server only; the browser only learns has_key.
     File: {"key": <Claude key>, "keys": {"openai": ..., "deepseek": ...}} (the old one-key file still works)."""
 
-    def __init__(self, path):
+    def __init__(self, path, backup_dir=None):
+        import keyvault
         self.path = Path(path)
+        self.files = keyvault.Mirrored(self.path, backup_dir, _vision_has_keys, _atomic_write)
 
     def _read(self) -> dict:
-        try:
-            d = json.loads(self.path.read_text(encoding="utf-8"))
-            return d if isinstance(d, dict) else {}
-        except (OSError, ValueError):
-            return {}
+        return self.files.read()
+
+    def ends_with(self, provider: str = "anthropic") -> str:
+        import keyvault
+        return keyvault.ends_with(self.get(provider))
 
     def get(self, provider: str = "anthropic") -> str:
         d = self._read()
@@ -456,7 +463,7 @@ class KeyStore:
             d["key"] = key
         else:
             d.setdefault("keys", {})[provider] = key
-        _atomic_write(self.path, d)
+        self.files.write(d)
 
     def clear(self, provider: str = "anthropic") -> None:
         d = self._read()
@@ -464,13 +471,10 @@ class KeyStore:
             d.pop("key", None)
         else:
             (d.get("keys") or {}).pop(provider, None)
-        if d.get("key") or any((d.get("keys") or {}).values()):
-            _atomic_write(self.path, d)
+        if _vision_has_keys(d):
+            self.files.write(d)
         else:
-            try:
-                self.path.unlink()
-            except FileNotFoundError:
-                pass
+            self.files.remove()
 
 
 class DailyLimit:

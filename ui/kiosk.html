@@ -129,6 +129,15 @@ body.portrait #robotSay::after{right:auto;left:3vmin;border-right:1.8vmin solid 
 #robotSay.on{opacity:1;transform:none}
 body.portrait #robotSay{left:58%;right:auto;max-width:40vw}
 .robotNote{font-size:clamp(11px,1.9vmin,16px);color:var(--muted);opacity:.8}
+/* robot alone on the idle screen; one tap brings the receipt card (and its choices) beside it */
+body.robot:not(.robotopen) #idle .strip{display:none}
+body.robot:not(.robotopen) #robotFace{width:min(80vmin,58vw)}
+body.robot.portrait:not(.robotopen) #robotFace{width:min(56vh,86vw)}
+body.robot.robotopen #idle .strip{animation:enter .3s ease-out}
+#robotHint{display:none;margin:0;padding:1.4vmin 3.6vmin;border-radius:99px;background:var(--blue);color:#fff;
+  font-size:clamp(16px,3.4vmin,30px);font-weight:800;box-shadow:0 1vmin 3vmin rgba(15,36,64,.18);animation:rbHint 2.4s ease-in-out infinite}
+body.robot:not(.robotopen) #robotHint{display:block}
+@keyframes rbHint{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
 #robotDemo{display:none;position:absolute;left:50%;top:2vmin;transform:translateX(-50%);z-index:8;background:var(--ink);color:#fff;border-radius:99px;
   padding:1vmin 1.2vmin 1vmin 3vmin;align-items:center;gap:2vmin;font-size:clamp(12px,2.2vmin,19px);font-weight:600;white-space:nowrap}
 #robotDemo .btn{min-height:0;min-width:0;padding:1vmin 2.6vmin;font-size:clamp(12px,2.2vmin,19px);background:#fff;color:var(--ink)}
@@ -372,6 +381,7 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
         </svg>
         <div id="robotSay"></div>
       </div>
+      <p id="robotHint">Tap the screen to start</p>
       <p class="robotNote">I only notice movement. Nothing is recorded.</p>
     </div>
     <div class="strip">
@@ -718,6 +728,8 @@ function render(){
       (S.credit >= S.price ? "Credit: P" + S.credit + " - tap to start!" : "Insert P" + S.price + " to start");
   }
   $("coinInfo").textContent = info;
+  if (S.robot_idle && shown === "idle" && S.require_coin && (Number(S.credit) > 0 || S.coin_error)
+      && !document.body.classList.contains("robotopen")) robotOpen(true);
   $("startBtn").disabled = !S.can_start;
   const price = S.require_coin ? Number(S.price) : 0;
   $("totalAmt").textContent = (isFinite(price) && price > 0) ? "\u20B1" + price.toFixed(2) : "PRICELESS";
@@ -953,15 +965,20 @@ function addBuddy(){
   addSticker({id: "r:" + poses[Math.floor(Math.random() * poses.length)], h: 0.62}, 0.79, 0.6);
 }
 function buddyStk(){ return stk.find(s => s.id.startsWith("r:")); }
-function buddySay(i){                // the buddy talks next to where it stands on the live picture
+function buddySay(i, ms){            // the buddy says ONE line next to where it stands on the live picture
   const el = $("buddySay"), b = buddyStk(), lines = (S && S.buddy_lines) || [];
   if (!b || !lines.length || shown !== "shoot"){ el.classList.remove("on"); return; }
+  if (i == null){                     // a random line, not the one it just said
+    i = Math.floor(Math.random() * lines.length);
+    if (lines.length > 1 && i === buddySay.last) i = (i + 1) % lines.length;
+  }
+  buddySay.last = i % lines.length;
   const r = camRect(), top = r.y + (b.cy - b.h / 2) * r.h;
   el.textContent = lines[i % lines.length];
   el.style.left = Math.min(r.x + r.w - 120, Math.max(r.x + 120, r.x + b.cx * r.w)) + "px";
   el.style.top = Math.max(70, top - 8) + "px";
   el.classList.remove("on"); void el.offsetWidth; el.classList.add("on");
-  clearTimeout(buddySay.t); buddySay.t = setTimeout(() => el.classList.remove("on"), 3200);
+  clearTimeout(buddySay.t); buddySay.t = setTimeout(() => el.classList.remove("on"), ms || 3200);
 }
 /* ---- tray: pick a sticker or a background (a big sheet from the bottom) ---- */
 function openTray(title, groups){
@@ -1223,7 +1240,7 @@ async function startCountdown(){
     $("count").textContent = i;
     $("count").classList.remove("tick"); void $("count").offsetWidth; $("count").classList.add("tick");
     $("shootTip").style.opacity = i === n ? 1 : 0;
-    if (S.buddy) buddySay(n - i + 1);
+    if (S.buddy && i === n) buddySay(null, n * 1000 + 400);   // one line for the whole countdown, not one per second
     await new Promise(r => setTimeout(r, 1000));
   }
   if (!counting) return;
@@ -1248,8 +1265,17 @@ function robotSync(){
   const on = !!(S && (S.robot_idle || RB.demo) && shown === "idle");
   if (on === RB.on) return;
   RB.on = on;
+  robotOpen(false);
   if (on){ RB.seq = -1; robotPoll(); robotBlink(); RB.raf = requestAnimationFrame(robotFrame); }
   else { clearTimeout(RB.pollT); clearTimeout(RB.blinkT); cancelAnimationFrame(RB.raf); robotSay(""); }
+}
+function robotOpen(on){             // the receipt card shows only after a tap; it hides again after 30 quiet seconds
+  clearTimeout(RB.openT);
+  document.body.classList.toggle("robotopen", !!on);
+  if (on) RB.openT = setTimeout(() => {
+    if (shown === "idle" && S && S.require_coin && Number(S.credit) > 0) robotOpen(true);   // money in: keep the card up
+    else robotOpen(false);
+  }, 30000);
 }
 async function robotPoll(){
   clearTimeout(RB.pollT);
@@ -1352,6 +1378,13 @@ $("robotFace").onclick = () => {
   if (RB.demo) return;
   if ($("startBtn").style.display !== "none" && !$("startBtn").disabled) $("startBtn").click();
 };
+$("idle").addEventListener("click", e => {
+  const b = document.body.classList;
+  if (!b.contains("robot")) return;
+  if (b.contains("robotopen")){ robotOpen(true); return; }       // still using it: keep the card up
+  if (e.target.closest("#adminBtn, #robotDemo")) return;
+  e.stopPropagation(); e.preventDefault(); robotOpen(true);       // first tap only shows the choices
+}, true);
 /*ROBOTDEMO*/
 $("robotDemoBack").onclick = () => { location.href = "/admin"; };
 $("robotDemoGreet").onclick = async () => {

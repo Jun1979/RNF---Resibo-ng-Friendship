@@ -48,6 +48,7 @@ import printer as printer_mod  # noqa: E402
 import watchdog as wd  # noqa: E402
 import winstartup  # noqa: E402
 import qr as qr_mod  # noqa: E402
+import keyvault  # noqa: E402
 import robot as robot_mod  # noqa: E402
 import settings as settings_mod  # noqa: E402
 from settings import Auth, Settings, validate_patch  # noqa: E402
@@ -167,7 +168,7 @@ def code_stamp() -> tuple:
 class App:
     def __init__(self, data_dir, *, sync_print=False, camera_opener=camera_mod.open_camera,
                  pin_iterations=200_000, start_copy=True, copy_bind_host=None,
-                 hotspot_apply=run_hotspot_apply):
+                 hotspot_apply=run_hotspot_apply, key_backup_dir=None):
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self._code_stamp0 = code_stamp()
@@ -177,7 +178,7 @@ class App:
         self.copy_store = copy_share.CopyStore()
         self.booth = booth_mod.Booth(self.data_dir, self.settings, self.humor_store,
                                      copy_store=self.copy_store, camera_opener=camera_opener,
-                                     sync_print=sync_print)
+                                     sync_print=sync_print, key_backup_dir=key_backup_dir)
         self.humor = humor_api.Api(self.humor_store, self.booth.brand, look_provider=self.booth.look)
         self.hotspot_apply = hotspot_apply
         self.stop = threading.Event()
@@ -488,6 +489,8 @@ class App:
                       "max_lines": robot_mod.MAX_LINES, "max_len": robot_mod.LINE_MAX},
             "vision": {"has_key": self.booth.vision_key.has_key(self.settings.get()["vision_provider"]),
                        "has_keys": {p: self.booth.vision_key.has_key(p) for p in ("anthropic", "openai", "deepseek")},
+                       "key_ends": {p: self.booth.vision_key.ends_with(p) for p in ("anthropic", "openai", "deepseek")},
+                       "key_backup": self.booth.vision_key.files.copy is not None,
                        "providers": [[p, __import__("vision").PROVIDER_LABEL[p], __import__("vision").PROVIDER_MODEL[p]]
                                      for p in ("anthropic", "openai", "deepseek")],
                        "calls_today": self.booth.vision_limit.today(),
@@ -504,6 +507,8 @@ class App:
         import aifun as A
         b = self.booth
         return {"has_keys": {p: b.aifun_key.has_key(p) for p in ("gemini", "openai")},
+                "key_ends": {p: b.aifun_key.ends_with(p) for p in ("gemini", "openai")},
+                "key_backup": b.aifun_key.files.copy is not None,
                 "providers": [[p, A.PROVIDER_LABEL[p], A.PROVIDER_MODEL[p]] for p in A.PROVIDERS],
                 "online": b.aifun_online(s), "showing": b.aifun_visible(s),
                 "calls_today": b.aifun_limit.today(), "last_error": b.aifun_error, "log": list(b.aifun_log),
@@ -1266,7 +1271,7 @@ def main(argv=None) -> int:
     ap.add_argument("--data", type=Path, default=ROOT / "data")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT)
     a = ap.parse_args(argv)
-    app = App(a.data)
+    app = App(a.data, key_backup_dir=keyvault.default_dir())   # saved keys also kept outside the booth folder
     srv = create_server(app, a.port)
     print(f"RNF kiosk: http://127.0.0.1:{srv.server_address[1]}/  (data: {a.data})", flush=True)
     start_watchdog(app, srv.server_address[1])

@@ -1081,18 +1081,25 @@ def _atomic_write(path: Path, data: dict) -> None:
         raise
 
 
+def _aifun_has_keys(d: dict) -> bool:
+    return isinstance(d.get("keys"), dict) and any(isinstance(v, str) and v for v in d["keys"].values())
+
+
 class KeyStore:
     """One key per service in its own file. get() is for the server only; the browser only learns has_key."""
 
-    def __init__(self, path):
+    def __init__(self, path, backup_dir=None):
+        import keyvault
         self.path = Path(path)
+        self.files = keyvault.Mirrored(self.path, backup_dir, _aifun_has_keys, _atomic_write)
 
     def _read(self) -> dict:
-        try:
-            d = json.loads(self.path.read_text(encoding="utf-8"))
-            return d if isinstance(d, dict) and isinstance(d.get("keys"), dict) else {"keys": {}}
-        except (OSError, ValueError):
-            return {"keys": {}}
+        d = self.files.read()
+        return d if isinstance(d.get("keys"), dict) else {"keys": {}}
+
+    def ends_with(self, provider: str) -> str:
+        import keyvault
+        return keyvault.ends_with(self.get(provider))
 
     def get(self, provider: str) -> str:
         k = self._read()["keys"].get(provider, "")
@@ -1112,17 +1119,18 @@ class KeyStore:
             return
         if not (20 <= len(key) <= 300) or not re.fullmatch(r"[A-Za-z0-9_\-.]+", key):
             raise ValueError("That does not look like an API key (letters, digits, . - and _ only).")
+        if provider == "gemini" and key.startswith("sk-"):          # pasted with the wrong service picked
+            raise ValueError("This looks like an OpenAI key (it starts with sk-). Pick OpenAI as the AI service, then save again.")
+        if provider == "openai" and key.startswith("AIza"):
+            raise ValueError("This looks like a Google Gemini key (it starts with AIza). Pick Google Gemini as the AI service, then save again.")
         d = self._read()
         d["keys"][provider] = key
-        _atomic_write(self.path, d)
+        self.files.write(d)
 
     def clear(self, provider: str) -> None:
         d = self._read()
         d["keys"].pop(provider, None)
         if any(d["keys"].values()):
-            _atomic_write(self.path, d)
+            self.files.write(d)
         else:
-            try:
-                self.path.unlink()
-            except FileNotFoundError:
-                pass
+            self.files.remove()

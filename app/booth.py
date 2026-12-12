@@ -131,7 +131,7 @@ class Counters:
 class Booth:
     def __init__(self, data_dir, settings, humor_store, *, copy_store=None,
                  clock=time.monotonic, rng=None, camera_opener=camera_mod.open_camera,
-                 sync_print=False):
+                 sync_print=False, key_backup_dir=None):
         self.dir = Path(data_dir)
         self.settings = settings
         self.humor = humor_store
@@ -155,7 +155,7 @@ class Booth:
         self.paid = 0
         self.last_error_detail = ""
         self.hw_errors = {"coin": "", "printer": ""}
-        self.vision_key = vision_mod.KeyStore(self.dir / "vision_key.json")
+        self.vision_key = vision_mod.KeyStore(self.dir / "vision_key.json", key_backup_dir)
         self.vision_limit = vision_mod.DailyLimit(self.dir / "vision_usage.json")
         self.vision_meter = vision_mod.Meter(self.dir / "vision_meter.json")
         self.vision_base_url = None      # tests point this at a local fake server
@@ -163,7 +163,7 @@ class Booth:
         self.net_probe = self._tcp_probe               # tests replace this; (host) -> bool
         self._net = {"ok": None, "t": 0.0, "busy": False}
         self.vision_tokens = [0, 0]                    # online-check tokens used since the booth started (in, out)
-        self.aifun_key = aifun_mod.KeyStore(self.dir / "aifun_key.json")
+        self.aifun_key = aifun_mod.KeyStore(self.dir / "aifun_key.json", key_backup_dir)
         self.aifun_limit = vision_mod.DailyLimit(self.dir / "aifun_usage.json")
         self.aifun_base_url = None                     # tests point this at a local fake server
         self.aifun_openai_models = []                  # picture models the saved OpenAI key may use (asked from OpenAI; RAM)

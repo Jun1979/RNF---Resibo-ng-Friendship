@@ -70,7 +70,7 @@ def main() -> int:
     ed = apply_edition(data, sys.argv)
     if ed:
         print("Booth type set to:", ed)
-    app = kiosk.App(data)
+    app = kiosk.App(data, key_backup_dir=kiosk.keyvault.default_dir())   # saved keys survive a reinstall or a new folder
     try:
         srv = kiosk.create_server(app, PORT)
     except OSError:

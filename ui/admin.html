@@ -962,6 +962,16 @@ function photoToneCard() {
     out);
 }
 
+/* a plain line under each API key box: is a key saved, and which one (last 4 characters only) */
+function keyLine(el, label, saved, ends, backup) {
+  el.style.fontWeight = "700";
+  el.style.color = saved ? "var(--ok)" : "var(--muted, #586A82)";
+  el.textContent = saved
+    ? "\u2713 Key saved for " + label + (ends ? " (ends with ..." + ends + ")" : "") + ". It stays saved after a restart"
+      + (backup ? " or an update. A spare copy is kept outside the booth folder" : "") + ". Leave the box empty to keep it."
+    : "No key saved for " + label + " yet. Paste it, then press Save.";
+}
+
 /* ---------- Smart roast (online photo jokes) ---------- */
 function smartRoastCard() {
   const st = A.settings, v = A.vision || {has_key: false, calls_today: 0, last_error: ""};
@@ -973,11 +983,13 @@ function smartRoastCard() {
   const model = fText("Model name (leave empty for the service's default)", st.vision_model, {max: 60, ph: ""});
   const key = fText("API key", "", {type: "password", max: 300, ph: ""});
   const keyInput = key.el.querySelector("input"), modelInput = model.el.querySelector("input");
+  const keyNote = h("p", {class: "hint"});
   const syncProv = () => {
     const p = provs.find(x => x[0] === prov.get()) || provs[0];
     const saved = !!hasKeys[p[0]];
     keyInput.placeholder = saved ? "A key is saved for " + p[1] + ". Paste a new one to replace it." : "Paste the " + p[1] + " key here";
     modelInput.placeholder = p[2];
+    keyLine(keyNote, p[1], saved, (v.key_ends || {})[p[0]], v.key_backup);
     if (modelInput.value && ((p[0] === "anthropic") !== modelInput.value.startsWith("claude"))) modelInput.value = "";
     rmBtn.hidden = !saved;
   };
@@ -1001,7 +1013,7 @@ function smartRoastCard() {
   return card("Smart roast (online)",
     h("p", {class: "hint"}, "OFF by default. When it is on, each customer photo is shrunk and sent over the internet to the AI service you choose below (Claude, GPT or DeepSeek) while the customer checks the picture. It is not saved. Every check is billed to the owner of the key. If the internet or the key fails, the receipt still prints with the normal items. A short notice is shown to customers on the photo screens."),
     h("p", {class: "hint"}, "Do not use it where children may be photographed unless their parents agree."),
-    on.el, prov.el, key.el, model.el,
+    on.el, prov.el, key.el, keyNote, model.el,
     h("div", {class: "ctrl"}, rmBtn),
     wait.el, limit.el, mark.el,
     h("label", {class: "f"}, "What the AI is asked to do (your own words; max 1500 letters). Rules about not judging looks, age, race, religion and so on are always added and cannot be removed."),
@@ -1042,6 +1054,7 @@ function aifunView() {
   const model = fText("Model name (leave empty for the service's default)", st.aifun_model, {max: 60, ph: ""});
   const key = fText("API key", "", {type: "password", max: 300, ph: ""});
   const keyInput = key.el.querySelector("input"), modelInput = model.el.querySelector("input");
+  const keyNote = h("p", {class: "hint"});
   const rmBtn = h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/aifun/key", {key: "", provider: prov.get()}); show(); }, "Key removed")}, "Remove saved key for this service");
   const gm = v.gemini_models || [];
   const peso = x => x == null ? "" : "\u20B1" + Number(x).toFixed(2);
@@ -1072,7 +1085,8 @@ function aifunView() {
   const syncProv = () => {
     const p = provs.find(x => x[0] === prov.get()) || provs[0];
     const mock = p[0] === "mock", saved = !!(v.has_keys || {})[p[0]], gem = p[0] === "gemini";
-    key.el.hidden = mock;
+    key.el.hidden = keyNote.hidden = mock;
+    keyLine(keyNote, p[1], saved, (v.key_ends || {})[p[0]], v.key_backup);
     const oa = p[0] === "openai";
     gemModel.el.hidden = !gem; gemSize.el.hidden = !gem || gemModel.get() !== "gemini-3.1-flash-image";
     oaModel.el.hidden = oaCheck.hidden = oaNote.hidden = !oa;
@@ -1180,7 +1194,7 @@ function aifunView() {
       h("div", {class: "stat"}, h("b", {}, v.online ? "Ready" : (st.aifun_enabled ? "Not reachable" : "Off")), "AI service now"),
       h("div", {class: "stat"}, h("b", {}, String(v.calls_today || 0)), "AI pictures today"),
       h("div", {class: "stat"}, h("b", {}, String((v.counts || {}).ok || 0) + " / " + String((v.counts || {}).fail || 0)), "worked / failed (all time)"),
-      on.el, offline.el, prov.el, key.el, gemModel.el, gemSize.el, quality.el, oaModel.el, oaNote, model.el, h("div", {class: "ctrl"}, oaCheck, rmBtn), rate.el, wait.el, limit.el, minBright.el, minDetail.el,
+      on.el, offline.el, prov.el, key.el, keyNote, gemModel.el, gemSize.el, quality.el, oaModel.el, oaNote, model.el, h("div", {class: "ctrl"}, oaCheck, rmBtn), rate.el, wait.el, limit.el, minBright.el, minDetail.el,
       h("p", {class: "hint"}, "A black or blank camera photo is never sent: the AI would only make up people. The customer is asked to snap again, nothing is paid, and the Watchdog list shows it."),
       v.last_error ? h("p", {class: "bad"}, "Last problem: " + v.last_error) : ""),
     card("Choices the customer sees",
