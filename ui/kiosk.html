@@ -129,6 +129,17 @@ body.portrait #robotSay::after{right:auto;left:3vmin;border-right:1.8vmin solid 
 #robotSay.on{opacity:1;transform:none}
 body.portrait #robotSay{left:58%;right:auto;max-width:40vw}
 .robotNote{font-size:clamp(11px,1.9vmin,16px);color:var(--muted);opacity:.8}
+/* robot look 2: face only. The head, antenna and visor are hidden; bigger glowing eyes and mouth float on a dark
+   screen, like the shop PC robot. Look 1 (head) is the default. */
+body.robotface #idle{background:radial-gradient(ellipse at 50% 45%,#0D1830 0%,#050A14 70%)}
+#robotPanel[data-style="face"] #rf .hd{display:none}
+#robotPanel[data-style="face"] #rfFeat{transform-box:view-box;transform-origin:200px 250px;transform:translateY(-14px) scale(1.75)}
+#robotPanel[data-style="face"] #rf .mouth{fill:url(#rfEye);fill-opacity:.35}
+#robotPanel[data-style="face"] #rf .cheek{opacity:.22} #robotPanel[data-style="face"] #rf[data-eyes="happy"] .cheek{opacity:.5}
+#robotPanel[data-style="face"] #rf .zzz{fill:#9FB3CC}
+#robotPanel[data-style="face"] #robotFace::before{inset:12% 0 6%;background:radial-gradient(circle at 50% 55%,var(--glowC),transparent 70%)}
+body.robotface .robotNote{color:#9FB3CC}
+body.robotface #adminBtn{color:#9FB3CC}
 /* robot alone on the idle screen; one tap brings the receipt card (and its choices) beside it */
 body.robot:not(.robotopen) #idle .strip{display:none}
 body.robot:not(.robotopen) #robotFace{width:min(80vmin,58vw)}
@@ -299,6 +310,29 @@ body:not(.portrait) #photo{max-height:74vmin;max-width:calc(var(--sw,100vw)*.6)}
 .qrs figcaption{font-size:clamp(14px,2.6vmin,23px);font-weight:600;max-width:34vmin}
 body.portrait .qrs{flex-direction:column;align-items:center}
 body.portrait .qrs img{width:28vmin;height:28vmin}
+/* QR Ph payment */
+.payBox{display:flex;gap:4vmin;align-items:center;justify-content:center}
+.payQr{margin:0;display:flex;flex-direction:column;align-items:center;gap:1.2vmin;background:var(--paper);
+  padding:2vmin;border-radius:var(--r);box-shadow:inset 0 0 0 .3vmin var(--line)}
+.payQr img{width:42vmin;height:42vmin;image-rendering:pixelated;background:#fff;object-fit:contain}
+.payQr figcaption{font-size:clamp(22px,5vmin,44px);font-weight:800;font-variant-numeric:tabular-nums}
+.payInfo{max-width:46vmin;text-align:left;display:flex;flex-direction:column;gap:1.6vmin}
+.payInfo .how{font-size:clamp(16px,3vmin,26px);font-weight:600;margin:0}
+.payInfo p{margin:0}
+#payLeft{font-size:clamp(14px,2.6vmin,22px);font-weight:700;font-variant-numeric:tabular-nums}
+#payWait{display:flex;align-items:center;gap:1.4vmin;font-weight:600}
+#payWait i{width:2.6vmin;height:2.6vmin;border-radius:50%;border:.5vmin solid var(--line);border-top-color:var(--blue);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#payTest{display:none;background:#C62828;color:#fff;font-weight:800;padding:1vmin 2.4vmin;border-radius:99px;font-size:clamp(13px,2.4vmin,20px)}
+#pay.test #payTest{display:block}
+#payOk{display:none;flex-direction:column;align-items:center;gap:2vmin}
+#pay.paid #payOk{display:flex}
+#pay.paid .payBox,#pay.paid #payTest,#pay.paid #payCancel{display:none}
+#pay.making .payQr img{visibility:hidden}
+#pay.expired .payQr img{opacity:.15}
+body.portrait .payBox{flex-direction:column}
+body.portrait .payInfo{text-align:center;max-width:70vmin}
+body.portrait #payWait{justify-content:center}
 .step{display:inline-flex;align-items:center;justify-content:center;width:1.7em;height:1.7em;border-radius:50%;background:var(--blue);color:#fff;margin-right:.45em;font-size:.9em}
 
 #wait{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(231,236,242,.9);z-index:7}
@@ -348,22 +382,23 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
             <linearGradient id="rfEar" x1="0" y1="0" x2="0" y2="1"><stop class="sEarA" offset="0"/><stop class="sEarB" offset="1"/></linearGradient>
             <radialGradient id="rfEye" cx=".5" cy=".42" r=".62"><stop class="sEyeA" offset="0"/><stop class="sEyeB" offset=".45"/><stop class="sEyeC" offset="1"/></radialGradient>
             <radialGradient id="rfBulb" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#FFF4C7"/><stop offset=".5" stop-color="#FFC633"/><stop offset="1" stop-color="#E89A00"/></radialGradient>
-            <filter id="rfGlow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+            <filter id="rfGlow" x="-100%" y="-150%" width="300%" height="400%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
             <filter id="rfSoft" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="9"/></filter>
           </defs>
-          <ellipse cx="200" cy="392" rx="120" ry="10" fill="#0F2440" opacity=".10"/>
+          <ellipse class="hd" cx="200" cy="392" rx="120" ry="10" fill="#0F2440" opacity=".10"/>
           <g id="rfHead">
-            <line x1="200" y1="96" x2="200" y2="58" stroke="#0F2440" stroke-width="14" stroke-linecap="round"/>
-            <line x1="200" y1="96" x2="200" y2="58" stroke="#9AA9BF" stroke-width="6" stroke-linecap="round"/>
-            <circle class="bulb" cx="200" cy="44" r="26" fill="#FFC633" filter="url(#rfSoft)"/>
-            <circle cx="200" cy="44" r="17" fill="url(#rfBulb)" stroke="#0F2440" stroke-width="6"/>
-            <rect x="20" y="190" width="34" height="96" rx="17" fill="url(#rfEar)" stroke="#0F2440" stroke-width="6"/>
-            <rect x="346" y="190" width="34" height="96" rx="17" fill="url(#rfEar)" stroke="#0F2440" stroke-width="6"/>
-            <rect x="40" y="96" width="320" height="280" rx="76" fill="url(#rfShell)" stroke="#0F2440" stroke-width="7"/>
-            <rect x="40" y="96" width="320" height="280" rx="76" fill="url(#rfSide)"/>
-            <path d="M92 136 Q130 112 190 114" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" opacity=".9"/>
-            <rect x="72" y="140" width="256" height="196" rx="52" fill="url(#rfVisor)" stroke="#0F2440" stroke-width="5"/>
-            <path d="M100 172 Q110 154 144 152 L210 152" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" opacity=".16"/>
+            <line class="hd" x1="200" y1="96" x2="200" y2="58" stroke="#0F2440" stroke-width="14" stroke-linecap="round"/>
+            <line class="hd" x1="200" y1="96" x2="200" y2="58" stroke="#9AA9BF" stroke-width="6" stroke-linecap="round"/>
+            <circle class="bulb hd" cx="200" cy="44" r="26" fill="#FFC633" filter="url(#rfSoft)"/>
+            <circle class="hd" cx="200" cy="44" r="17" fill="url(#rfBulb)" stroke="#0F2440" stroke-width="6"/>
+            <rect class="hd" x="20" y="190" width="34" height="96" rx="17" fill="url(#rfEar)" stroke="#0F2440" stroke-width="6"/>
+            <rect class="hd" x="346" y="190" width="34" height="96" rx="17" fill="url(#rfEar)" stroke="#0F2440" stroke-width="6"/>
+            <rect class="hd" x="40" y="96" width="320" height="280" rx="76" fill="url(#rfShell)" stroke="#0F2440" stroke-width="7"/>
+            <rect class="hd" x="40" y="96" width="320" height="280" rx="76" fill="url(#rfSide)"/>
+            <path class="hd" d="M92 136 Q130 112 190 114" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" opacity=".9"/>
+            <rect class="hd" x="72" y="140" width="256" height="196" rx="52" fill="url(#rfVisor)" stroke="#0F2440" stroke-width="5"/>
+            <path class="hd" d="M100 172 Q110 154 144 152 L210 152" fill="none" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" opacity=".16"/>
+            <g id="rfFeat">
             <g id="rfEyes">
               <g class="eye"><rect class="open" x="129" y="216" width="46" height="66" rx="23" fill="url(#rfEye)" filter="url(#rfGlow)"/><circle class="open" cx="160" cy="234" r="7" fill="#FFFFFF" opacity=".85"/>
                 <path class="happy" d="M126 264 Q152 224 178 264" fill="none" stroke="url(#rfEye)" stroke-width="15" stroke-linecap="round" filter="url(#rfGlow)"/>
@@ -375,6 +410,7 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
             <ellipse class="cheek" cx="126" cy="298" rx="19" ry="10" fill="#FF7AA8"/>
             <ellipse class="cheek" cx="274" cy="298" rx="19" ry="10" fill="#FF7AA8"/>
             <path class="mouth" d="M168 292 Q200 328 232 292 Z" fill="#FF8FB1" stroke="url(#rfEye)" stroke-width="7" stroke-linejoin="round" filter="url(#rfGlow)"/>
+            </g>
             <text class="zzz z1" x="300" y="150" font-size="30" font-weight="800" fill="#586A82">z</text>
             <text class="zzz z2" x="318" y="128" font-size="24" font-weight="800" fill="#586A82">z</text>
             <text class="zzz z3" x="332" y="110" font-size="18" font-weight="800" fill="#586A82">z</text>
@@ -399,6 +435,26 @@ body.portrait .qrs img{width:28vmin;height:28vmin}
     <button id="adminBtn" aria-label="Admin">Admin</button>
     <div id="robotDemo"><span>Robot face preview. Move the mouse and the robot looks at it.</span>
       <button class="btn" id="robotDemoGreet">Make it say hello</button><button class="btn" id="robotDemoBack">Back to admin</button></div>
+  </section>
+
+  <section class="screen col" id="pay">
+    <h2 id="payTitle">Scan to pay</h2>
+    <div id="payTest">TEST ONLY: this is not a real payment code</div>
+    <div class="payBox">
+      <figure class="payQr"><img id="payImg" alt="QR Ph payment code"><figcaption id="payAmt"></figcaption></figure>
+      <div class="payInfo">
+        <p class="how" id="payHow">Open GCash, Maya or your bank app, then scan this QR Ph code.</p>
+        <p id="payWait"><i></i><span id="payWaitText">Waiting for your payment...</span></p>
+        <p id="payLeft"></p>
+        <p class="small" id="payNote"></p>
+      </div>
+    </div>
+    <div id="payOk">
+      <svg class="okmark" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="26"/><path d="M15 27l8 8 15-17"/></svg>
+      <p class="small">Thank you! Let's take your photo.</p>
+      <button class="btn" id="payGo">Continue</button>
+    </div>
+    <button class="btn ghost" id="payCancel">Cancel</button>
   </section>
 
   <section class="screen col" id="notice">
@@ -588,7 +644,7 @@ const MODE_INFO = {
   aifun: ["AI Photo Fun", "Be a king, an astronaut and more"],
 };
 function modeTiles(box, onPick){
-  const sig = JSON.stringify([S.modes, S.aifun_online, S.can_start]);
+  const sig = JSON.stringify([S.modes, S.aifun_online, S.can_start, S.can_pay_qr]);
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
   box.replaceChildren(...(S.modes || []).map(m => {
@@ -597,7 +653,7 @@ function modeTiles(box, onPick){
     b.classList.toggle("off", off);
     const sm = document.createElement("small"); sm.textContent = off ? "Not available right now" : MODE_INFO[m][1];
     b.append(MODE_INFO[m][0], sm);
-    b.disabled = box.id === "idleModes" && !S.can_start;
+    b.disabled = box.id === "idleModes" && !(S.can_start || S.can_pay_qr);
     b.onclick = () => {
       if (off){ banner("AI Photo Fun is not available right now. Please pick another one."); return; }
       onPick(m);
@@ -644,6 +700,29 @@ function aiTurnPage(d){ aiPage += d; act2ping(); buildAiPick(); }
 let pendingMode = null;             // both types: the choice made on the first screen, applied after the notice
 let consented = false;             // the customer agreed to the privacy notice this turn
 let soloPick = false;              // solo confirmation is showing (server still in "people")
+
+let payRef = "";                    // which QR picture is loaded (a new code gets a new picture)
+function renderPay(){
+  const P = S.pay || {}, sec = $("pay");
+  ["making", "waiting", "paid", "expired"].forEach(k => sec.classList.toggle(k, P.status === k));
+  sec.classList.toggle("test", !!P.test);
+  const peso = n => "\u20B1" + Number(n || 0).toFixed(2);
+  $("payAmt").textContent = peso(P.amount);
+  $("payTitle").textContent = P.status === "paid" ? "Paid!" : P.status === "expired" ? "This QR code has expired"
+    : P.status === "making" ? "Making your QR code..." : "Scan to pay";
+  if (P.has_qr && P.ref_end && payRef !== P.ref_end){ payRef = P.ref_end; $("payImg").src = "/api/kiosk/payqr.png?r=" + P.ref_end; }
+  if (!P.has_qr){ payRef = ""; $("payImg").removeAttribute("src"); }
+  $("payWait").style.display = P.status === "waiting" ? "" : "none";
+  $("payWaitText").textContent = P.offline ? "Checking your payment... the internet is slow right now. If you already paid, please wait here."
+                                           : "Waiting for your payment...";
+  const m = Math.floor((P.left || 0) / 60), sx = String((P.left || 0) % 60).padStart(2, "0");
+  $("payLeft").textContent = P.status === "waiting" && P.left != null ? "Code expires in " + m + ":" + sx : "";
+  $("payHow").textContent = P.status === "expired" ? "Nothing was charged for this code. Tap Cancel and start again."
+    : "Open GCash, Maya or your bank app, then scan this QR Ph code.";
+  $("payNote").textContent = Number(P.credit) > 0 && P.status !== "paid"
+    ? "Price " + peso(P.price) + ", your coins " + peso(P.credit) + ", so you pay " + peso(P.amount) + "." : "";
+  $("payCancel").textContent = P.status === "expired" ? "Back" : "Cancel";
+}
 
 function show(name){
   if (shown === name) return;
@@ -707,7 +786,7 @@ function render(){
   const both = (S.modes || []).length > 1;          // more than one type: the first screen IS the choices
   $("title").textContent = S.edition === "event" && !both ? (S.event_name || "Photo Strip") : both ? (S.business || "Photo Booth") : "Friendship Receipt";
   $("idleModes").style.display = both ? "flex" : "none";
-  modeTiles($("idleModes"), m => { pendingMode = m; consented = false; act("start"); });
+  modeTiles($("idleModes"), m => { pendingMode = m; consented = false; act(S.can_start ? "start" : "pay_qr"); });
   modeTiles($("modeTiles"), m => act("mode", {mode: m}));
   const ai = S.mode === "aifun" && S.ai;
   const stepNames = ai ? ["Pick", "Photo", "AI", "Print"] : ["Who", "Photo", "Check", "Print"];
@@ -718,6 +797,9 @@ function render(){
   $("bizLine").style.display = both ? "none" : "";
   document.body.classList.toggle("robot", !!(S.robot_idle || RB.demo));
   $("robotPanel").dataset.theme = S.robot_theme || "blue";
+  const rbLook = S.robot_style === "face" ? "face" : "head";
+  if ($("robotPanel").dataset.style !== rbLook) $("robotPanel").dataset.style = rbLook;
+  document.body.classList.toggle("robotface", !!(S.robot_idle || RB.demo) && rbLook === "face");
   $("soloBuddy").style.display = S.robot_buddy ? "inline-flex" : "none";
   if (S.robot_buddy && !$("soloBuddyImg").getAttribute("src")) $("soloBuddyImg").src = "/api/kiosk/sticker/r:wave.png";
   $("soloText").textContent = S.robot_buddy ? "It is more fun with company. Call a friend over, bring the robot along, or go ahead."
@@ -725,13 +807,16 @@ function render(){
   $("bizLine").textContent = biz ? "at " + biz : "";
   let info = "";
   if (S.require_coin){
-    info = S.coin_error ? S.coin_error :
-      (S.credit >= S.price ? "Credit: P" + S.credit + " - tap to start!" : "Insert P" + S.price + " to start");
+    const rest = Number(S.price) - Number(S.credit || 0);
+    if (S.credit >= S.price) info = "Credit: P" + S.credit + " - tap to start!";
+    else if (S.can_pay_qr) info = (S.coin_error ? "" : (Number(S.credit) > 0 ? "Credit: P" + S.credit + ". " : "Insert coins, or "))
+      + "tap to start and pay P" + rest + " by QR (GCash, Maya, bank app)";
+    else info = S.coin_error ? S.coin_error : "Insert P" + S.price + " to start";
   }
   $("coinInfo").textContent = info;
   if (S.robot_idle && shown === "idle" && S.require_coin && (Number(S.credit) > 0 || S.coin_error)
       && !document.body.classList.contains("robotopen")) robotOpen(true);
-  $("startBtn").disabled = !S.can_start;
+  $("startBtn").disabled = !(S.can_start || S.can_pay_qr);
   const price = S.require_coin ? Number(S.price) : 0;
   $("totalAmt").textContent = (isFinite(price) && price > 0) ? "\u20B1" + price.toFixed(2) : "PRICELESS";
   $("retakeBtn").style.display = S.retakes_left > 0 && !ai ? "" : "none";
@@ -754,6 +839,7 @@ function render(){
   if (S.error) banner(S.error);
 
   switch (S.state){
+    case "pay": renderPay(); show("pay"); break;
     case "idle": pendingMode = null; consented = false; soloPick = false; show("idle"); counting = false; clearTimeout(autoEnd); autoEnd = null; break;
     case "mode": case "template": case "people": case "ai_scene":
       if (S.privacy_on && !consented){
@@ -1368,7 +1454,9 @@ $("aiNewPhoto").onclick = () => { counting = false; act("retake"); };
 $("aiPlain").onclick = () => act("ai_plain");
 $("aiCancel").onclick = () => act("end");
 $("aiQrBtn").onclick = async () => { await flushReframe(); act("copy"); };
-$("startBtn").onclick = () => { consented = false; act("start"); };
+$("startBtn").onclick = () => { consented = false; act(S && !S.can_start && S.can_pay_qr ? "pay_qr" : "start"); };
+$("payCancel").onclick = () => act("pay_cancel");
+$("payGo").onclick = () => act("pay_continue");
 $("noticeYes").onclick = () => { consented = true; render(); };
 $("noticeNo").onclick = () => { consented = false; act("end"); };
 document.querySelectorAll("#people .btn").forEach(b => b.onclick = () => {

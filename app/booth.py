@@ -45,8 +45,12 @@ import chroma as chroma_mod  # noqa: E402
 import photoframes as photoframes_mod  # noqa: E402
 import vision as vision_mod  # noqa: E402
 import aifun as aifun_mod  # noqa: E402
+import qrpay as qrpay_mod  # noqa: E402
 
 DONE_WIPE = 120
+PAID_SHOW = 4                   # QR payment: "Paid!" stays this many seconds, then the turn starts by itself
+EXPIRED_SHOW = 20               # QR payment: the "code expired" screen goes back to the start screen after this
+MAKING_MAX = 40                 # QR payment: a QR code that is still being made after this long is given up
 MAX_ZOOM = 3.0                  # review screen: how far the customer can zoom a picture in
 AI_STATES = ("ai_scene", "ai_char", "ai_prop", "ai_consent", "ai_wait", "ai_fail")
 AI_FAIL_IDLE = 120          # the "AI did not work" screen waits at least this long for the customer to choose
@@ -176,6 +180,15 @@ class Booth:
         self._vision = None
         self.robot = robot_mod.Watcher(clock=clock, rng=self.rng)   # idle screen robot (RAM only, never saves a picture)
         self.robot_tune_until = 0.0                    # the owner's live preview keeps the robot looking while it is open
+        # QR Ph (cashless) payment. The secret key is read by the server only; every QR made is in the ledger file.
+        self.qr_key = qrpay_mod.KeyStore(self.dir / "qrpay_key.json", key_backup_dir)
+        self.qr_base_url = None                        # tests point this at a local fake PayMongo
+        self.qr_error = ""                             # last QR payment problem, owner only
+        self._qr_net = {"ok": None, "t": 0.0, "busy": False}
+        self._pay_job = 0
+        self.pay = None
+        self.qrpay = qrpay_mod.Manager(self.dir / "qrpay_ledger.json", self._qr_paid,
+                                       clock=time.time if clock is time.monotonic else clock, sync=sync_print)
         self._reset()
         self.apply_settings()
 
@@ -197,6 +210,7 @@ class Booth:
         self.view = (1.0, 0.5, 0.5)     # friendship mode: (zoom, ox, oy)
         self.bg = "none"                # event mode: chosen background id ("none" = the real one)
         self.pframe = "none"            # event mode: the event frame laid on each photo ("none" = no frame)
+        self.pay = None                 # QR payment screen: {status, amount, ref, png, test, until, paid_at, ...}
         self.strip_cache = None
         self.frame_i = 0                # event mode: which frame is being taken now
         self.companion = None           # name of the made-up companion stuck on a solo photo
@@ -415,6 +429,7 @@ class Booth:
                 "aifun_online": self.aifun_online(s),
                 "robot_idle": bool(s["robot_idle"]),
                 "robot_theme": s["robot_theme"],
+                "robot_style": s["robot_style"],
                 "robot_buddy": self.buddy_offered(s),
                 "buddy": self.buddy,
                 "buddy_lines": list(self.buddy_say) if self.buddy and self.state == "shoot" else [],
@@ -449,6 +464,16 @@ class Booth:
                 out["smart_roast"] = False
                 out["copy_gif"] = True                 # the digital copy of a strip is a colour GIF of its photos
             out["can_start"] = (not s["require_coin"]) or cs["credit"] >= s["price_pesos"]
+            qr_on = self.qr_ready(s) and self.qr_online(s)
+            out["qr_on"] = qr_on
+            out["can_pay_qr"] = bool(qr_on and not out["can_start"] and self.state == "idle")
+            if self.state == "pay" and self.pay:
+                p = self.pay
+                out["pay"] = {"status": p["status"], "amount": p["amount"], "price": s["price_pesos"],
+                              "credit": cs["credit"], "test": p["test"], "has_qr": p["png"] is not None,
+                              "left": (max(0, int(p["until"] - self.clock())) if p["until"] is not None else None),
+                              "offline": bool(p["status"] == "waiting" and self.qrpay.last_error),
+                              "ref_end": (p["ref"] or "")[-6:]}
             return out
 
     # -- customer actions -----------------------------------------------
@@ -458,10 +483,10 @@ class Booth:
             if self.state != "idle":
                 raise BoothError("Booth is busy")
             if s["require_coin"]:
-                if self.hw_errors["coin"] or self.coin.state()["error"]:
+                if (self.hw_errors["coin"] or self.coin.state()["error"]) and not self.qr_ready(s):
                     raise BoothError("Coin slot is not working. Please tell the owner.")
                 if not self.coin.take(s["price_pesos"]):
-                    raise BoothError(f"Insert P{s['price_pesos']} first")
+                    raise BoothError(f"Insert P{s['price_pesos']} first" + (" or pay by QR" if self.qr_ready(s) else ""))
                 self.paid = s["price_pesos"]
             else:
                 self.paid = 0
@@ -1087,7 +1112,7 @@ class Booth:
             self._log_vision(False, vision, [], self.vision_error)
             return []
         res = vision["result"]
-        self.vision_error = res.error if not res.lines else ""
+        self.vision_error = res.error if not res.lines else getattr(res, "note", "")
         self.counters.bump("vision_ok" if res.lines else "vision_fail")
         self.note_tokens(res)
         self._log_vision(bool(res.lines), vision, list(res.lines), res.error or ("" if res.lines else "nothing came back"), res)
@@ -1365,6 +1390,8 @@ class Booth:
         with self.lock:
             if self.token:
                 self.copy.revoke(self.token)
+            if self.pay and self.pay.get("ref"):
+                self.qrpay.cancel(self.pay["ref"])      # still watched until it expires: a late payment becomes credit
             # coin paid but never printed: refund as credit
             if self.state in ACTIVE_STATES and getattr(self, "paid", 0):
                 self.coin.give_back(self.paid)
@@ -1377,7 +1404,9 @@ class Booth:
         gave_up = False
         with self.lock:
             now = self.clock()
-            if self.state == "ai_wait":
+            if self.state == "pay":
+                self._pay_tick(s, now)
+            elif self.state == "ai_wait":
                 if self.ai_started is not None and now - self.ai_started > s["aifun_timeout"] + 10:
                     self.ai_gave_up = self._ai_job      # a late picture is still shown if the customer is on this screen
                     self.ai_started = None
@@ -1404,9 +1433,166 @@ class Booth:
                 self.strip_cache = None
         if gave_up:
             self._note("ai_fail", f"AI Photo Fun: no answer within {s['aifun_timeout']} s; the customer saw the Try again screen")
+        try:
+            self.qrpay.check_due(self._qr_gateway)     # unpaid QR codes are watched even when QR payment was turned off
+        except Exception:      # noqa: BLE001 - the payment check never stops the booth
+            pass
         self.preview.reap()
         self.preview.tick()                   # a camera that went black or stopped is restarted by itself
         self.ai_online()                      # keeps the internet check fresh for the screens
+
+    # -- QR Ph (cashless) payment ---------------------------------------------
+    def qr_ready(self, s=None) -> bool:
+        """QR payment is turned on, customers must pay, and the chosen service is set up."""
+        s = s or self.settings.get()
+        if not (s["qr_enabled"] and s["require_coin"]):
+            return False
+        return s["qr_provider"] == "simulate" or self.qr_key.has_key()
+
+    def qr_online(self, s=None) -> bool:
+        """The QR service can be reached (checked in the background every 20 s, so screens never wait)."""
+        s = s or self.settings.get()
+        if not self.qr_ready(s):
+            return False
+        if s["qr_provider"] == "simulate" or self.qr_base_url:
+            return True
+        n = self._qr_net
+        if not n["busy"] and time.monotonic() - n["t"] > 20:
+            n["busy"] = True
+
+            def run():
+                try:
+                    n["ok"] = bool(self.net_probe(qrpay_mod.HOST))
+                except Exception:      # noqa: BLE001
+                    n["ok"] = False
+                n["t"], n["busy"] = time.monotonic(), False
+            threading.Thread(target=run, daemon=True).start()
+        return bool(n["ok"])
+
+    def _qr_gateway(self, service=None):
+        service = service or self.settings.get()["qr_provider"]
+        if service == "simulate":
+            return self.qrpay.sim
+        if service == "paymongo" and self.qr_key.has_key():
+            return qrpay_mod.PayMongo(self.qr_key.get(), self.qr_base_url)
+        return None
+
+    def pay_qr(self):
+        """The customer tapped Start without enough credit: make a QR code for the rest of the price."""
+        s = self.settings.get()
+        with self.lock:
+            if self.state != "idle":
+                raise BoothError("Booth is busy")
+            if not self.qr_ready(s):
+                raise BoothError("QR payment is off")
+            amount = s["price_pesos"] - self.coin.state()["credit"]
+            if amount <= 0:
+                raise BoothError("You have enough credit. Tap Start.")
+            if not self.qr_online(s):
+                raise BoothError("QR payment is not available right now. Please use coins or tell the owner.")
+            gw = self._qr_gateway()
+            if gw is None:
+                raise BoothError("QR payment is not set up. Please tell the owner.")
+            self._reset()
+            self.state = "pay"
+            self._pay_job += 1
+            job = self._pay_job
+            self.pay = {"status": "making", "amount": amount, "ref": None, "png": None, "test": False,
+                        "until": None, "paid_at": None, "since": self.clock()}
+            self.error = ""
+            self._touch()
+        try:                                           # made without the booth lock: PayMongo can take a few seconds
+            ch = self.qrpay.create(gw, amount, "Photo booth turn", s["qr_expiry_seconds"])
+        except qrpay_mod.PayError as e:
+            self.qr_error = str(e)
+            self._note("qr_fail", f"QR payment: the QR code could not be made ({str(e)[:150]})")
+            with self.lock:
+                if self.state == "pay" and job == self._pay_job:
+                    self._reset()
+            raise BoothError("The QR code could not be made right now. Please use coins or try again.") from None
+        with self.lock:
+            if self.state != "pay" or job != self._pay_job or not self.pay:
+                return                                 # the customer left while it was being made: it is still watched
+            self.qr_error = ""
+            self.pay.update(status="waiting", ref=ch.ref, png=ch.png, test=ch.test, until=self.clock() + ch.expiry)
+            self.qrpay.focus = ch.ref
+            self._touch()
+
+    def _qr_paid(self, ref, pesos):
+        """The ledger says this QR code was paid (called once per payment): it becomes booth credit."""
+        here = False
+        with self.lock:
+            self.coin.give_back(int(pesos))
+            if self.state == "pay" and self.pay and self.pay.get("ref") == ref and self.pay["status"] in ("waiting", "expired"):
+                self.pay["status"] = "paid"
+                self.pay["paid_at"] = self.clock()
+                self._touch()
+                here = True
+        self._note("qr_paid", f"QR payment of P{pesos} received" + ("" if here else
+                   " after the customer left the QR screen; it was added as booth credit (tap Start to use it)"))
+
+    def _pay_tick(self, s, now):
+        """Caller holds the lock and the booth is on the QR screen."""
+        p = self.pay
+        if not p:
+            self._reset()
+            return
+        if p["status"] == "making":
+            if now - p["since"] > MAKING_MAX:
+                self._reset()
+            return
+        if p["status"] == "waiting":
+            if self.coin.state()["credit"] >= s["price_pesos"]:          # coins went in meanwhile
+                p["status"], p["paid_at"] = "paid", now
+            elif p["ref"] and self.qrpay.status_of(p["ref"]) in ("expired", "check"):
+                p["status"], p["expired_at"] = "expired", now
+            elif p["until"] is not None and now > p["until"]:
+                p["status"], p["expired_at"] = "expired", now
+                self.qrpay.check_due(self._qr_gateway, force=p["ref"])  # one more look: it may have just been paid
+        elif p["status"] == "paid":
+            if now - p["paid_at"] >= PAID_SHOW:
+                try:
+                    self.pay_continue()
+                except BoothError:
+                    self._reset()                       # the credit stays on the booth; the start screen shows it
+        elif p["status"] == "expired" and now - p.get("expired_at", now) > EXPIRED_SHOW:
+            self.end()
+
+    def pay_continue(self):
+        """Paid: start the turn with the credit (the same way as coins)."""
+        with self.lock:
+            if self.state != "pay" or not self.pay or self.pay["status"] != "paid":
+                raise BoothError("Not now")
+            self.qrpay.cancel(self.pay.get("ref"))
+            self.pay = None
+            self.state = "idle"
+            self.start()
+
+    def pay_cancel(self):
+        """Back to the start screen. The code is still watched until it expires; a late payment becomes credit."""
+        with self.lock:
+            if self.state != "pay":
+                raise BoothError("Not now")
+            self.end()
+
+    def pay_png(self):
+        with self.lock:
+            return self.pay["png"] if self.state == "pay" and self.pay else None
+
+    def qr_simulate_paid(self) -> int:
+        """Owner's test button: the QR on the screen (or the newest unpaid test code) is marked paid.
+        Refused for a LIVE PayMongo code."""
+        with self.lock:
+            ref = self.pay.get("ref") if self.state == "pay" and self.pay else None
+        if not ref:
+            refs = self.qrpay.pending_refs()
+            ref = refs[-1] if refs else None
+        if not ref:
+            raise ValueError("There is no unpaid QR code. Tap Start on the booth screen first, so it shows a QR code.")
+        try:
+            return self.qrpay.simulate_paid(ref)
+        except qrpay_mod.PayError as e:
+            raise ValueError(str(e)) from None
 
     # -- idle screen robot ------------------------------------------------
     def robot_wanted(self, s=None) -> bool:

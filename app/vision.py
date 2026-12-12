@@ -32,17 +32,67 @@ API_VERSION = "2023-06-01"
 DEFAULT_MODEL = "claude-haiku-5-5"
 PROVIDERS = ("anthropic", "openai", "deepseek", "mock")
 PROVIDER_LABEL = {"anthropic": "Claude (Anthropic)", "openai": "GPT (OpenAI)", "deepseek": "DeepSeek", "mock": "Test (no internet)"}
-PROVIDER_MODEL = {"anthropic": DEFAULT_MODEL, "openai": "gpt-5-mini", "deepseek": "deepseek-flash", "mock": "mock"}
+# OpenAI shut down gpt-5 and gpt-5-mini on Dec 11, 2026 and now answers 404 "model_not_found" for them. Its
+# deprecations page names gpt-6.1-terra as the replacement for gpt-5-mini (text and image input, Chat Completions).
+PROVIDER_MODEL = {"anthropic": DEFAULT_MODEL, "openai": "gpt-6.1-terra", "deepseek": "deepseek-flash", "mock": "mock"}
+# Chat models OpenAI has shut down (deprecations page read Dec 12, 2026). A saved name on this list (or a dated
+# snapshot of it) is never sent; the current default is used instead.
+OPENAI_SHUT_DOWN = ("gpt-5", "gpt-5-mini", "gpt-5-nano", "o3", "gpt-4.1-nano", "gpt-5.1-codex-mini",
+                    "gpt-4o-mini-search-preview")
+# Names that are not chat models that read pictures (kept out of "models my key can use").
+_NOT_CHAT = ("image", "audio", "realtime", "tts", "transcribe", "embedding", "search", "codex", "moderation",
+             "dall-e", "whisper", "instruct", "babbage", "davinci", "sora")
 PROVIDER_URL = {"anthropic": API_URL, "openai": "https://api.openai.com", "deepseek": "https://api.deepseek.com"}
 
 
+def openai_shut_down(model: str) -> bool:
+    """True for an OpenAI chat model that was shut down, including its dated snapshots (gpt-5-mini-2025-08-07)."""
+    m = (model or "").strip().lower()
+    return any(m == x or (m.startswith(x + "-") and m[len(x) + 1:len(x) + 3] == "20") for x in OPENAI_SHUT_DOWN)
+
+
 def effective_model(provider: str, model: str) -> str:
-    """A model name from another provider (e.g. 'claude-...' left over after switching to GPT) falls back to the provider's default."""
+    """A model name from another provider (e.g. 'claude-...' left over after switching to GPT), or an OpenAI model
+    that was shut down, falls back to the provider's default."""
     model = (model or "").strip()
     if not model or (provider != "anthropic" and model.startswith("claude")) \
-            or (provider == "anthropic" and not model.startswith("claude")):
+            or (provider == "anthropic" and not model.startswith("claude")) \
+            or (provider == "openai" and openai_shut_down(model)):
         return PROVIDER_MODEL.get(provider, model)
     return model
+
+
+def list_openai_chat_models(key: str, timeout: float = 20.0, base_url: str | None = None) -> list[str]:
+    """Ask OpenAI which chat models THIS key may use (GET /v1/models; free, sends no picture).
+    Picture, sound, search and other special models and shut-down ones are left out. The default comes first."""
+    if not key:
+        raise VisionError("no API key saved")
+    req = urllib.request.Request((base_url or PROVIDER_URL["openai"]).rstrip("/") + "/v1/models", method="GET",
+                                 headers={"Authorization": "Bearer " + key})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read(MAX_REPLY_BYTES * 5 + 1)
+    except urllib.error.HTTPError as e:
+        hint = {401: "the API key was refused", 403: "the API key has no access",
+                429: "too many requests or no credit"}.get(e.code, "")
+        raise VisionError(f"service answered {e.code}" + (f" ({hint})" if hint else "")) from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise VisionError("no internet or the service did not answer in time") from None
+    if len(raw) > MAX_REPLY_BYTES * 5:
+        raise VisionError("reply too large")
+    try:
+        data = json.loads(raw.decode("utf-8"))
+        items = data.get("data") or []
+    except (ValueError, AttributeError):
+        raise VisionError("unreadable reply") from None
+    ids = set()
+    for m in items if isinstance(items, list) else []:
+        mid = m.get("id") if isinstance(m, dict) else None
+        if isinstance(mid, str) and re.fullmatch(r"(gpt-|o[0-9]|chatgpt-)[a-z0-9.\-]{0,50}", mid) \
+                and not any(w in mid for w in _NOT_CHAT) and not openai_shut_down(mid):
+            ids.add(mid)
+    first = PROVIDER_MODEL["openai"]
+    return sorted(ids, key=lambda x: (x != first, x))[:40]
 MAX_LINES = 3
 MIN_LEN, MAX_LEN = 12, 72
 MAX_SIDE = 512                      # the photo is shrunk before it leaves the machine
@@ -90,6 +140,10 @@ _BAD_CHARS = re.compile(r"[\x00-\x1f\x7f{}\[\]|<>\"`]")
 
 class VisionError(Exception):
     """Online analysis failed. The message never contains the API key."""
+
+
+class ModelNotFound(VisionError):
+    """OpenAI answered 404 for the model name (shut down, misspelled, or not open to this key)."""
 
 
 # --------------------------------------------------------------------------
@@ -213,7 +267,7 @@ def call_openai_compatible(jpeg: bytes, people: int | None, key: str, model: str
                                          f"{people if people else 'unknown'}. Write the receipt lines now."}]}],
     }
     if provider == "openai":
-        payload["max_completion_tokens"] = 2400       # GPT-5 style models count their thinking tokens too
+        payload["max_completion_tokens"] = 2400       # GPT-5/6 style models count their thinking tokens too
     else:
         payload["max_tokens"] = MAX_OUT_TOKENS       # DeepSeek may think first; 400 cut the answer off before any line was written
     req = urllib.request.Request(
@@ -227,6 +281,10 @@ def call_openai_compatible(jpeg: bytes, people: int | None, key: str, model: str
         hint = {400: "the service refused the request (is the model name right and does it accept pictures?)",
                 401: "the API key was refused", 402: "no credit left", 403: "the API key has no access",
                 404: "model or address not found", 429: "too many requests or no credit"}.get(e.code, "")
+        if e.code == 404 and provider == "openai":
+            hint = (f"model '{model}' not found: OpenAI may have shut it down, or this key cannot use it. "
+                    "Press 'Check which models my key can use'")
+            raise ModelNotFound(f"service answered 404 ({hint})") from None
         raise VisionError(f"service answered {e.code}" + (f" ({hint})" if hint else "")) from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise VisionError("no internet or the service did not answer in time") from None
@@ -260,6 +318,8 @@ class Result:
     tokens_in: int = 0           # what the service reported for this check (0 when unknown)
     tokens_out: int = 0
     sent: int = 0                # lines the model sent before our safety checks
+    model: str = ""              # the model that answered (empty for the offline test)
+    note: str = ""               # e.g. the saved model was not found and the default answered instead
 
 
 def analyze(photo: Image.Image, *, people: int | None, provider: str, key: str,
@@ -267,6 +327,7 @@ def analyze(photo: Image.Image, *, people: int | None, provider: str, key: str,
             base_url: str | None = None, prompt: str = "") -> Result:
     """Never raises. Empty lines + an error text when anything goes wrong."""
     used = (0, 0)
+    used_model, note = "", ""
     try:
         jpeg = prep_jpeg(photo)
         if provider == "mock":
@@ -274,13 +335,34 @@ def analyze(photo: Image.Image, *, people: int | None, provider: str, key: str,
         elif provider == "anthropic":
             if not key:
                 raise VisionError("no API key saved")
-            text, used = call_anthropic(jpeg, people, key, effective_model(provider, model), timeout,
+            used_model = effective_model(provider, model)
+            text, used = call_anthropic(jpeg, people, key, used_model, timeout,
                                         base_url or API_URL, build_prompt(prompt))
         elif provider in ("openai", "deepseek"):
             if not key:
                 raise VisionError("no API key saved")
-            text, used = call_openai_compatible(jpeg, people, key, effective_model(provider, model), timeout,
-                                                base_url or PROVIDER_URL[provider], build_prompt(prompt), provider)
+            used_model = effective_model(provider, model)
+            url = base_url or PROVIDER_URL[provider]
+            try:
+                text, used = call_openai_compatible(jpeg, people, key, used_model, timeout, url,
+                                                    build_prompt(prompt), provider)
+            except ModelNotFound as e:
+                # The model is gone. Ask (free) which models the key can use; when the current default is one of
+                # them, try once with it so the receipt still gets its jokes. Otherwise name what the key can use.
+                first = PROVIDER_MODEL["openai"]
+                try:
+                    usable = list_openai_chat_models(key, timeout, url)
+                except VisionError:
+                    raise e from None
+                if used_model == first or first not in usable:
+                    if usable:
+                        raise VisionError(f"{e} This key can use: " + ", ".join(usable[:6])) from None
+                    raise VisionError(f"{e} The key's model list has no chat model (check the key's project "
+                                      "and its allowed models on platform.openai.com)") from None
+                note = f"model '{used_model}' was not found, so {first} answered instead. Clear the Model box or type {first}."
+                used_model = first
+                text, used = call_openai_compatible(jpeg, people, key, used_model, timeout, url,
+                                                    build_prompt(prompt), provider)
         else:
             raise VisionError("unknown provider")
         lines, sent = _parse(text)
@@ -293,9 +375,9 @@ def analyze(photo: Image.Image, *, people: int | None, provider: str, key: str,
             why = "the AI answered but sent no lines (it found nothing to joke about, or the reply was unreadable)"
         else:
             why = f"the AI sent {sent} line(s) but the safety checks removed them all"
-        return Result(lines, why, used[0], used[1], sent)
+        return Result(lines, why, used[0], used[1], sent, used_model, note)
     except VisionError as e:
-        return Result([], str(e))
+        return Result([], str(e), model=used_model)
     except Exception as e:      # noqa: BLE001 - the receipt must still print
         return Result([], f"unexpected problem ({type(e).__name__})")
 
@@ -326,7 +408,10 @@ def _atomic_write(path: Path, data: dict) -> None:
 
 # USD per 1M tokens (input, output). Estimates from the providers' public price pages checked Dec 2026; the owner can edit them
 # in Admin because providers change prices. DeepSeek is listed at its peak-hour rate (off-peak is half).
-DEFAULT_PRICES = {"anthropic": [0.10, 0.50], "openai": [0.25, 2.00], "deepseek": [0.44, 1.32], "mock": [0.0, 0.0]}
+DEFAULT_PRICES = {"anthropic": [0.10, 0.50], "openai": [1.00, 5.00], "deepseek": [0.44, 1.32], "mock": [0.0, 0.0]}
+# Starting prices of earlier versions. A saved price still equal to one of these was never edited by the owner,
+# so it follows the new default (gpt-5-mini 0.25/2.00 -> gpt-6.1-terra 1.00/5.00).
+OLD_DEFAULT_PRICES = {"openai": ([0.25, 2.00],)}
 DEFAULT_USD_PHP = 58.0         # placeholder exchange rate: the owner should set the real one
 
 
@@ -354,6 +439,8 @@ class Meter:
                     self.d["tokens"][p] = t
             for p, pr in (raw.get("prices") or {}).items():
                 if p in DEFAULT_PRICES and isinstance(pr, list) and len(pr) == 2 and all(isinstance(x, (int, float)) and x >= 0 for x in pr):
+                    if [float(pr[0]), float(pr[1])] in [list(o) for o in OLD_DEFAULT_PRICES.get(p, ())]:
+                        continue                         # untouched old starting price: use the new default
                     self.d["prices"][p] = [float(pr[0]), float(pr[1])]
         except (OSError, ValueError, AttributeError):
             pass

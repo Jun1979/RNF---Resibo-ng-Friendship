@@ -48,6 +48,7 @@ import printer as printer_mod  # noqa: E402
 import watchdog as wd  # noqa: E402
 import winstartup  # noqa: E402
 import qr as qr_mod  # noqa: E402
+import qrpay as qrpay_mod  # noqa: E402
 import keyvault  # noqa: E402
 import robot as robot_mod  # noqa: E402
 import settings as settings_mod  # noqa: E402
@@ -246,7 +247,7 @@ class App:
     def watchdog_info(self) -> dict:
         midnight = dt.datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         bad = ("hung", "crash", "crash_loop", "print_unstuck", "screen_restart", "screen_restart_failed", "watchdog_error",
-               "camera_dark", "camera_problem", "camera_lost")
+               "camera_dark", "camera_problem", "camera_lost", "qr_fail")
         return {"supervised": wd.supervised(),
                 "running": bool(self.monitor and self.monitor.is_alive()),
                 "up_seconds": int(time.monotonic() - self.t0),
@@ -420,6 +421,12 @@ class App:
             b.ai_retry()
         elif name == "ai_plain":
             b.ai_plain_photo()
+        elif name == "pay_qr":
+            b.pay_qr()
+        elif name == "pay_continue":
+            b.pay_continue()
+        elif name == "pay_cancel":
+            b.pay_cancel()
         elif name == "end":
             b.end()
         elif name == "ping":
@@ -510,7 +517,7 @@ class App:
             "camera_error": self.booth.preview.error, "camera_note": self.booth.preview.note, "camera_black_restarts": self.booth.preview.black_restarts,
             "camera_fixing": self.booth.preview.fixing, "camera_fixes": self.booth.preview.fixes,
             "robot": {"greet": robot_mod.BUILTIN_GREET, "greet_buddy": robot_mod.BUILTIN_GREET_BUDDY,
-                      "buddy": robot_mod.BUILTIN_BUDDY, "themes": list(robot_mod.THEMES),
+                      "buddy": robot_mod.BUILTIN_BUDDY, "themes": list(robot_mod.THEMES), "styles": list(robot_mod.STYLES),
                       "max_lines": robot_mod.MAX_LINES, "max_len": robot_mod.LINE_MAX},
             "vision": {"has_key": self.booth.vision_key.has_key(self.settings.get()["vision_provider"]),
                        "has_keys": {p: self.booth.vision_key.has_key(p) for p in ("anthropic", "openai", "deepseek")},
@@ -526,7 +533,17 @@ class App:
                        "meter": self.booth.vision_meter.snapshot(self.settings.get()["vision_provider"])},
             "privacy_default": self.booth.privacy_paragraphs({**self.settings.get(), "privacy_text": ""}),
             "aifun": self._aifun_info(s),
+            "qrpay": self._qr_info(s),
         }
+
+    def _qr_info(self, s) -> dict:
+        b = self.booth
+        return {"has_key": b.qr_key.has_key(), "key_ends": b.qr_key.ends_with(), "key_test": b.qr_key.is_test(),
+                "key_backup": b.qr_key.files.copy is not None,
+                "ready": b.qr_ready(s), "online": b.qr_online(s), "last_error": b.qr_error or b.qrpay.last_error,
+                "recent": b.qrpay.recent(15), "totals": b.qrpay.totals(),
+                "can_simulate": any(e["test"] and e["status"] == "pending" for e in b.qrpay.recent(50)),
+                "showing": b.state == "pay"}
 
     def _aifun_info(self, s) -> dict:
         import aifun as A
@@ -553,6 +570,11 @@ class App:
                 "openai_using": A.pick_openai_model(s["aifun_model"], b.aifun_openai_models)}
 
     def admin_settings(self, body: dict) -> dict:
+        qprov = body.get("qr_provider", self.settings.get()["qr_provider"])
+        if body.get("qr_enabled") is True:
+            if qprov == "paymongo" and not self.booth.qr_key.has_key():
+                raise ValueError("Save the PayMongo secret key first, then turn QR payment on")
+            body = {**body, "require_coin": True}       # QR payment only shows when customers must pay
         prov = body.get("vision_provider", self.settings.get()["vision_provider"])
         if body.get("smart_roast") is True and prov != "mock" and not self.booth.vision_key.has_key(prov):
             raise ValueError("Save the API key for the chosen service first, then turn Smart roast on")
@@ -751,9 +773,26 @@ class App:
                         key=self.booth.vision_key.get(s["vision_provider"]), model=s["vision_model"],
                         timeout=float(s["vision_timeout"]) + 4, base_url=self.booth.vision_base_url,
                         prompt=s["vision_prompt"])
-        self.booth.vision_error = res.error if not res.lines else ""
+        self.booth.vision_error = res.error if not res.lines else res.note
         self.booth.note_tokens(res)
-        return {"lines": res.lines, "error": res.error, "tokens_in": res.tokens_in, "tokens_out": res.tokens_out}
+        return {"lines": res.lines, "error": res.error, "tokens_in": res.tokens_in, "tokens_out": res.tokens_out,
+                "model": res.model, "note": res.note}
+
+    def admin_vision_models(self, body: dict) -> dict:
+        """Ask OpenAI which chat models the saved Smart roast key may use (free; no picture is sent)."""
+        import vision as V
+        prov = body.get("provider") or self.settings.get()["vision_provider"]
+        if prov != "openai":
+            raise ValueError("This check is for GPT (OpenAI) only")
+        key = self.booth.vision_key.get("openai")
+        if not key:
+            raise ValueError("Save the OpenAI key first")
+        try:
+            found = V.list_openai_chat_models(key, timeout=20.0, base_url=self.booth.vision_base_url)
+        except V.VisionError as e:
+            raise ValueError("OpenAI did not answer the check: " + str(e)) from None
+        return {"models": found, "default": V.PROVIDER_MODEL["openai"],
+                "using": V.effective_model("openai", self.settings.get()["vision_model"])}
 
     def admin_aifun_key(self, body: dict) -> dict:
         """Save (or with an empty key, remove) the AI Photo Fun key. The key is never sent back."""
@@ -969,6 +1008,35 @@ class App:
         tile.save(buf, "PNG")
         return {"png_b64": base64.b64encode(buf.getvalue()).decode(), "source": source}
 
+    def admin_qr_key(self, body: dict) -> dict:
+        """Save (or with an empty key, remove) the PayMongo secret key. The key is never sent back."""
+        key = body.get("key", "")
+        if not isinstance(key, str):
+            raise ValueError("key must be text")
+        if key.strip():
+            self.booth.qr_key.set(key)
+        else:
+            self.booth.qr_key.clear()
+            if self.settings.get()["qr_provider"] == "paymongo":
+                self.settings.update({"qr_enabled": False})
+        return self.admin_state()
+
+    def admin_qr_check(self, body: dict) -> dict:
+        """Ask PayMongo whether it accepts the saved key. Makes no QR code and charges nothing."""
+        b = self.booth
+        if not b.qr_key.has_key():
+            raise ValueError("Save the PayMongo secret key first")
+        ok, msg = qrpay_mod.PayMongo(b.qr_key.get(), b.qr_base_url).check()
+        b.qr_error = "" if ok else msg
+        return {"ok": ok, "message": msg, "test": b.qr_key.is_test()}
+
+    def admin_qr_simulate(self, body: dict) -> dict:
+        """Hidden screen test button: mark the test QR code on the booth screen as paid (never a live code)."""
+        pesos = self.booth.qr_simulate_paid()
+        out = self.admin_state()
+        out["message"] = f"Marked as paid: P{pesos}. The booth screen shows Paid and goes on." if pesos else "That code was already paid."
+        return out
+
     def admin_coin_refund(self, body: dict) -> dict:
         self.booth.coin.refund_all()
         return self.admin_state()
@@ -1026,8 +1094,9 @@ ADMIN_POST = {
     "cover/add": "admin_cover_add", "cover/remove": "admin_cover_remove", "chroma/calibrate": "admin_chroma_calibrate",
     "printer/test": "admin_printer_test", "printer/receipt": "admin_receipt_test",
     "coin/simulate": "admin_coin_simulate", "coin/refund": "admin_coin_refund",
+    "qr/key": "admin_qr_key", "qr/check": "admin_qr_check", "qr/simulate": "admin_qr_simulate",
     "hotspot/apply": "admin_hotspot", "counters": "admin_counters_reset", "restart": "admin_restart",
-    "photo/preview": "admin_photo_preview", "camera/rescan": "admin_camera_rescan", "vision/key": "admin_vision_key", "vision/meter": "admin_vision_meter", "vision/test": "admin_vision_test",
+    "photo/preview": "admin_photo_preview", "camera/rescan": "admin_camera_rescan", "vision/key": "admin_vision_key", "vision/meter": "admin_vision_meter", "vision/test": "admin_vision_test", "vision/models": "admin_vision_models",
     "aifun/key": "admin_aifun_key", "aifun/test": "admin_aifun_test", "aifun/compare": "admin_aifun_compare",
     "aifun/models": "admin_aifun_models",
     "art/state": "admin_art_state", "art/start": "admin_art_start", "art/status": "admin_art_status",
@@ -1038,7 +1107,7 @@ ADMIN_POST = {
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
 KIOSK_POST = ("start", "mode", "template", "people", "capture", "retake", "background", "pframe", "reframe", "print", "copy", "end", "ping",
-              "ai_pick", "ai_back", "ai_agree", "ai_retry", "ai_plain")
+              "ai_pick", "ai_back", "ai_agree", "ai_retry", "ai_plain", "pay_qr", "pay_continue", "pay_cancel")
 
 
 def make_handler(app: App, allowed_hosts: set):
@@ -1166,6 +1235,11 @@ def make_handler(app: App, allowed_hosts: set):
                 if p.startswith("/api/kiosk/sticker/") and p.endswith(".png"):
                     sid = unquote(p[len("/api/kiosk/sticker/"):-4])
                     return self._send(200, app.sticker_png(sid), "image/png")
+                if p == "/api/kiosk/payqr.png":
+                    png = app.booth.pay_png()
+                    if png is None:
+                        raise LookupError("no qr")
+                    return self._send(200, png, "image/png")
                 if p == "/api/kiosk/receipt.png":
                     png = app.booth.sim_receipt_png()
                     if png is None:

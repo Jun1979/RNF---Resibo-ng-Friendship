@@ -208,7 +208,7 @@ Business and content:
 
 ## AI service choice, privacy notice, tuned photo defaults
 - Photo tone defaults are now brightness 20 and contrast -10 (local contrast 100, sharpness 70), the values the owner tuned on the real printer; dark webcams printed too dark before.
-- Smart roast service is selectable in Admin > Camera: Claude (Anthropic), GPT (OpenAI) or DeepSeek, each with its own saved key and an editable model name (empty = default: claude-haiku-5-5, gpt-5-mini, deepseek-flash). OpenAI and DeepSeek use the Chat Completions format with the photo as a base64 image. A model name left over from another service falls back to the default. "Save and test with the sample picture" saves first.
+- Smart roast service is selectable in Admin > Camera: Claude (Anthropic), GPT (OpenAI) or DeepSeek, each with its own saved key and an editable model name (empty = default: claude-haiku-5-5, gpt-6.1-terra, deepseek-flash). OpenAI and DeepSeek use the Chat Completions format with the photo as a base64 image. A model name left over from another service falls back to the default. "Save and test with the sample picture" saves first.
 - Checked in the vendors' docs (web search, Dec 2026): DeepSeek now accepts images on deepseek-flash through api.deepseek.com; OpenAI chat models accept base64 images. NOT verified with real keys: model names, per-call cost, answer quality, speed. Older DeepSeek models were text-only; if DeepSeek answers 400, the model name is the first thing to check.
 - Privacy notice: after Tap to start the customer must tap "I agree, continue" (or "No thanks", which ends the turn and refunds coin credit). The built-in text follows the real settings (photo taken at Snap, not stored, digital copy minutes, online jokes service name, children). The owner can turn it off or write their own in Admin > Business > Privacy notice. This is a plain notice, not legal advice: check Philippine Data Privacy Act obligations for your use before selling.
 
@@ -220,7 +220,7 @@ Business and content:
 
 ## Smart roast peso balance meter + DeepSeek cutoff fix (Dec 2026)
 - Admin → Business (first card): prepaid-load style meter in pesos. Owner types the credit loaded in the AI service and presses "Load credit (new bill)" (restarts the used amount at zero); each online check subtracts tokens × price × exchange rate. Shows remaining ₱, bar (red at 20% or less), used/loaded, estimated checks left. File: data/vision_meter.json. `vision.Meter`, endpoint `vision/meter`.
-- It is an ESTIMATE only. Default prices (USD per 1M in/out, public price pages checked Dec 2026, sources disagree for DeepSeek): Claude Haiku 5.5 0.10/0.50, GPT-5 mini 0.25/2.00, DeepSeek Flash 0.44/1.32 (peak; off-peak half). Editable in Admin. The exchange rate (58) is a PLACEHOLDER; the owner must set today's rate. The service's own dashboard is the real balance. The meter warns but does not block checks at zero.
+- It is an ESTIMATE only. Default prices (USD per 1M in/out, public price pages checked Dec 2026, sources disagree for DeepSeek): Claude Haiku 5.5 0.10/0.50, GPT-6.1 Terra 1.00/5.00 (was GPT-5 mini 0.25/2.00 until OpenAI shut it down Dec 11, 2026), DeepSeek Flash 0.44/1.32 (peak; off-peak half). Editable in Admin. The exchange rate (58) is a PLACEHOLDER; the owner must set today's rate. The service's own dashboard is the real balance. The meter warns but does not block checks at zero.
 - Input tokens per check (~1000) are per call, not cumulative: system prompt + shrunken photo, no history is sent. The "since the booth started" counter is the running total.
 - DeepSeek/OpenAI-style call: DeepSeek max_tokens raised 400 → 1200. The failure "sent no lines" with exactly 400 out was the answer being cut off (the model likely thinks first). Real-key retest needed.
 
@@ -496,3 +496,38 @@ Client request: the 7 code-drawn magazine covers added earlier the same day look
 - **Tests:** `test_artmaker.py` (+3: cover ideas and prompt, test-service cover is a portrait overlay with a clear middle, a filled middle is refused, Keep goes to the cover folder), `test_event.py` (+2: the layout only shows with a cover, covers on / off, changing the cover, masthead on the photo, print; other layouts keep event frames), `test_kiosk.py` (+1: add / refuse / remove covers, layout thumbnail, cover picker, live overlay).
 - **Dummy-data run** (real booth server, test service): no layout before covers -> 3 covers made and kept -> layout appears -> random cover live over the camera -> capture -> change cover on review -> print -> thermal strip and colour photo-printer copy with the cover.
 - **Unverified:** no real Gemini or OpenAI cover was made here (no key). How well the real models spell the masthead and cover lines, keep the middle a flat key colour, and how premium the result looks must be checked on the booth with a small batch (2 or 3 covers) first. Discard any cover with a misspelled word. The kiosk and admin screens were checked by code and JS syntax only; no browser screenshots were possible here.
+
+## QR Ph cashless payment (Dec 12, 2026)
+
+- Client request: let customers pay by scanning a QR Ph code (GCash, Maya, bank apps) and have the booth notice the payment by itself.
+- Flow: Tap to start -> if there is not enough credit, the new Pay screen shows the QR code with the amount, a countdown and Cancel -> the booth checks the payment every 3 seconds -> "Paid!" shows, then after 4 seconds (or on Continue) the turn starts as usual (privacy notice, people, Snap, print). Coins and QR work together: coins already in lower the QR amount, and coins dropped while the QR shows also count.
+- Service: PayMongo QR Ph API (create payment intent with `qrph`, create the `qrph` payment method with an expiry, attach, show `next_action.code.image_url`, then read the intent until `succeeded`). The booth polls; no webhook, so no public web address is needed. Only the SECRET key (`sk_live_...` / `sk_test_...`) is stored; a public key (`pk_...`) is refused with a plain message.
+- `app/qrpay.py`: key store (same masked "ends with ..." style and outside-the-folder backup copy as the other API keys), simulated service, PayMongo adapter, and a ledger (`data/qrpay_ledger.json`, git-ignored) that records every code before it is shown.
+- No double credit: a code moves pending -> paid only once under a lock, and only then is the money added as booth credit. The amount and currency must match what was asked, otherwise it is marked "check" and nothing is credited.
+- Late payment after Cancel or after the screen timed out: the code is still watched until 3 minutes after it expires; if paid, it becomes booth credit for the next tap. Booth restart: pending codes in the ledger are checked again. Internet down: the screen keeps waiting ("Checking the payment...") and keeps the code; a code that could not be checked for a long time is marked "check" with a note to look in the PayMongo dashboard.
+- The booth lock is never held during a PayMongo call; codes are made in the request, checks run in a background thread.
+- Admin > "Coin and QR": QR on/off, service (Test mode / PayMongo QR Ph), how long a code stays valid (1-15 min, default 3), secret key box with Save / Check the key (calls PayMongo with a made-up id, makes nothing, charges nothing) / Remove, recent QR payments, totals (live vs test), and the go-live steps. Turning QR on makes the booth a paid booth. Removing the key turns live QR off.
+- Hidden screen (Ctrl+Shift+Alt+S) > "QR payment test": "Simulate: customer paid" marks the test code on the screen as paid. It refuses live codes.
+- A broken coin slot no longer blocks a paid booth when QR is ready.
+- Tests: `app/test_qrpay.py` (30): key checks, test mode full paid turn to print, Continue button, coins + QR, coins during QR, paid twice credited once, late payment after Cancel, expiry, walk-away keeps credit, QR off / free booth, enough credit, broken coin slot, restart; PayMongo against a local fake server (exact requests, centavos, Basic auth, paid detected once, wrong amount not credited, live code cannot be simulated, refused key, key never in error text, internet loss then restart credits, key check, long offline); kiosk and admin endpoints (full paid turn to print over HTTP, cancel, key saved masked / refused public key / key only in its own file / removed, key check).
+- Not verified: no browser in this build workspace, so the Pay screen and the admin card were not screenshot-tested (JavaScript syntax checked only). Not tried with a real PayMongo account: a real scan with GCash/Maya, how fast PayMongo marks a QR Ph payment as succeeded, and the real error texts. PayMongo test keys cannot complete a QR Ph payment, so the first real check is one small live payment.
+
+## Robot look option and the Smart roast 404 (Dec 12, 2026)
+
+Client request: a second robot look with no head, only the face (like the shop PC robot), and why "Save and test with the sample picture" gave "service answered 404 (model or address not found)" with GPT (OpenAI).
+
+**Robot look** (`robot_style`, Admin > Camera > Robot greeter > Robot look):
+- **1. Robot head** (`head`, default): the round head with antenna, ears and visor, as before.
+- **2. Face only** (`face`): every head part (class `hd` in the SVG) is hidden; the eyes, cheeks and mouth (`#rfFeat`) are drawn 1.75x bigger on a dark idle screen, glowing in the chosen colour. Gaze, blink, happy eyes, sleep, talking mouth and the speech bubble work the same. The page switches look within one poll after Save.
+- The robot buddy in solo photos keeps its own sticker art (unchanged).
+
+**Smart roast 404:**
+- Cause: the model box was empty, so the booth used its default `gpt-5-mini`. OpenAI shut down `gpt-5` and `gpt-5-mini` on Dec 11, 2026 and now answers 404 `model_not_found` for them. OpenAI's deprecations page names `gpt-6.1-terra` as the replacement (its model page: text and image input, Chat Completions supported, USD 1.00 in / 5.00 out per 1M tokens).
+- New default: `gpt-6.1-terra`. Shut-down OpenAI chat names (`OPENAI_SHUT_DOWN`, including dated snapshots) typed in the model box are never sent; the default is used instead.
+- When OpenAI answers 404 for a model, the booth asks `GET /v1/models` (free, sends no picture). If the default is open to the key it tries once with the default and notes it under Last problem ("model X was not found, so gpt-6.1-terra answered instead"); otherwise the error names up to six chat models the key can use.
+- **Check which models my key can use (free)** button in the Smart roast card (OpenAI only, `/api/admin/vision/models`): lists the chat models of the saved key; tapping one puts it in the model box.
+- The meter's saved OpenAI price follows the new default only when it still equals the old starting price 0.25/2.00; an owner-edited price is kept.
+- Not checked on a real OpenAI account: whether a given key's project allows `gpt-6.1-terra`, and how long it takes to answer with its default reasoning (the wait setting still caps it).
+
+Tests: `app/test_vision_models.py` (fake OpenAI server: model list, 404 fallback, names the usable models, meter price move, admin endpoint) and `app/test_robot_style.py`. Browser simulation: face look in landscape and portrait (blue and teal), open card, switch back to head; admin Smart roast test and model check with a fake OpenAI.
+
