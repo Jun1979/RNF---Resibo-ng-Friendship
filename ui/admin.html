@@ -104,6 +104,9 @@
   #toast.show { opacity: 1; transform: translateX(-50%); } #toast.bad { background: var(--bad); } #toast.ok { background: var(--ok); }
   .warn { background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
   .bad { color: var(--bad); }
+  .tbl { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 6px; }
+  .tbl th, .tbl td { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
+  .tbl th { color: var(--muted); font-weight: 600; }
   .note { background: var(--note-bg); border: 1px solid var(--note-line); border-radius: 10px; padding: 10px 12px; margin: 8px 0; font-size: 13px; }
   .stat { display: inline-block; margin-right: 22px; color: var(--muted); font-size: 13px; }
   .stat b { font-size: 22px; font-weight: 800; color: var(--ink); display: block; font-variant-numeric: tabular-nums; }
@@ -276,9 +279,9 @@ function loginView(hasPin) {
 
 /* ---------- section switcher ---------- */
 const SECTIONS = [["business", "Business"], ["humor", "Humor"], ["printer", "Printer"], ["camera", "Camera"],
-                  ["coin", "Coin"], ["copy", "Digital copy"], ["aifun", "AI Photo Fun"], ["security", "Security"]];
+                  ["coin", "Coin and QR"], ["copy", "Digital copy"], ["aifun", "AI Photo Fun"], ["security", "Security"]];
 function nav() {
-  const list = artOpen ? [...SECTIONS, ["art", "Art maker"]] : SECTIONS;
+  const list = artOpen ? [...SECTIONS, ["art", "Art maker"], ["qrtest", "QR payment test"]] : SECTIONS;
   $("sections").replaceChildren(...list.map(([k, t]) => {
     const b = h("button", {"aria-selected": String(section === k),
       onclick: () => { if (artHeld) { artHeld = false; return; } section = k; bizDraft = null; if (k === "humor") loadHumor(); else show(); }}, t);
@@ -293,6 +296,7 @@ function show() {
   const v = $("view");
   if (section === "humor") { renderHumor(); return; }
   if (section === "art") { renderArt(); return; }
+  if (section === "qrtest") { v.replaceChildren(h("div", {class: "single"}, qrTestView())); return; }
   const body = {business: bizView, printer: printerView, camera: cameraView, coin: coinView,
                 copy: copyView, aifun: aifunView, security: securityView}[section]();
   v.replaceChildren(h("div", {class: "single"}, body));
@@ -1310,7 +1314,7 @@ function aifunView() {
 /* ---------- Coin ---------- */
 function coinView() {
   const c = A.settings.coin, s = A.settings;
-  const req = fChk("Customers must pay (coin) before they can start", s.require_coin);
+  const req = fChk("Customers must pay (coin or QR) before they can start", s.require_coin);
   const price = fNum("Price per photo (pesos)", s.price_pesos, 1, 1000);
   const en = fChk("A coin module is connected (USB serial)", c.enabled);
   const ports = A.devices.serial;
@@ -1327,7 +1331,72 @@ function coinView() {
       h("div", {class: "note"}, "The coin module must send one line per coin, like “COIN 5”. This has not been tested with real hardware yet: use the buttons below to test the booth flow first."),
       h("div", {class: "ctrl"}, h("button", {class: "primary", onclick: save}, "Save"),
         ...[1, 5, 10, 20].map(v => h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/coin/simulate", {pesos: v}); show(); })}, "Pretend P" + v + " coin")),
-        h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/coin/refund", {}); show(); }, "Credit cleared")}, "Clear credit"))));
+        h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/coin/refund", {}); show(); }, "Credit cleared")}, "Clear credit"))),
+    qrCard());
+}
+
+/* ---------- QR Ph payment (cashless) ---------- */
+const QR_STATUS = {pending: "waiting", paid: "PAID", expired: "expired, not paid", check: "CHECK in PayMongo"};
+function qrCard() {
+  const s = A.settings, Q = A.qrpay || {recent: [], totals: {live_pesos: 0, test_pesos: 0}};
+  const on = fChk("QR payment: after Start, the customer can pay by scanning a QR Ph code (GCash, Maya, bank apps)", s.qr_enabled);
+  const prov = fSel("Payment service", s.qr_provider, [["simulate", "Test mode (no account, nothing is charged)"], ["paymongo", "PayMongo QR Ph (real money)"]]);
+  const exp = fNum("How long one QR code can be paid (seconds, 60 to 900)", s.qr_expiry_seconds, 60, 900);
+  const key = fText("PayMongo SECRET key (sk_live_... or sk_test_...)", "", {type: "password", max: 140});
+  const keyInput = key.el.querySelector("input");
+  keyInput.placeholder = Q.has_key ? "A key is saved. Paste a new one to replace it." : "Paste the secret key here";
+  const keyNote = h("p", {class: "hint"});
+  keyLine(keyNote, "PayMongo" + (Q.has_key ? (Q.key_test ? " (TEST key)" : " (LIVE key)") : ""), Q.has_key, Q.key_ends, Q.key_backup);
+  const keyBox = h("div", {}, key.el, keyNote,
+    h("div", {class: "ctrl"},
+      h("button", {class: "primary", onclick: () => run(async () => {
+        if (!keyInput.value.trim()) throw new Error("Paste the secret key first");
+        A = await api("/api/admin/qr/key", {key: keyInput.value}); keyInput.value = ""; show(); }, "Key saved")}, "Save key"),
+      Q.has_key ? h("button", {class: "ghost", onclick: () => run(async () => {
+        const r = await api("/api/admin/qr/check", {}); toast(r.message, r.ok ? "ok" : "bad"); })}, "Check the key") : "",
+      Q.has_key ? h("button", {class: "ghost", onclick: () => { if (confirm("Remove the saved PayMongo key from this booth?")) run(async () => {
+        A = await api("/api/admin/qr/key", {key: ""}); show(); }, "Key removed"); }}, "Remove key") : ""));
+  const syncProv = () => { keyBox.style.display = prov.get() === "paymongo" ? "" : "none"; };
+  prov.sel.addEventListener("change", syncProv); syncProv();
+  const rows = (Q.recent || []).map(e => h("tr", {},
+    h("td", {}, e.made), h("td", {}, "P" + e.pesos), h("td", {class: e.status === "check" ? "bad" : ""}, (QR_STATUS[e.status] || e.status) + (e.test ? " (test)" : "")),
+    h("td", {}, e.paid_at || ""), h("td", {}, "..." + e.ref_end), h("td", {}, e.note || "")));
+  return card("QR Ph payment (cashless)",
+    h("div", {class: "stat"}, h("b", {}, "P" + (Q.totals.live_pesos || 0)), "paid by QR (real, in this list)"),
+    h("div", {class: "stat"}, h("b", {}, "P" + (Q.totals.test_pesos || 0)), "test payments"),
+    h("p", {class: "hint"}, "The price is the same \"Price per photo\" above. If the customer already put in some coins, the QR asks only for the rest. "
+      + "Turning QR payment on also turns on \"Customers must pay\". Coins and QR work side by side. The booth checks PayMongo by itself every few seconds, so no extra setup on this PC is needed, only internet."),
+    s.qr_enabled && s.qr_provider === "simulate" ? h("div", {class: "warn"}, "Test mode is on: customers see a TEST code that nobody can pay. Mark it paid with the hidden screen (Ctrl+Shift+Alt+S, or hold the Security tab 3 seconds) > QR payment test.") : "",
+    s.qr_provider === "paymongo" && Q.has_key && Q.key_test ? h("div", {class: "warn"}, "A TEST key is saved: PayMongo makes the QR code but nobody can pay it. Paste the LIVE key before selling.") : "",
+    s.qr_enabled && !Q.online && Q.ready ? h("p", {class: "bad"}, "PayMongo cannot be reached right now (no internet?). Customers only see the coin option until it is back.") : "",
+    Q.last_error ? h("p", {class: "bad"}, "Last problem: " + Q.last_error) : "",
+    on.el, prov.el, keyBox, exp.el,
+    h("div", {class: "ctrl"}, h("button", {class: "primary", onclick: () => saveSettings({qr_enabled: on.get(), qr_provider: prov.get(), qr_expiry_seconds: exp.get()})}, "Save")),
+    h("details", {}, h("summary", {}, "How to go live with PayMongo"),
+      h("ol", {class: "hint"},
+        h("li", {}, "Sign up at PayMongo and activate the account (business papers and an ID)."),
+        h("li", {}, "Ask PayMongo support to turn on QR Ph for the account."),
+        h("li", {}, "In the PayMongo dashboard, open Developers and copy the SECRET key (sk_live_...). Paste it above, press Save key, then Check the key."),
+        h("li", {}, "Pick PayMongo QR Ph, turn QR payment on and Save."),
+        h("li", {}, "Do one small real payment yourself on the booth screen and see it arrive in the PayMongo dashboard."))),
+    h("p", {class: "hint"}, "Last QR codes (a payment that arrives after the customer pressed Cancel is added as booth credit):"),
+    rows.length ? h("table", {class: "tbl"}, h("tr", {}, ...["Made", "Amount", "Status", "Paid at", "Number", "Note"].map(t => h("th", {}, t))), ...rows)
+      : h("p", {class: "hint"}, "No QR codes yet."));
+}
+
+/* hidden screen: try the whole paid flow without an account and without money */
+function qrTestView() {
+  const s = A.settings, Q = A.qrpay || {};
+  const liveKey = s.qr_provider === "paymongo" && Q.has_key && !Q.key_test;
+  return card("QR payment test",
+    h("p", {class: "hint"}, "1. Turn QR payment on in Coin and QR (Test mode, or PayMongo with a TEST key). 2. On the booth screen, tap Start: the QR code shows. "
+      + "3. Press the button below: the booth screen shows Paid! and the turn starts, the same way as a real payment."),
+    liveKey ? h("div", {class: "warn"}, "A LIVE PayMongo key is in use. Live codes can only be paid with real money, so this button does nothing for them.") : "",
+    !s.qr_enabled ? h("div", {class: "warn"}, "QR payment is off. Turn it on in Coin and QR first.") : "",
+    h("div", {class: "ctrl"},
+      h("button", {class: "primary", onclick: () => run(async () => { A = await api("/api/admin/qr/simulate", {}); toast(A.message || "Marked as paid", "ok"); show(); })}, "Simulate: customer paid"),
+      h("button", {class: "ghost", onclick: () => run(async () => { await refresh(); show(); })}, "Refresh")),
+    h("p", {class: "hint"}, Q.showing ? "The booth screen is showing a QR code now." : "The booth screen is not showing a QR code right now."));
 }
 
 /* ---------- Digital copy ---------- */
@@ -1368,7 +1437,7 @@ function copyView() {
 const WD_KIND = {start: "Started", hung: "Stopped answering", crash: "Crashed", crash_loop: "Crashing again and again", recovered: "Answers again",
   print_unstuck: "Printer did not answer", screen_restart: "Screen browser restarted", screen_restart_failed: "Screen restart failed",
   restart_asked: "Restart requested", closed: "Closed", supervisor_start: "Supervisor started", supervisor_stop: "Supervisor stopped",
-  watchdog_error: "Watchdog problem", cannot_start: "Could not start"};
+  watchdog_error: "Watchdog problem", cannot_start: "Could not start", qr_paid: "QR payment received", qr_fail: "QR code could not be made"};
 function watchdogCard() {
   const W = A.watchdog || {supervised: false, running: false, up_seconds: 0, starts_today: 0, problems_today: 0, events: []};
   const on = fChk("Watchdog on: check the booth every few seconds, restart it when it freezes, and free a screen stuck on \"printing\"", A.settings.watchdog_enabled !== false);
