@@ -41,6 +41,7 @@ import printer as printer_mod  # noqa: E402
 import qr as qr_mod  # noqa: E402
 import receipt as R  # noqa: E402
 import segment as segment_mod  # noqa: E402
+import blend as blend_mod  # noqa: E402
 import chroma as chroma_mod  # noqa: E402
 import photoframes as photoframes_mod  # noqa: E402
 import vision as vision_mod  # noqa: E402
@@ -903,7 +904,7 @@ class Booth:
         photo = frame.convert("RGB")
         placed, names = self._placed_stickers(stickers, s, flipped)
         if placed:
-            photo = companions_mod.composite_many(photo, placed)
+            photo = companions_mod.composite_many(photo, placed, blend_mod.Look.from_settings(s))
         with self.lock:
             self.photo = self.photo_full = photo
             self.view = (1.0, 0.5, 0.5)
@@ -1054,43 +1055,54 @@ class Booth:
         except (LookupError, OSError, ValueError):
             return None
 
-    def _cutout(self, img, s=None):
-        """(picture to use, person alpha) by the owner's method: the offline model, or the green screen."""
+    def _cutout(self, img, s=None, live=False):
+        """(picture to use, person alpha) by the owner's method: the offline model, or the green screen.
+        The photo gets the owner's cut quality (default "clean": sharper edge, no halo); the live preview always uses
+        the quick cut so it stays smooth."""
         s = s or self.settings.get()
         if s["event_cut"] == "green":
             return chroma_mod.cut(img, chroma_mod.Params.from_settings(s))
-        return img, self.segmenter.alpha(img)
+        return img, self.segmenter.alpha(img, "quick" if live else s["cut_quality"])
 
-    def _apply_bg(self, photo, cut, bg_id=None):
+    @staticmethod
+    def _look(s, live=False):
+        """How naturally the cut-out is blended (admin settings blend_*). The live preview skips the edge clean-up
+        (the slowest step) so it stays smooth; the photo gets everything."""
+        look = blend_mod.Look.from_settings(s)
+        return dataclasses.replace(look, clean=False) if live else look
+
+    def _apply_bg(self, photo, cut, bg_id=None, s=None, live=False):
         """The person from `photo` on the chosen background. cut = (picture, alpha) from _cutout."""
         bg_id = bg_id or self.bg
         if bg_id == "none" or cut is None:
             return photo
+        s = s or self.settings.get()
         src, alpha = cut
         if bg_id == "blur":
             back = photo.filter(ImageFilter.GaussianBlur(max(6, photo.width / 40)))
         else:
             back = backdrops_mod.render(bg_id, photo.size, self.backgrounds)
-        return segment_mod.composite(src, alpha, back)
+        return segment_mod.composite(src, alpha, back, self._look(s, live))
 
     def _render_frame(self, i):
         """Frame i = camera picture + background + stickers (+ the event frame). Caller holds the lock."""
+        s = self.settings.get()
         raw = self.frames_raw[i]
         cut = self.frames_alpha[i]
         studio = self.cover_studio()
         if (self.bg != "none" or studio is not None) and cut is None:
             try:
-                cut = self.frames_alpha[i] = self._cutout(raw)
+                cut = self.frames_alpha[i] = self._cutout(raw, s)
             except Exception:                              # noqa: BLE001
                 if self.bg != "none":
                     raise
                 studio = None                              # the studio look is a nicety: never lose the photo over it
         if self.bg == "none" and studio is not None and cut is not None:
-            photo = segment_mod.composite(cut[0], cut[1], Image.new("RGB", raw.size, studio))
+            photo = segment_mod.composite(cut[0], cut[1], Image.new("RGB", raw.size, studio), self._look(s))
         else:
-            photo = self._apply_bg(raw, cut)
+            photo = self._apply_bg(raw, cut, s=s)
         placed = self.frames_stk[i] or []
-        full = companions_mod.composite_many(photo, placed) if placed else photo
+        full = companions_mod.composite_many(photo, placed, blend_mod.Look.from_settings(s)) if placed else photo
         self.frames_full[i] = full
         return self._view(i)
 
@@ -1170,9 +1182,11 @@ class Booth:
                 studio = self.cover_studio()                # magazine cover: the person on the cover's backdrop colour
                 if studio is None:
                     return img
-                src, alpha = self._cutout(img)
-                return segment_mod.composite(src, alpha, Image.new("RGB", img.size, studio))
-            return self._apply_bg(img, self._cutout(img), bg)
+                s = self.settings.get()
+                src, alpha = self._cutout(img, s, live=True)
+                return segment_mod.composite(src, alpha, Image.new("RGB", img.size, studio), self._look(s, live=True))
+            s = self.settings.get()
+            return self._apply_bg(img, self._cutout(img, s, live=True), bg, s, live=True)
         except Exception:                                  # noqa: BLE001
             return img                                     # a bad background never blanks the camera
 

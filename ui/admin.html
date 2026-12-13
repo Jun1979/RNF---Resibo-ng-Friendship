@@ -609,12 +609,34 @@ function bgControls(st) {
     h("div", {class: "ctrl"}, calib, h("label", {class: "f", style: "margin:0"}, "Cloth color"), col),
     tol.el, soft.el, spill.el, pvBg.el, pv, pvMsg);
   const aiWarn = h("p", {class: "hint", style: "color:var(--bad)"}, "The cut-out program is not available on this PC (the webcam package or the model file is missing). Choose Green screen, or customers will not see the Background button.");
-  const sync = () => { green.style.display = cut.get() === "green" ? "" : "none"; aiWarn.style.display = cut.get() === "ai" && !bg.available ? "" : "none"; refreshPv(); };
+  const sync = () => { green.style.display = cut.get() === "green" ? "" : "none"; quality.el.style.display = cut.get() === "ai" ? "" : "none"; aiWarn.style.display = cut.get() === "ai" && !bg.available ? "" : "none"; refreshPv(); };
   cut.sel.addEventListener("change", sync);
+  /* natural blending: used by the background changer, the magazine cover studio look and the stickers */
+  const quality = fSel("Cut-out edges (cut-out program)", st.cut_quality, [["clean", "Clean: sharper edges, no light rim around the head (recommended)"],
+    ["quick", "Quick: the old soft edge (only for a very slow PC)"]]);
+  const bCol = fRange("Match the person to the background's light and colour", st.blend_colour, 0, 100, "The person takes on a little of the new background's brightness and colour, like the light in a real studio. 0 = off.");
+  const bWrap = fRange("Soft light around the edges", st.blend_wrap, 0, 100, "A little of the background's light spills over the hair and shoulders, so the edge does not look cut with scissors. 0 = off.");
+  const bShadow = fRange("Soft shadow", st.blend_shadow, 0, 100, "A soft shadow behind the person on plain backgrounds (studio colour, plain wall), and a small shadow under stickers. 0 = off.");
+  const bBg = fSel("Test on", "studio", [["studio", "Red studio colour (like a magazine cover)"]]
+    .concat(bg.builtin.map(n => ["g:" + n, n]), bg.own.slice(0, 12).map(n => ["o:" + n, n + " (yours)"])));
+  const bImg = h("img", {alt: "Blending test: left the old way, right with these settings", style: "width:100%;max-width:820px;border-radius:10px;background:#dfe6f0;display:none"});
+  const bMsg = h("p", {class: "hint"}, "");
+  const bTest = h("button", {class: "ghost", onclick: async () => {
+    bMsg.textContent = "Taking a picture and blending it\u2026";
+    const q = "q=" + quality.get() + "&c=" + bCol.get() + "&w=" + bWrap.get() + "&s=" + bShadow.get() + "&bg=" + encodeURIComponent(bBg.get());
+    try { const u = await loadBlob("/api/admin/blend.jpg?" + q); if (bImg.src) URL.revokeObjectURL(bImg.src); bImg.src = u; bImg.style.display = "block";
+      bMsg.textContent = "Left: the old plain cut-out. Right: with these settings. Not saved yet: press Save to keep them."; }
+    catch (e) { bMsg.textContent = "No test picture right now: the camera is not ready, or the cut-out program is missing on this PC."; }
+  }}, "Test the blending now (stand in front of the camera)");
+  const blendBox = h("div", {class: "note"},
+    h("b", {}, "Natural blending"),
+    h("p", {class: "hint"}, "Makes the cut-out person look part of the new background or magazine cover instead of pasted on. All offline, no internet. "
+      + "A plain wall and even light behind the people still give the best result."),
+    quality.el, bCol.el, bWrap.el, bShadow.el, bBg.el, h("div", {class: "ctrl"}, bTest), bImg, bMsg);
   const nameBox = fText("Name of your own background (empty = the file's name)", "", {max: 24, ph: "e.g. Event tarpaulin"});
   const el = h("div", {},
     h("div", {class: "grp"}, "Background changer"),
-    on.el, cut.el, aiWarn, green, start.el,
+    on.el, cut.el, aiWarn, green, blendBox, start.el,
     h("p", {class: "hint"}, "The customer taps Background, picks one (your pictures, or a plain color), and sees it live. Nothing is saved. Check = customers can pick it. "
       + (bg.own.length ? "" : "No pictures of yours yet: add some below, or make them with the Art maker (hidden screen, Ctrl+Shift+Alt+S).")),
     tiles.el, nameBox.el,
@@ -624,7 +646,8 @@ function bgControls(st) {
   return {el, on, off: tiles.off, patch: () => {
     const c = rgbOf(col.value);
     const p = {event_bg: on.get(), event_bg_off: tiles.off(), event_cut: cut.get(), event_bg_default: start.get(),
-      chroma_tolerance: tol.get(), chroma_softness: soft.get(), chroma_spill: spill.get()};
+      chroma_tolerance: tol.get(), chroma_softness: soft.get(), chroma_spill: spill.get(),
+      cut_quality: quality.get(), blend_colour: bCol.get(), blend_wrap: bWrap.get(), blend_shadow: bShadow.get()};
     if (c && (c[0] !== st.chroma_color[0] || c[1] !== st.chroma_color[1] || c[2] !== st.chroma_color[2])) p.chroma_color = c;
     return p;
   }};
@@ -842,7 +865,7 @@ function bizView() {
   if (A.has_logo) loadBlob("/api/admin/logo.png").then(u => logoImg.src = u).catch(() => {});
 
   const collect = () => ({business_name: name.get(), header_mode: mode.get(), promo_text: promoT.get(),
-    promo_url: promoU.get(), layout: layout.get(), photo_size: photoSize.get(), receipt_margin: margin.get(), receipt_font: rfont.get(), receipt_face: rface.get(), title_font: tfont.get(), sticker_cut_line: cutLine.get(), receipt_scale: rscale.get(), item_one_line: oneLine.get(), privacy_notice: privOn.get(), privacy_text: privBox.value.trim() === privDefault.trim() ? "" : privBox.value, stickers_enabled: soloComp.get(), sticker_max: stkMax.get(), sticker_off: stickerOff(), sticker_dress: stickerDress(), print_sticker_names: stkNames.get(), theme: theme.get(), snap_mode: snap.get(), countdown: count.get(), retakes: retakes.get(),
+    promo_url: promoU.get(), layout: layout.get(), photo_size: photoSize.get(), receipt_margin: margin.get(), receipt_font: rfont.get(), receipt_face: rface.get(), title_font: tfont.get(), sticker_cut_line: cutLine.get(), receipt_scale: rscale.get(), item_one_line: oneLine.get(), privacy_notice: privOn.get(), privacy_text: privBox.value.trim() === privDefault.trim() ? "" : privBox.value, stickers_enabled: soloComp.get(), sticker_max: stkMax.get(), sticker_off: stickerOff(), sticker_dress: stickerDress(), print_sticker_names: stkNames.get(), sticker_look: stkLook.get(), theme: theme.get(), snap_mode: snap.get(), countdown: count.get(), retakes: retakes.get(),
     idle_seconds: idle.get(), rotate: Number(rot.get()),
     ...(A.platform === "win32" ? {win_fullscreen: winFs.get(), win_autostart: winAuto.get()} : {})});
   const soloComp = fChk("Floating stickers: customers place them on the live picture and swipe away the ones they do not want", A.settings.stickers_enabled);
@@ -867,6 +890,8 @@ function bizView() {
       own ? h("button", {class: "x", type: "button", title: "Remove", onclick: ev => { ev.preventDefault(); run(async () => { A = await api("/api/admin/settings", collect()); A = await api("/api/admin/companion/remove", {name}); bizDraft = null; show(); }, "Removed"); }}, "\u00d7") : "");
   };
   const grid = h("div", {style: "display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px"}, ...A.companions.own.map(n => tile("o:" + n, n, true)));
+  const stkLook = fSel("How stickers sit on the photo", A.settings.sticker_look, [["blend", "Blended: no outline, they take on the photo's light, with a soft shadow (looks part of the photo)"],
+    ["outline", "Sticker look: a white outline like a real sticker, with a soft shadow"]]);
   const stkNames = fChk("Print a \"Featuring: ...\" line with the sticker names under the photo (off = stickers show on the photo only)", A.settings.print_sticker_names);
   const compName = fText("Name of your own sticker (shown on the receipt)", "", {max: 24, ph: "e.g. Mascot ng Tindahan"});
   const privOn = fChk("Show a privacy notice after Tap to start (the customer must agree to continue)", s.privacy_notice);
@@ -893,7 +918,7 @@ function bizView() {
       h("label", {class: "f"}, "What customers read (one paragraph per line). The built-in text follows your settings (digital copy, online jokes); if you write your own, keep it true for how your booth works."),
       privBox,
       h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { privBox.value = privDefault; }}, "Use the built-in text"))),
-    card("Stickers", soloComp.el, stkMax.el, stkNames.el,
+    card("Stickers", soloComp.el, stkMax.el, stkLook.el, stkNames.el,
       h("p", {class: "hint"}, "Stickers are your own pictures: your artwork or mascot, pictures you have the right to use, or art made with the Art maker (hidden screen, Ctrl+Shift+Alt+S). Best: PNG with a see-through background; a plain background is removed. Photos of celebrities or cartoon characters you do not own can cause trouble when you sell or advertise the booth."),
       A.companions.own.length ? h("label", {class: "f"}, "Available stickers (check = customers can get it)")
         : h("p", {class: "hint"}, "No stickers yet, so customers do not see the Sticker button. Add some below."), grid,

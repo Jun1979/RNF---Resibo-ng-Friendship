@@ -39,6 +39,8 @@ import booth as booth_mod  # noqa: E402
 import camera as camera_mod  # noqa: E402
 import backdrops as backdrops_mod  # noqa: E402
 import chroma as chroma_mod  # noqa: E402
+import blend as blend_mod  # noqa: E402
+import segment as segment_mod  # noqa: E402
 import photoframes as photoframes_mod  # noqa: E402
 import companions as companions_mod  # noqa: E402
 import copy_share  # noqa: E402
@@ -58,6 +60,7 @@ from settings import Auth, Settings, validate_patch  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 UI_DIR = ROOT / "ui"
+STUDIO_TEST = (182, 22, 34)       # the red of many magazine covers: the blending test in Admin uses it
 ASSETS = {"/assets/DMSans-var.woff2": ("DMSans-var.woff2", "font/woff2")}   # offline font for both pages
 DEFAULT_PORT = 8765
 MAX_BODY = 1_000_000
@@ -722,6 +725,48 @@ class App:
         import segment as segment_mod
         return camera_mod.to_jpeg(segment_mod.composite(src, a, back), 82, 640)
 
+    def admin_blend_preview(self, q: dict) -> bytes:
+        """Blending test with the values on the admin screen (not saved yet): the camera picture cut out and put on a
+        red studio colour or a background. Left = the old plain cut-and-paste, right = with these settings."""
+        def num(k, dflt):
+            try:
+                v = int(q.get(k, [str(dflt)])[0])
+            except ValueError:
+                return dflt
+            return min(100, max(0, v))
+        s = dict(self.settings.get())
+        s.update({"blend_colour": num("c", s["blend_colour"]), "blend_wrap": num("w", s["blend_wrap"]),
+                  "blend_shadow": num("s", s["blend_shadow"])})
+        quality = q.get("q", [s["cut_quality"]])[0]
+        s["cut_quality"] = quality if quality in segment_mod.QUALITIES else s["cut_quality"]
+        if s["event_cut"] != "green" and not self.booth.segmenter.available():
+            raise ValueError("the cut-out program is not available on this PC")
+        try:
+            frame = self.booth.preview.frame().convert("RGB")
+        except camera_mod.CameraError as e:
+            raise ValueError(str(e)) from None
+        frame.thumbnail((800, 600))
+        bg_id = q.get("bg", ["studio"])[0]
+        back = Image.new("RGB", frame.size, STUDIO_TEST)
+        if bg_id.startswith(("g:", "o:")):
+            try:
+                back = backdrops_mod.render(bg_id, frame.size, self.booth.backgrounds)
+            except (LookupError, OSError):
+                pass
+        if s["event_cut"] == "green":
+            src, a = chroma_mod.cut(frame, chroma_mod.Params.from_settings(s))
+            old_a = a
+        else:
+            src = frame
+            old_a = self.booth.segmenter.alpha(frame, "quick")
+            a = self.booth.segmenter.alpha(frame, s["cut_quality"])
+        before = segment_mod.composite(src, old_a, back)
+        after = segment_mod.composite(src, a, back, blend_mod.Look.from_settings(s))
+        both = Image.new("RGB", (frame.width * 2 + 8, frame.height), (255, 255, 255))
+        both.paste(before, (0, 0))
+        both.paste(after, (frame.width + 8, 0))
+        return camera_mod.to_jpeg(both, 85, both.width)
+
     def admin_background_remove(self, body: dict) -> dict:
         self.booth.backgrounds.remove(str(body.get("name", "")))
         return self.admin_state()
@@ -1302,6 +1347,8 @@ def make_handler(app: App, allowed_hosts: set):
                         return self._send(200, app.frame_png(unquote(p[len("/api/admin/pframe/"):-4]), admin=True), "image/png")
                     if p.startswith("/api/admin/art/") and p.endswith(".png"):
                         return self._send(200, app.art.thumb(p[len("/api/admin/art/"):-4]), "image/png")
+                    if p == "/api/admin/blend.jpg":
+                        return self._send(200, app.admin_blend_preview(parse_qs(url.query)), "image/jpeg")
                     if p == "/api/admin/chroma.jpg":
                         return self._send(200, app.admin_chroma_preview(parse_qs(url.query)), "image/jpeg")
                     if p == "/api/admin/logo.png":

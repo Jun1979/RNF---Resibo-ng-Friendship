@@ -52,6 +52,11 @@ DEFAULTS: dict = {
     "chroma_tolerance": 50,       # green screen: 5-95, more = removes darker parts of the cloth too
     "chroma_softness": 30,        # green screen: 0-100, width of the soft edge
     "chroma_spill": 60,           # green screen: 0-100, how much green glow is taken off hair and shoulders
+    "cut_quality": "clean",       # cut-out program: "clean" (second close look + edge snapping, no halo) or "quick" (old, faster)
+    "blend_colour": 50,           # 0-100: the person / stickers take on the new background's light and colour cast
+    "blend_wrap": 50,             # 0-100: a little of the background's light over the edges (light wrap)
+    "blend_shadow": 40,           # 0-100: soft shadow behind the person on plain backgrounds, contact shadow under stickers
+    "sticker_look": "blend",      # stickers on the photo: "blend" (no outline, photo's light) or "outline" (white sticker outline)
     "event_frame": "none",        # event frame laid on each photo ("none", "g:Birthday", "o:<own>")
     "event_frame_pick": True,     # the customer may change the frame
     "event_frame_off": [],        # frame names the owner switched off
@@ -273,8 +278,16 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             out[key] = list(v)
         elif key == "chroma_tolerance":
             out[key] = _int(v, key, 5, 95)
-        elif key in ("chroma_softness", "chroma_spill"):
+        elif key in ("chroma_softness", "chroma_spill", "blend_colour", "blend_wrap", "blend_shadow"):
             out[key] = _int(v, key, 0, 100)
+        elif key == "cut_quality":
+            if v not in ("clean", "quick"):
+                raise ValueError("cut_quality: clean or quick")
+            out[key] = v
+        elif key == "sticker_look":
+            if v not in ("blend", "outline"):
+                raise ValueError("sticker_look: blend or outline")
+            out[key] = v
         elif key == "event_frame_text":
             if not isinstance(v, str) or len(v) > 32 or any(ord(c) < 32 for c in v):
                 raise ValueError("event_frame_text: up to 32 letters")

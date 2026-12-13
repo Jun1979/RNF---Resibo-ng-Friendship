@@ -259,7 +259,7 @@ def test_sticker_stays_where_the_customer_put_it(env):
     seen = {}
     import companions as C
     orig = C.composite_many
-    C.composite_many = lambda photo, placed: (seen.setdefault("cx", [p[1] for p in placed]), photo)[1]
+    C.composite_many = lambda photo, placed, look=None: (seen.setdefault("cx", [p[1] for p in placed]), photo)[1]
     try:
         import io as _io
         buf = _io.BytesIO(); Image.new("RGBA", (40, 60), (255, 0, 0, 255)).save(buf, "PNG")
