@@ -470,6 +470,7 @@ class Preview:
         self.name = ""              # the camera's name when it last worked (Linux; Windows gives numbers only)
         self.lost_logged = False
         self._healing = False
+        self.paused = False         # True while the camera is lent to the touch screen (video guestbook)
 
     # -- events --------------------------------------------------------
     def _log(self, kind: str, text: str):
@@ -582,6 +583,8 @@ class Preview:
     def _ensure(self):
         with self.lock:
             self.last_use = time.monotonic()
+            if self.paused:                     # lent to the video recorder: not a camera problem, nothing to log
+                raise CameraError("the camera is lent to the video recorder")
             if self.cam is None:
                 if self.auto_fix and self.fixing_since is not None and time.monotonic() < self.next_try:
                     raise CameraError(self.error or "the camera is restarting")
@@ -622,6 +625,8 @@ class Preview:
     def tick(self):
         """Called by the booth every second or so: notice a camera that died while nobody was looking at it, and
         (when the camera is kept on) open it again in the background so it is ready for the next customer."""
+        if self.paused:
+            return
         cam = self.cam
         if cam is not None and getattr(cam, "error", ""):
             self._lost(cam.error)
@@ -651,6 +656,18 @@ class Preview:
                     pass
                 self.cam = None
                 self.closed_at = time.monotonic()
+
+    def pause(self):
+        """Lend the camera to the touch screen (video guestbook records in the browser): close it here and do not
+        open it again, not even to repair it, until resume(). Only one program can hold a webcam at a time."""
+        self.paused = True
+        self.close()
+
+    def resume(self):
+        """Take the camera back after the video; it opens again on the next request (or tick when kept on)."""
+        if self.paused:
+            self.paused = False
+            self.closed_at = time.monotonic()      # give the browser a moment to let the webcam go
 
     def reap(self):
         """Close the camera if nobody used it for a while (saves CPU/heat)."""

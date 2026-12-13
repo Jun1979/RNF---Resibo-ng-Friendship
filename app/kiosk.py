@@ -51,6 +51,7 @@ import qr as qr_mod  # noqa: E402
 import qrpay as qrpay_mod  # noqa: E402
 import keyvault  # noqa: E402
 import robot as robot_mod  # noqa: E402
+import videoshare  # noqa: E402
 import settings as settings_mod  # noqa: E402
 from settings import Auth, Settings, validate_patch  # noqa: E402
 
@@ -62,7 +63,7 @@ MAX_BODY = 1_000_000
 MAX_LOGO_BODY = 3_300_000
 HOTSPOT_CMD = ["sudo", "-n", "/usr/local/sbin/rnf-hotspot-apply"]
 
-CSP = ("default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; "
+CSP = ("default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob: mediastream:; style-src 'self' 'unsafe-inline'; "
        "script-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
 
 
@@ -110,11 +111,11 @@ def run_hotspot_apply() -> str:
 
 
 class CopyRunner(threading.Thread):
-    """Keeps the share server bound to (hotspot_ip, copy_port) while copy is enabled."""
+    """Keeps the share server bound to (hotspot_ip, copy_port) while the digital copy or the Video Guestbook is on."""
 
-    def __init__(self, settings: Settings, store: copy_share.CopyStore, bind_host=None):
+    def __init__(self, settings: Settings, store: copy_share.CopyStore, bind_host=None, videos=None):
         super().__init__(daemon=True)
-        self.settings, self.store = settings, store
+        self.settings, self.store, self.videos = settings, store, videos
         self.bind_host = bind_host          # tests force 127.0.0.1
         self.stop_flag = threading.Event()
         self.srv = None
@@ -130,7 +131,8 @@ class CopyRunner(threading.Thread):
 
     def step(self):
         s = self.settings.get()
-        want = (self.bind_host or s["hotspot_ip"], s["copy_port"]) if s["copy_enabled"] else None
+        on = s["copy_enabled"] or (s["video_enabled"] and self.videos is not None)
+        want = (self.bind_host or s["hotspot_ip"], s["copy_port"]) if on else None
         if want == self.key and (self.srv is not None or want is None):
             return
         self._close()
@@ -138,7 +140,7 @@ class CopyRunner(threading.Thread):
         if want is None:
             return
         try:
-            self.srv = copy_share.create_copy_server(self.store, *want)
+            self.srv = copy_share.create_copy_server(self.store, *want, videos=self.videos)
             self.bound_port = self.srv.server_address[1]
             threading.Thread(target=self.srv.serve_forever, daemon=True).start()
             self.error = ""
@@ -177,8 +179,9 @@ class App:
         self.auth = Auth(self.data_dir, iterations=pin_iterations)
         self.humor_store = H.CustomStore(self.data_dir / "humor_custom.json")
         self.copy_store = copy_share.CopyStore()
+        self.video_store = videoshare.VideoStore()
         self.booth = booth_mod.Booth(self.data_dir, self.settings, self.humor_store,
-                                     copy_store=self.copy_store, camera_opener=camera_opener,
+                                     copy_store=self.copy_store, video_store=self.video_store, camera_opener=camera_opener,
                                      sync_print=sync_print, key_backup_dir=key_backup_dir)
         self.humor = humor_api.Api(self.humor_store, self.booth.brand, look_provider=self.booth.look)
         self.hotspot_apply = hotspot_apply
@@ -196,7 +199,7 @@ class App:
                                   self.settings.get, lambda prov: b.aifun_key.get(prov),
                                   base_url_fn=lambda: b.aifun_base_url, models_fn=lambda: list(b.aifun_openai_models),
                                   log=b.aifun_log, sync=sync_print)
-        self.copy_runner = CopyRunner(self.settings, self.copy_store, copy_bind_host)
+        self.copy_runner = CopyRunner(self.settings, self.copy_store, copy_bind_host, videos=self.video_store)
         if start_copy:
             self.copy_runner.start()
         threading.Thread(target=self._ticker, daemon=True).start()
@@ -390,7 +393,7 @@ class App:
     def kiosk_post(self, name: str, body: dict) -> dict:
         b = self.booth
         if name == "start":
-            b.start()
+            b.start(body.get("mode"))
         elif name == "mode":
             b.set_mode(body.get("mode"))
         elif name == "template":
@@ -422,7 +425,9 @@ class App:
         elif name == "ai_plain":
             b.ai_plain_photo()
         elif name == "pay_qr":
-            b.pay_qr()
+            b.pay_qr(body.get("mode"))
+        elif name == "video_problem":
+            b.video_problem(body.get("msg"))
         elif name == "pay_continue":
             b.pay_continue()
         elif name == "pay_cancel":
@@ -514,6 +519,10 @@ class App:
             "watchdog": self.watchdog_info(),
             "lan_ips": lan_ips(),
             "copy_server": {"error": self.copy_runner.error},
+            "video": {"ffmpeg": bool(videoshare.ffmpeg_path()), "ram_temp": bool(videoshare.ram_dir()),
+                      "convert": videoshare.can_convert(), "last_error": self.booth.video_error,
+                      "last_note": self.booth.video_note, "waiting": self.video_store.count(),
+                      "made": self.booth.counters.snapshot().get("videos", 0)},
             "camera_error": self.booth.preview.error, "camera_note": self.booth.preview.note, "camera_black_restarts": self.booth.preview.black_restarts,
             "camera_fixing": self.booth.preview.fixing, "camera_fixes": self.booth.preview.fixes,
             "robot": {"greet": robot_mod.BUILTIN_GREET, "greet_buddy": robot_mod.BUILTIN_GREET_BUDDY,
@@ -1107,7 +1116,8 @@ ADMIN_POST = {
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
 KIOSK_POST = ("start", "mode", "template", "people", "capture", "retake", "background", "pframe", "reframe", "print", "copy", "end", "ping",
-              "ai_pick", "ai_back", "ai_agree", "ai_retry", "ai_plain", "pay_qr", "pay_continue", "pay_cancel")
+              "ai_pick", "ai_back", "ai_agree", "ai_retry", "ai_plain", "pay_qr", "pay_continue", "pay_cancel",
+              "video_problem")
 
 
 def make_handler(app: App, allowed_hosts: set):
@@ -1298,6 +1308,28 @@ def make_handler(app: App, allowed_hosts: set):
                 pass
 
         # -- POST -------------------------------------------------------
+        def _video_upload(self, n):
+            """Video Guestbook: the touch screen sends the finished recording as the raw request body."""
+            limit = videoshare.max_bytes(app.settings.get()["video_seconds"])
+            if n <= 0 or n > limit:
+                self.close_connection = True
+                if n > limit:
+                    app.booth.video_problem("the video file was too big")
+                return self._json(413 if n > limit else 400, {"error": "That video was too big. Please record a shorter one."
+                                                               if n > limit else "empty video"})
+            try:
+                data = self.rfile.read(n)
+                if len(data) != n:
+                    return self._json(400, {"error": "the video did not arrive whole"})
+                app.booth.video_upload(data)
+                return self._json(200, app.kiosk_state())
+            except booth_mod.BoothError as e:
+                return self._json(400, {"error": str(e)})
+            except (BrokenPipeError, ConnectionResetError):
+                return None
+            except Exception as e:      # noqa: BLE001
+                return self._fail(e)
+
         def do_POST(self):
             if not self._host_ok():
                 return
@@ -1308,6 +1340,8 @@ def make_handler(app: App, allowed_hosts: set):
                 n = int(self.headers.get("Content-Length", "0"))
             except ValueError:
                 return self._json(400, {"error": "bad length"})
+            if p == "/api/kiosk/video_upload":
+                return self._video_upload(n)
             limit = MAX_LOGO_BODY if p in ("/api/admin/logo", "/api/admin/companion/add", "/api/admin/background/add",
                                            "/api/admin/pframe/add", "/api/admin/cover/add") else MAX_BODY
             if n < 0 or n > limit:

@@ -46,6 +46,7 @@ import photoframes as photoframes_mod  # noqa: E402
 import vision as vision_mod  # noqa: E402
 import aifun as aifun_mod  # noqa: E402
 import qrpay as qrpay_mod  # noqa: E402
+import videoshare  # noqa: E402
 
 DONE_WIPE = 120
 PAID_SHOW = 4                   # QR payment: "Paid!" stays this many seconds, then the turn starts by itself
@@ -54,7 +55,9 @@ MAKING_MAX = 40                 # QR payment: a QR code that is still being made
 MAX_ZOOM = 3.0                  # review screen: how far the customer can zoom a picture in
 AI_STATES = ("ai_scene", "ai_char", "ai_prop", "ai_consent", "ai_wait", "ai_fail")
 AI_FAIL_IDLE = 120          # the "AI did not work" screen waits at least this long for the customer to choose
-ACTIVE_STATES = ("mode", "template", "people", "shoot", "review") + AI_STATES      # coin credit is given back if the turn ends here
+VIDEO_STATES = ("video", "video_save")
+ACTIVE_STATES = ("mode", "template", "people", "shoot", "review") + AI_STATES + VIDEO_STATES   # coin credit is given back if the turn ends here
+VIDEO_SAVE_MAX = videoshare.CONVERT_TIMEOUT + 30    # a video still being saved after this long goes back to the record screen
 AI_NEXT = {"ai_scene": ("scene", "ai_char"), "ai_char": ("character", "ai_prop"), "ai_prop": ("prop", "ai_consent")}
 AI_BACK = {"ai_char": "ai_scene", "ai_prop": "ai_char", "ai_consent": "ai_prop"}
 
@@ -98,7 +101,7 @@ class Counters:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.lock = threading.Lock()
-        self.d = {"next_number": 1, "prints": 0, "copies": 0, "vision_ok": 0, "vision_fail": 0, "aifun_ok": 0, "aifun_fail": 0}
+        self.d = {"next_number": 1, "prints": 0, "copies": 0, "vision_ok": 0, "vision_fail": 0, "aifun_ok": 0, "aifun_fail": 0, "videos": 0}
         try:
             raw = json.loads(self.path.read_text())
             for k in self.d:
@@ -133,7 +136,7 @@ class Counters:
 
 
 class Booth:
-    def __init__(self, data_dir, settings, humor_store, *, copy_store=None,
+    def __init__(self, data_dir, settings, humor_store, *, copy_store=None, video_store=None,
                  clock=time.monotonic, rng=None, camera_opener=camera_mod.open_camera,
                  sync_print=False, key_backup_dir=None):
         self.dir = Path(data_dir)
@@ -151,6 +154,9 @@ class Booth:
         self.covers = photoframes_mod.Store(self.dir / "covers")      # magazine covers (Art maker or imported PNGs)
         self.picker = H.Picker(self.dir / "history.json")
         self.copy = copy_store or copy_share.CopyStore()
+        self.videos = video_store or videoshare.VideoStore()     # Video Guestbook: the guest's video, RAM only
+        self.video_error = ""                                    # last Video Guestbook problem, owner only
+        self.video_note = ""                                     # how the last video was saved (converted or as recorded)
         self.preview = camera_mod.Preview(settings.get()["camera"]["source"], camera_opener)
         self.preview.keep_on = bool(settings.get()["camera_keep_on"])
         self.preview.set_black_seconds(settings.get()["camera_black_seconds"], settings.get()["camera_auto_fix"])
@@ -230,7 +236,11 @@ class Booth:
         self.ai_dark = 0                # photos this turn that were too dark or blank to send (each one free)
         self.ai_plain = False           # the customer chose to print their own photo after the AI failed
         self._ai_job = getattr(self, "_ai_job", 0) + 1   # an AI answer that comes after the turn ended is ignored
-        self.token = None               # colour-copy token
+        self.token = None               # colour-copy token (Video Guestbook: the video's link token)
+        self.video_since = None         # Video Guestbook: when the upload started being saved (clock)
+        self._video_job = getattr(self, "_video_job", 0) + 1   # a video saved after the turn ended is dropped
+        if getattr(self, "preview", None) is not None and self.preview.paused:
+            self.preview.resume()       # the camera was lent to the video recorder: take it back
         self.copy_at = None             # when the copy link was made (the phone window starts here)
         self.last_touch = self.clock()
         self.done_at = None
@@ -248,6 +258,7 @@ class Booth:
         self.preview.keep_on = bool(s["camera_keep_on"])
         self.preview.set_black_seconds(s["camera_black_seconds"], s["camera_auto_fix"])
         self.copy.set_limits(s["copy_ttl_minutes"], s["copy_max_downloads"])
+        self.videos.set_limits(s["copy_max_downloads"])
         self.copy.filters_on = bool(s["copy_filters"])
         self.printer = printer_mod.make_printer(s["printer"])
         old = self.coin
@@ -293,6 +304,11 @@ class Booth:
             label = aifun_mod.PROVIDER_LABEL.get(s["aifun_provider"], "an AI service")
             out.append(f"AI Photo Fun: only if you choose it, your photo is sent over the internet to {label} to make the AI picture. "
                        "This booth does not save it. The service handles it under its own terms.")
+        if s["video_enabled"]:
+            out.append(f"Video Guestbook: only if you choose it. The camera and microphone record only after you tap Start recording, "
+                       f"for up to {s['video_seconds']} seconds, and no receipt is printed. Your video stays in this booth's memory "
+                       f"for {s['video_qr_seconds']} seconds so you can save it with the QR code, then it is deleted. "
+                       "It is not sent over the internet.")
         if s["robot_idle"]:
             out.append("The robot on the start screen uses the camera only to notice movement in front of the booth. "
                        "Nothing is recorded, saved or sent.")
@@ -321,7 +337,19 @@ class Booth:
         out = {"friendship": ["friendship"], "event": ["event"], "both": ["friendship", "event"]}.get(s["edition"], ["friendship"])
         if self.aifun_visible(s):
             out = out + ["aifun"]
+        if s["video_enabled"]:
+            out = out + ["video"]
         return out
+
+    @staticmethod
+    def price_for(mode, s) -> int:
+        """Price of one turn of this booth type. Video Guestbook may have its own price (or be free)."""
+        if mode == "video" and s["video_price"] >= 0:
+            return int(s["video_price"])
+        return int(s["price_pesos"])
+
+    def _mode_ok(self, mode, s):
+        return mode if isinstance(mode, str) and mode in self.modes(s) else None
 
     def aifun_ready(self, s=None) -> bool:
         s = s or self.settings.get()
@@ -397,9 +425,10 @@ class Booth:
                 "credit": cs["credit"],
                 "coin_error": coin_err if s["require_coin"] else "",
                 "copy_enabled": s["copy_enabled"],
-                "copy_ready": self.token is not None and self.copy.exists(self.token),
+                "copy_ready": self.token is not None and (self.videos.exists(self.token) if self.mode == "video"
+                                                          else self.copy.exists(self.token)),
                 "ttl_minutes": s["copy_ttl_minutes"],
-                "copy_left": (max(0, int(s["copy_seconds"] - (self.clock() - self.copy_at)))
+                "copy_left": (max(0, int(self._copy_window(s) - (self.clock() - self.copy_at)))
                               if self.token and self.copy_at is not None else None),
                 "copy_seconds": s["copy_seconds"],
                 "copy_filters": bool(s["copy_filters"]),
@@ -463,13 +492,24 @@ class Booth:
                 out["pf"] = self.pframe
                 out["smart_roast"] = False
                 out["copy_gif"] = True                 # the digital copy of a strip is a colour GIF of its photos
+            if self.mode == "video":
+                out["stickers_on"] = False
+                out["smart_roast"] = False
+                out["video"] = {"seconds": s["video_seconds"], "prompt": s["video_prompt"],
+                                "qr_seconds": s["video_qr_seconds"], "max_bytes": videoshare.max_bytes(s["video_seconds"]),
+                                "saving": self.state == "video_save",
+                                "camera": self.preview.name or ""}     # the booth camera's name, so the screen picks the same one
             out["can_start"] = (not s["require_coin"]) or cs["credit"] >= s["price_pesos"]
             qr_on = self.qr_ready(s) and self.qr_online(s)
             out["qr_on"] = qr_on
             out["can_pay_qr"] = bool(qr_on and not out["can_start"] and self.state == "idle")
+            # each booth type can have its own price (Video Guestbook): what each tile costs and whether it can start
+            out["prices"] = {m: (self.price_for(m, s) if s["require_coin"] else 0) for m in out["modes"]}
+            out["mode_can"] = {m: (not s["require_coin"]) or cs["credit"] >= out["prices"][m] for m in out["modes"]}
+            out["mode_qr"] = {m: bool(qr_on and not out["mode_can"][m] and self.state == "idle") for m in out["modes"]}
             if self.state == "pay" and self.pay:
                 p = self.pay
-                out["pay"] = {"status": p["status"], "amount": p["amount"], "price": s["price_pesos"],
+                out["pay"] = {"status": p["status"], "amount": p["amount"], "price": p.get("price", s["price_pesos"]),
                               "credit": cs["credit"], "test": p["test"], "has_qr": p["png"] is not None,
                               "left": (max(0, int(p["until"] - self.clock())) if p["until"] is not None else None),
                               "offline": bool(p["status"] == "waiting" and self.qrpay.last_error),
@@ -477,17 +517,19 @@ class Booth:
             return out
 
     # -- customer actions -----------------------------------------------
-    def start(self):
+    def start(self, mode=None):
+        """Tap to start (or a tile on the first screen; `mode` = the booth type picked there, which sets the price)."""
         s = self.settings.get()
         with self.lock:
             if self.state != "idle":
                 raise BoothError("Booth is busy")
-            if s["require_coin"]:
+            price = self.price_for(self._mode_ok(mode, s), s)
+            if s["require_coin"] and price > 0:
                 if (self.hw_errors["coin"] or self.coin.state()["error"]) and not self.qr_ready(s):
                     raise BoothError("Coin slot is not working. Please tell the owner.")
-                if not self.coin.take(s["price_pesos"]):
-                    raise BoothError(f"Insert P{s['price_pesos']} first" + (" or pay by QR" if self.qr_ready(s) else ""))
-                self.paid = s["price_pesos"]
+                if not self.coin.take(price):
+                    raise BoothError(f"Insert P{price} first" + (" or pay by QR" if self.qr_ready(s) else ""))
+                self.paid = price
             else:
                 self.paid = 0
             self._reset()
@@ -510,9 +552,79 @@ class Booth:
                 raise BoothError("Pick one")
             if mode == "aifun" and not self.aifun_online(s):
                 raise BoothError("AI Photo Fun is not available right now. Please pick another one.")
+            if s["require_coin"]:
+                # booth types can cost different amounts: take the difference from the credit, or give it back
+                price, paid = self.price_for(mode, s), int(getattr(self, "paid", 0) or 0)
+                if price > paid:
+                    if not self.coin.take(price - paid):
+                        raise BoothError(f"This one is P{price}. Insert P{price - paid} more, or pick another one.")
+                elif price < paid:
+                    self.coin.give_back(paid - price)
+                self.paid = price
             self.mode = mode
-            self.state = {"event": "template", "aifun": "ai_scene"}.get(mode, "people")
+            self.state = {"event": "template", "aifun": "ai_scene", "video": "video"}.get(mode, "people")
+            if mode == "video":
+                self.preview.pause()        # the touch screen records the video; one program at a time can hold the webcam
+                self.error = ""
             self._touch()
+
+    # -- Video Guestbook ------------------------------------------------------
+    def video_upload(self, data: bytes) -> None:
+        """The touch screen finished recording and sent the video file. It is checked, kept in RAM behind a long
+        random link (converted to a phone-friendly MP4 first when ffmpeg can), and the QR screen comes up."""
+        s = self.settings.get()
+        with self.lock:
+            if self.mode != "video" or self.state != "video":
+                raise BoothError("Not now")
+            if not isinstance(data, (bytes, bytearray)) or len(data) > videoshare.max_bytes(s["video_seconds"]):
+                self.video_problem("the video file was too big")
+                raise BoothError("That video was too big. Please record a shorter one.")
+            kind = videoshare.sniff(bytes(data[:64]))
+            if kind is None:
+                self.video_problem("the recorder sent a file that is not a video")
+                raise BoothError("The video did not record properly. Please try again.")
+            self.state = "video_save"
+            self.video_since = self.clock()
+            self._video_job += 1
+            job = self._video_job
+            self._touch()
+        data = bytes(data)
+
+        def work():
+            out, k, note = videoshare.to_mp4(data, kind, s["video_seconds"])
+            self._video_done(job, out, k, note, s)
+        if self.sync_print:
+            work()
+        else:
+            threading.Thread(target=work, daemon=True).start()
+
+    def _video_done(self, job, data, kind, note, s):
+        with self.lock:
+            if job != self._video_job or self.state != "video_save" or self.mode != "video":
+                return                              # the guest left, or it took too long: drop it
+            try:
+                token = self.videos.add(data, kind, s["video_qr_seconds"])
+            except ValueError:
+                self.state, self.video_since = "video", None
+                self.error = "The video did not save. Please record it again."
+                self.video_problem("the video could not be kept")
+                return
+            self.video_note = note
+            self.token = token
+            self.copy_at = self.done_at = self.clock()
+            self.state = "done"
+            self.paid = 0                           # the turn is served: nothing to give back now
+            self.video_since = None
+            self.error = ""
+            self.counters.bump("videos")
+            self.preview.resume()
+            self._touch()
+
+    def video_problem(self, msg) -> None:
+        """The touch screen could not use the camera or microphone (or the recording failed). Owner only."""
+        msg = " ".join(str(msg or "").split())[:200] or "unknown problem"
+        self.video_error = msg
+        self._note("video_fail", f"Video Guestbook: {msg}")
 
     # -- AI Photo Fun -------------------------------------------------------
     def ai_choose(self, index):
@@ -1363,9 +1475,17 @@ class Booth:
             self._touch()
         return token
 
+    def _copy_window(self, s) -> int:
+        """Seconds the phone link and the QR screen last for this turn."""
+        return s["video_qr_seconds"] if self.mode == "video" else s["copy_seconds"]
+
     def copy_url(self) -> str | None:
         s = self.settings.get()
-        if not self.token or not self.copy.exists(self.token):
+        if not self.token:
+            return None
+        if self.mode == "video":
+            return f"http://{s['hotspot_ip']}:{s['copy_port']}/v/{self.token}" if self.videos.exists(self.token) else None
+        if not self.copy.exists(self.token):
             return None
         return f"http://{s['hotspot_ip']}:{s['copy_port']}/c/{self.token}"
 
@@ -1390,6 +1510,7 @@ class Booth:
         with self.lock:
             if self.token:
                 self.copy.revoke(self.token)
+                self.videos.revoke(self.token)
             if self.pay and self.pay.get("ref"):
                 self.qrpay.cancel(self.pay["ref"])      # still watched until it expires: a late payment becomes credit
             # coin paid but never printed: refund as credit
@@ -1415,11 +1536,18 @@ class Booth:
                     self.state = "ai_fail"
                     self._touch()
                     gave_up = True
+            elif self.state == "video_save":
+                if self.video_since is not None and now - self.video_since > VIDEO_SAVE_MAX:
+                    self._video_job += 1            # the late result is dropped
+                    self.state, self.video_since = "video", None
+                    self.error = "Saving the video took too long. Please record it again."
+                    self.video_error = "saving the video took too long"
+                    self._touch()
             elif self.state in ACTIVE_STATES and now - self.last_touch > (
                     max(s["idle_seconds"], AI_FAIL_IDLE) if self.state == "ai_fail" else s["idle_seconds"]):
                 self.end()
             elif self.state == "done" and self.token and self.copy_at is not None and \
-                    now - self.copy_at > s["copy_seconds"]:
+                    now - self.copy_at > self._copy_window(s):
                 self.end()                              # the phone window is over: clear the photo, free the kiosk
             elif self.state == "done" and self.done_at is not None and \
                     now - self.done_at > DONE_WIPE:
@@ -1477,15 +1605,17 @@ class Booth:
             return qrpay_mod.PayMongo(self.qr_key.get(), self.qr_base_url)
         return None
 
-    def pay_qr(self):
-        """The customer tapped Start without enough credit: make a QR code for the rest of the price."""
+    def pay_qr(self, mode=None):
+        """The customer tapped Start (or a tile) without enough credit: make a QR code for the rest of the price."""
         s = self.settings.get()
         with self.lock:
             if self.state != "idle":
                 raise BoothError("Booth is busy")
             if not self.qr_ready(s):
                 raise BoothError("QR payment is off")
-            amount = s["price_pesos"] - self.coin.state()["credit"]
+            mode = self._mode_ok(mode, s)
+            price = self.price_for(mode, s)
+            amount = price - self.coin.state()["credit"]
             if amount <= 0:
                 raise BoothError("You have enough credit. Tap Start.")
             if not self.qr_online(s):
@@ -1498,7 +1628,7 @@ class Booth:
             self._pay_job += 1
             job = self._pay_job
             self.pay = {"status": "making", "amount": amount, "ref": None, "png": None, "test": False,
-                        "until": None, "paid_at": None, "since": self.clock()}
+                        "until": None, "paid_at": None, "since": self.clock(), "mode": mode, "price": price}
             self.error = ""
             self._touch()
         try:                                           # made without the booth lock: PayMongo can take a few seconds
@@ -1542,7 +1672,7 @@ class Booth:
                 self._reset()
             return
         if p["status"] == "waiting":
-            if self.coin.state()["credit"] >= s["price_pesos"]:          # coins went in meanwhile
+            if self.coin.state()["credit"] >= p.get("price", s["price_pesos"]):     # coins went in meanwhile
                 p["status"], p["paid_at"] = "paid", now
             elif p["ref"] and self.qrpay.status_of(p["ref"]) in ("expired", "check"):
                 p["status"], p["expired_at"] = "expired", now
@@ -1564,9 +1694,10 @@ class Booth:
             if self.state != "pay" or not self.pay or self.pay["status"] != "paid":
                 raise BoothError("Not now")
             self.qrpay.cancel(self.pay.get("ref"))
+            mode = self.pay.get("mode")
             self.pay = None
             self.state = "idle"
-            self.start()
+            self.start(mode)
 
     def pay_cancel(self):
         """Back to the start screen. The code is still watched until it expires; a late payment becomes credit."""

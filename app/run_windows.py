@@ -33,7 +33,8 @@ def _browser() -> str | None:
 def browser_args(exe: str, url: str, profile: Path, fullscreen: bool) -> list[str]:
     common = [f"--user-data-dir={profile}", "--no-first-run", "--noerrdialogs", "--disable-infobars",
               "--disable-pinch", "--overscroll-history-navigation=0",
-              "--autoplay-policy=no-user-gesture-required"]
+              "--autoplay-policy=no-user-gesture-required",
+              "--use-fake-ui-for-media-stream"]           # Video Guestbook: camera + microphone on the local page, no pop-up
     if not fullscreen:
         return [exe, f"--app={url}", "--window-size=1024,640"] + common
     if "msedge" in exe.lower():

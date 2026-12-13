@@ -102,6 +102,7 @@ def test_config_generation(hp):
     assert "wpa" not in h2                                  # empty password = open network
     assert hp.validate({**GOOD, "copy_enabled": "yes"})["enabled"] is False
     assert hp.validate({k: v for k, v in GOOD.items() if k != "copy_enabled"})["enabled"] is False
+    assert hp.validate({**GOOD, "copy_enabled": False, "video_enabled": True})["enabled"] is True   # Video Guestbook needs the Wi-Fi too
 
 
 @pytest.mark.parametrize("patch", [

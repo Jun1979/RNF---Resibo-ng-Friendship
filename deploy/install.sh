@@ -13,7 +13,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
   python3 python3-pil python3-numpy python3-opencv fonts-dejavu-core \
-  cage curl iw rfkill hostapd dnsmasq sudo
+  cage curl iw rfkill hostapd dnsmasq sudo ffmpeg
 # Browser: Chromium (package name differs between Debian and Ubuntu)
 if ! command -v chromium >/dev/null && ! command -v chromium-browser >/dev/null; then
   apt-get install -y chromium || apt-get install -y chromium-browser || {
@@ -25,7 +25,7 @@ systemctl unmask hostapd >/dev/null 2>&1 || true
 
 echo "== 2/7 User and folders"
 id rnf >/dev/null 2>&1 || useradd --system --create-home --home-dir /home/rnf --shell /usr/sbin/nologin rnf
-usermod -aG lp,dialout,video,render,input rnf
+usermod -aG lp,dialout,video,render,input,audio rnf     # audio: the microphone for Video Guestbook
 install -d -o rnf -g rnf -m 0750 /var/lib/rnf
 install -d -m 0755 /etc/rnf
 

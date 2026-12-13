@@ -24,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from PIL import Image, ImageEnhance, ImageOps
 
 import filters
+import videoshare
 
 MAX_SIDE = 1280
 MAX_BYTES = 2_000_000
@@ -331,7 +332,30 @@ font-weight:700;font-size:16px}}p{{margin:10px 16px;opacity:.8}}</style></style>
 <p>{note}</p>{timer}</body></html>"""
 
 
-def make_handler(store: CopyStore, note: str = "Link expires in a few minutes."):
+VIDEO_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Your video</title>
+<style>body{{margin:0;background:#111;color:#fff;font:16px system-ui,sans-serif;text-align:center}}
+h1{{font-size:20px;margin:18px 12px 10px}}
+video{{display:block;width:calc(100% - 24px);max-width:720px;max-height:62vh;margin:0 auto;border-radius:12px;background:#000}}
+a.b{{display:inline-block;margin:16px auto 6px;padding:14px 26px;border-radius:12px;background:#ffd23f;color:#111;
+font-weight:700;font-size:17px;text-decoration:none}}
+p{{margin:10px 16px;opacity:.8}}
+.bar{{height:6px;background:#333;margin:0}}.bar i{{display:block;height:100%;background:#ffd23f;width:100%;
+animation:drain linear forwards}}@keyframes drain{{to{{width:0}}}}
+.up{{position:fixed;inset:0;background:#111e;display:flex;align-items:center;justify-content:center;padding:24px;
+font-size:20px;font-weight:700;opacity:0;pointer-events:none;animation:show 0.3s forwards}}
+@keyframes show{{to{{opacity:1;pointer-events:auto}}}}</style></head><body>
+{bar}<h1>Your video greeting</h1>
+<video src="{play}" controls playsinline preload="metadata"></video>
+<a class="b" href="{save}">Save video</a>
+<p>{size}</p>
+<p>iPhone: tap Save video, then open it from Downloads (Files app) and tap Share &gt; Save Video.
+Android: tap Save video; it goes to your Downloads or Gallery.</p>
+<p>{note}</p>{timer}</body></html>"""
+
+
+def make_handler(store: CopyStore, note: str = "Link expires in a few minutes.", videos=None):
     class H(BaseHTTPRequestHandler):
         server_version = "RNFCopy"
         sys_version = ""
@@ -362,9 +386,78 @@ def make_handler(store: CopyStore, note: str = "Link expires in a few minutes.")
             self.end_headers()
             self.wfile.write(data)
 
+        def _video(self, path):
+            """Video guestbook: /v/<token> page, /v/<token>/play (the page's player, any number of times, with
+            byte ranges so iPhones can play it) and /v/<token>/save (download, counts toward the limit)."""
+            m = re.match(r"^/v/([A-Za-z0-9_-]+?)(/play|/save)?$", path)
+            if videos is None or not m or not _TOKEN.match(m.group(1)):
+                return self._send(404, b"Not found", "text/plain; charset=utf-8")
+            token, part = m.group(1), m.group(2)
+            info = videos.info(token)
+            if info is None:
+                return self._send(404, b"Link expired", "text/plain; charset=utf-8")
+            size, kind = info
+            if part is None:
+                rem = videos.remaining(token)
+                mb = f"{size / 1_000_000:.1f} MB" if size >= 100_000 else f"{max(1, size // 1000)} KB"
+                page = VIDEO_PAGE.format(
+                    bar=f'<div class="bar"><i style="animation-duration:{rem}s"></i></div>',
+                    play=f"/v/{token}/play", save=f"/v/{token}/save", size=html.escape(f"{kind.upper()} video, {mb}"),
+                    note=html.escape(note),
+                    timer=(f'<div class="up" style="animation-delay:{rem}s">Time is up. The booth has cleared your video. '
+                           f'Please scan again if you were still saving.</div>'))
+                body = page.encode()
+                self.send_response(200)
+                for k, v in (("Content-Type", "text/html; charset=utf-8"), ("Content-Length", str(len(body))),
+                             ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
+                             ("Referrer-Policy", "no-referrer"),
+                             ("Content-Security-Policy", "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'")):
+                    self.send_header(k, v)
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(body)
+                return None
+            rng = videoshare.parse_range(self.headers.get("Range"), size)
+            if rng == "bad":
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return None
+            start, end = rng if rng else (0, size - 1)
+            # a download counts once, when it starts from the first byte (a phone may fetch the rest in pieces)
+            got = videos.get(token, count=(part == "/save" and start == 0 and self.command != "HEAD"))
+            if got is None:
+                if part == "/save" and videos.info(token) is not None:
+                    return self._send(410, b"Download limit reached for this video", "text/plain; charset=utf-8")
+                return self._send(404, b"Link expired", "text/plain; charset=utf-8")
+            data, kind = got
+            self.send_response(206 if rng else 200)
+            self.send_header("Content-Type", videoshare.CTYPE[kind])
+            self.send_header("Content-Length", str(end - start + 1))
+            self.send_header("Accept-Ranges", "bytes")
+            if rng:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            if part == "/save":
+                self.send_header("Content-Disposition", f'attachment; filename="video-greeting.{kind}"')
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            if self.command != "HEAD":
+                view = memoryview(data)[start:end + 1]
+                for i in range(0, len(view), 256 * 1024):
+                    self.wfile.write(view[i:i + 256 * 1024])
+            return None
+
         def do_GET(self):
             path, _, query = self.path.partition("?")
             q = parse_qs(query)
+            if path.startswith("/v/"):
+                try:
+                    return self._video(path)
+                except (BrokenPipeError, ConnectionResetError):
+                    return None
             m = re.match(r"^/c/([A-Za-z0-9_-]+?)(\.jpg|\.gif|-receipt\.jpg|-receipt\.gif|/get|/th)?$", path)
             if not m or not _TOKEN.match(m.group(1)):
                 return self._send(404, b"Not found", "text/plain; charset=utf-8")
@@ -439,7 +532,7 @@ def make_handler(store: CopyStore, note: str = "Link expires in a few minutes.")
     return H
 
 
-def create_copy_server(store: CopyStore, host: str = "0.0.0.0", port: int = 8080):
-    srv = ThreadingHTTPServer((host, port), make_handler(store))
+def create_copy_server(store: CopyStore, host: str = "0.0.0.0", port: int = 8080, videos=None):
+    srv = ThreadingHTTPServer((host, port), make_handler(store, videos=videos))
     srv.daemon_threads = True
     return srv

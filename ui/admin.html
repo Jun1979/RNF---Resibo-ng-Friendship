@@ -664,6 +664,36 @@ function eventCard() {
     }}, "Save")));
 }
 
+/* ---------- Video Guestbook: a session type with no receipt, the guest records a short video greeting ---------- */
+function videoCard() {
+  const st = A.settings, v = A.video || {};
+  const on = fChk("Offer Video Guestbook on the start screen (no receipt: the guest records a short video greeting and gets it on their phone with a QR code)", st.video_enabled);
+  const priceKind = st.video_price < 0 ? "same" : st.video_price === 0 ? "free" : "own";
+  const pk = fSel("Price of one video", priceKind, [["same", "Same as the photo price (Coin and QR tab)"], ["free", "Free"], ["own", "Its own price"]]);
+  const own = fNum("Video price (pesos, 1 to 1000)", st.video_price > 0 ? st.video_price : st.price_pesos, 1, 1000);
+  const showOwn = () => { own.el.style.display = pk.get() === "own" ? "" : "none"; };
+  pk.sel.addEventListener("change", showOwn); showOwn();
+  const secs = fNum("Longest recording (seconds, 5 to 60). The guest can tap Done to stop sooner.", st.video_seconds, 5, 60);
+  const qrs = fNum("QR screen time (seconds the guest has to save the video on their phone, 30 to 600)", st.video_qr_seconds, 30, 600);
+  const prompt = fText("Line on the record screen (empty = \"Say hi, share a wish or a memory!\")", st.video_prompt, {max: 120, ph: "e.g. Leave a message for the newlyweds!"});
+  const conv = v.convert ? "Videos are turned into MP4 (H.264 + AAC), which every iPhone and Android phone can play and save."
+    : v.ffmpeg ? "ffmpeg is installed, but this PC has no memory folder for it, so videos are shared as recorded (some iPhones cannot play those). The Linux booth has one."
+    : "ffmpeg is not installed, so videos are shared as recorded (Chromium's WebM: Android plays it, some iPhones cannot). On the Linux booth, the installer adds ffmpeg.";
+  return card("Video Guestbook",
+    on.el,
+    h("p", {class: "hint"}, "How it works: the guest picks Video Guestbook, taps Start recording, talks to the camera, and taps Done (or it stops by itself at the time limit). The next screen shows a QR code. The phone joins the booth Wi-Fi and opens a page where the guest can watch and save the video. No internet and no account are needed."),
+    h("p", {class: "hint"}, "Privacy: nothing is recorded before Start recording. The video stays only in the booth's memory (never on the disk), behind a long random link, and is deleted when the QR screen closes or the guest taps Done. The download limit and the Wi-Fi name and password are the ones in the Digital copy tab (" + (st.hotspot_ssid || "booth Wi-Fi") + ")."),
+    pk.el, own.el, secs.el, qrs.el, prompt.el,
+    h("p", {class: "hint"}, conv),
+    v.last_error ? h("p", {class: "hint", style: "color:var(--bad)"}, "Last problem: " + v.last_error) : "",
+    h("p", {class: "hint"}, "Videos made so far: " + (v.made || 0) + ". On the booth, the camera and microphone are used by the touch screen while the guest records; the photo camera comes back by itself afterwards."),
+    h("div", {class: "ctrl"}, h("button", {class: "primary", onclick: () => {
+      const kind = pk.get();
+      const price = kind === "same" ? -1 : kind === "free" ? 0 : own.get();
+      saveSettings({video_enabled: on.get(), video_price: price, video_seconds: secs.get(), video_qr_seconds: qrs.get(), video_prompt: prompt.get()});
+    }}, "Save")));
+}
+
 /* ---------- Smart roast credit meter (shown first, like a prepaid load / electric bill) ---------- */
 function peso(x) { return "\u20b1" + (Math.round(x * 100) / 100).toLocaleString("en-PH", {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
 function meterCard() {
@@ -807,6 +837,7 @@ function bizView() {
   return h("div", {},
     meterCard(),
     eventCard(),
+    videoCard(),
     card("Shop details", name.el, mode.el,
       h("label", {class: "f"}, "Logo (printed at the top of every receipt)"),
       h("div", {class: "logoBox"}, logoImg, h("button", {class: "ghost", onclick: () => file.click()}, "Browse for logo…"),
@@ -1436,6 +1467,7 @@ function securityView() {
     card("Counters",
       h("div", {class: "stat"}, h("b", {}, String(A.counters.prints)), "receipts printed"),
       h("div", {class: "stat"}, h("b", {}, String(A.counters.copies)), "colored copies"),
+      h("div", {class: "stat"}, h("b", {}, String(A.counters.videos || 0)), "guestbook videos"),
       next.el, h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/counters", {next_number: next.get()}); show(); }, "Saved")}, "Set number"))),
     watchdogCard(),
     card("Change PIN", old.el, n1.el, n2.el, h("div", {style: "margin-top:10px"},

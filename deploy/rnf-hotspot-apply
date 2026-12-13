@@ -75,7 +75,7 @@ def validate(s: dict) -> dict:
         raise Bad("bad booth address") from None
     if not (addr.is_private and not addr.is_loopback and not addr.is_link_local):
         raise Bad("booth address must be a private address like 10.42.0.1")
-    return {"ssid": ssid, "pw": pw, "ip": str(addr), "enabled": s.get("copy_enabled") is True}
+    return {"ssid": ssid, "pw": pw, "ip": str(addr), "enabled": s.get("copy_enabled") is True or s.get("video_enabled") is True}
 
 
 def hostapd_conf(iface: str, v: dict) -> str:

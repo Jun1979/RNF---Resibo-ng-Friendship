@@ -204,7 +204,7 @@ def test_kiosk_browser_args():
     import run_windows as W
     from pathlib import Path
     a = W.browser_args(r"C:\x\chrome.exe", "http://127.0.0.1:8765/", Path("p"), True)
-    assert "--kiosk" in a and "--app=http://127.0.0.1:8765/" in a
+    assert "--kiosk" in a and "--app=http://127.0.0.1:8765/" in a and "--use-fake-ui-for-media-stream" in a
     e = W.browser_args(r"C:\x\msedge.exe", "http://127.0.0.1:8765/", Path("p"), True)
     assert "--edge-kiosk-type=fullscreen" in e
     w = W.browser_args(r"C:\x\chrome.exe", "http://127.0.0.1:8765/", Path("p"), False)

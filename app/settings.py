@@ -145,6 +145,11 @@ DEFAULTS: dict = {
     "copy_max_downloads": 5,
     "copy_seconds": 60,           # how long the customer has on the phone page (the kiosk then clears the photo and resets)
     "copy_filters": True,         # preset colour filters on the phone page
+    "video_enabled": False,       # Video Guestbook: a session type with no receipt, the guest records a short video greeting
+    "video_price": -1,            # -1 = same as the photo price, 0 = free, otherwise its own price in pesos
+    "video_seconds": 20,          # longest recording; the guest can tap Done to stop sooner
+    "video_qr_seconds": 120,      # how long the QR screen (and the phone link) stays up after the video
+    "video_prompt": "",           # short line on the record screen; empty = built-in
     "hotspot_ssid": "RNF-Booth",
     "hotspot_password": "",
     "hotspot_ip": "10.42.0.1",
@@ -461,6 +466,16 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             out[key] = _int(v, key, 20, 300)
         elif key == "copy_filters":
             out[key] = _bool(v, key)
+        elif key == "video_enabled":
+            out[key] = _bool(v, key)
+        elif key == "video_price":
+            out[key] = _int(v, key, -1, 1000)     # -1 = same as the photo price, 0 = free
+        elif key == "video_seconds":
+            out[key] = _int(v, key, 5, 60)
+        elif key == "video_qr_seconds":
+            out[key] = _int(v, key, 30, 600)
+        elif key == "video_prompt":
+            out[key] = _text(v, key, 120)
         elif key == "copy_max_downloads":
             out[key] = _int(v, key, 1, 20)
         elif key == "hotspot_ssid":

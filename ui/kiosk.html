@@ -168,6 +168,7 @@ body.robotdemo #robotDemo{display:flex}
 .modes{display:flex;gap:3vmin;width:100%;max-width:150vmin;justify-content:center}
 .modes .btn{flex:1;min-height:26vmin;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1vmin}
 .modes .btn small{font-size:clamp(13px,2.6vmin,22px);font-weight:600;color:var(--muted);letter-spacing:0}
+.modes .btn small.tilePrice{color:var(--blue);font-weight:800}
 .modes .btn{background:var(--paper);color:var(--ink);box-shadow:inset 0 0 0 .4vmin var(--line);font-size:clamp(24px,6vmin,52px);font-weight:800;line-height:1.05}
 .modes .btn:active{background:var(--blue);color:#fff;box-shadow:none} .modes .btn:active small{color:#dbe6ff}
 body.portrait .modes{flex-direction:column}
@@ -363,6 +364,46 @@ body.portrait #payWait{justify-content:center}
 .aiBar{width:min(70vmin,80%);height:2vmin;border-radius:1vmin;background:var(--line);overflow:hidden}
 .aiBar i{display:block;height:100%;width:0;background:var(--blue);transition:width .6s linear}
 #aifail .row,#aiconsent .row,#aipick .row{display:flex;gap:2vmin;flex-wrap:wrap;justify-content:center}
+
+/* Video Guestbook: record screen */
+#video{padding:0;gap:0;background:#000;color:#fff}
+#video::before,#video::after{content:"";position:absolute;left:0;right:0;z-index:2;pointer-events:none}
+#video::before{top:0;height:24vmin;background:linear-gradient(rgba(8,20,38,.65),transparent)}
+#video::after{bottom:0;height:34vmin;background:linear-gradient(transparent,rgba(8,20,38,.7))}
+#vidLive{width:100%;height:100%;object-fit:contain;background:#000}
+#vidLive.mirror{transform:scaleX(-1)}
+#vidTop{position:absolute;top:2.6vmin;left:0;right:0;z-index:4;display:flex;justify-content:center;align-items:center;gap:2vmin;
+  font-size:clamp(18px,4vmin,36px);font-weight:800;font-variant-numeric:tabular-nums}
+#vidRec{display:none;align-items:center;gap:1vmin;background:#D7263D;padding:.6vmin 2vmin;border-radius:99px}
+#vidRec i{width:2vmin;height:2vmin;border-radius:50%;background:#fff;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+#video.rec #vidRec{display:inline-flex}
+#vidBar{position:absolute;top:0;left:0;right:0;height:1.4vmin;background:rgba(255,255,255,.18);z-index:4;display:none}
+#vidBar i{display:block;height:100%;width:0;background:#D7263D;transition:width .25s linear}
+#video.rec #vidBar{display:block}
+#vidCount{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:5;pointer-events:none;
+  font-size:clamp(100px,44vmin,440px);font-weight:800;text-shadow:0 0 5vmin rgba(8,20,38,.55)}
+#vidCount.tick{animation:tick .9s ease-out}
+#vidPrompt{position:absolute;left:4vmin;right:4vmin;top:10vmin;z-index:4;text-align:center;font-size:clamp(18px,3.8vmin,34px);
+  font-weight:700;text-shadow:0 1px 4px #000}
+#video.rec #vidPrompt{opacity:.75;font-size:clamp(14px,2.8vmin,24px)}
+#vidMic{position:absolute;left:3vmin;top:3vmin;z-index:4;display:flex;align-items:center;gap:1vmin;font-size:clamp(12px,2.2vmin,18px);opacity:.9}
+#vidMic b{display:block;width:14vmin;height:1.4vmin;border-radius:1vmin;background:rgba(255,255,255,.25);overflow:hidden}
+#vidMic b i{display:block;height:100%;width:0;background:var(--ok)}
+.vidBtns{position:absolute;left:0;right:0;bottom:4vmin;z-index:4;display:flex;justify-content:center;gap:3vmin}
+#vidStart{background:#D7263D;min-width:34vmin}
+#vidDone{display:none;background:#fff;color:var(--ink);min-width:30vmin}
+#video.rec #vidStart{display:none}
+#video.rec #vidDone{display:inline-flex}
+#video.counting #vidStart,#video.counting #vidCancel{visibility:hidden}
+#vidCancel{position:absolute;left:2.5vmin;bottom:4vmin;z-index:7;padding:1.4vmin 3vmin;min-height:0;min-width:0;font-size:clamp(14px,2.6vmin,24px)}
+#video.rec #vidCancel{display:none}
+#vidHint{position:absolute;left:0;right:0;bottom:17vmin;z-index:4;text-align:center;font-size:clamp(14px,2.6vmin,22px);opacity:.9;text-shadow:0 1px 3px #000}
+#vidProblem,#vidSaving{position:absolute;inset:0;z-index:8;display:none;align-items:center;justify-content:center;background:rgba(8,20,38,.85);text-align:center}
+#vidProblem.on,#vidSaving.on{display:flex}
+#vidProblem .box,#vidSaving .box{display:flex;flex-direction:column;gap:2vmin;align-items:center;max-width:80%;font-size:clamp(15px,3vmin,28px)}
+#vidProblem .row{display:flex;gap:2vmin;flex-wrap:wrap;justify-content:center}
+#vidSaving .box::before{content:"";display:block;width:10vmin;height:10vmin;border:1.2vmin solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 </style>
@@ -561,6 +602,21 @@ body.portrait #payWait{justify-content:center}
     <p class="pzHint" style="color:#fff">Drag the picture to move it. Pinch or use + and - to zoom.</p>
     <button class="btn" id="adjDone">Done</button>
   </div>
+  <section class="screen" id="video">
+    <video id="vidLive" muted playsinline autoplay></video>
+    <div id="vidBar"><i id="vidBarFill"></i></div>
+    <div id="vidTop"><span id="vidRec"><i></i>REC</span><span id="vidTime"></span></div>
+    <div id="vidMic"><span>Mic</span><b><i id="vidMicLvl"></i></b></div>
+    <div id="vidPrompt"></div>
+    <div id="vidCount"></div>
+    <div id="vidHint"></div>
+    <div class="vidBtns"><button class="btn" id="vidStart">Start recording</button><button class="btn" id="vidDone">Done</button></div>
+    <button class="btn ghost" id="vidCancel">Cancel</button>
+    <div id="vidProblem"><div class="box"><b id="vidProbTitle">The camera did not start</b><span id="vidWhy"></span>
+      <div class="row"><button class="btn" id="vidRetry">Try again</button><button class="btn ghost" id="vidQuit">Cancel</button></div></div></div>
+    <div id="vidSaving"><div class="box"><b>Saving your video...</b><span>One moment please</span></div></div>
+  </section>
+
   <section class="screen hasSteps" id="review">
     <div id="pzWrap">
       <div class="pz" id="pz"><img id="photo" alt="Your photo"></div>
@@ -596,7 +652,7 @@ body.portrait #payWait{justify-content:center}
   </section>
 
   <section class="screen col hasSteps" id="copy">
-    <h2>Colored copy on your phone</h2>
+    <h2 id="copyTitle">Colored copy on your phone</h2>
     <div class="qrs">
       <figure id="figWifi"><img id="qrWifi" alt="Wi-Fi QR"><figcaption><span class="step">1</span>Scan to join <b id="ssid"></b></figcaption></figure>
       <figure><img id="qrUrl" alt="Photo QR"><figcaption><span class="step" id="stepUrl">2</span><span id="capUrl">Then scan to open your photo</span></figcaption></figure>
@@ -642,18 +698,24 @@ const MODE_INFO = {
   friendship: ["Friendship Receipt", "A funny receipt with your photo"],
   event: ["Photo Strip", "Several photos on one strip"],
   aifun: ["AI Photo Fun", "Be a king, an astronaut and more"],
+  video: ["Video Guestbook", "Record a short video greeting"],
 };
+function tileCan(m){ return S.mode_can && m in S.mode_can ? S.mode_can[m] : S.can_start; }
+function tileQr(m){ return S.mode_qr && m in S.mode_qr ? S.mode_qr[m] : S.can_pay_qr; }
 function modeTiles(box, onPick){
-  const sig = JSON.stringify([S.modes, S.aifun_online, S.can_start, S.can_pay_qr]);
+  const sig = JSON.stringify([S.modes, S.aifun_online, S.can_start, S.can_pay_qr, S.prices, S.mode_can, S.mode_qr, S.require_coin]);
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
   box.replaceChildren(...(S.modes || []).map(m => {
     const b = document.createElement("button"); b.className = "btn"; b.dataset.mode = m;
     const off = m === "aifun" && !S.aifun_online;
     b.classList.toggle("off", off);
-    const sm = document.createElement("small"); sm.textContent = off ? "Not available right now" : MODE_INFO[m][1];
-    b.append(MODE_INFO[m][0], sm);
-    b.disabled = box.id === "idleModes" && !(S.can_start || S.can_pay_qr);
+    const info = MODE_INFO[m] || [m, ""];
+    const sm = document.createElement("small"); sm.textContent = off ? "Not available right now" : info[1];
+    b.append(info[0], sm);
+    const prices = S.prices || {}, own = S.require_coin && prices[m] !== undefined && prices[m] !== Number(S.price);
+    if (own && !off){ const pr = document.createElement("small"); pr.className = "tilePrice"; pr.textContent = prices[m] > 0 ? "P" + prices[m] : "Free"; b.append(pr); }
+    b.disabled = box.id === "idleModes" && !(tileCan(m) || tileQr(m));
     b.onclick = () => {
       if (off){ banner("AI Photo Fun is not available right now. Please pick another one."); return; }
       onPick(m);
@@ -726,11 +788,12 @@ function renderPay(){
 
 function show(name){
   if (shown === name) return;
+  if (shown === "video") vidClose();
   closeTray();
   document.querySelectorAll(".screen").forEach(e => e.classList.toggle("on", e.id === name));
   shown = name;
   robotSync();
-  const STEP = {notice:0, mode:1, template:1, people:1, solo:1, aipick:1, aiconsent:1, shoot:2, aiwait:3, aifail:3, review:3, printing:4, done:4, copy:4}[name] || 0;
+  const STEP = {notice:0, mode:1, template:1, people:1, solo:1, aipick:1, aiconsent:1, shoot:2, video:2, aiwait:3, aifail:3, review:3, printing:4, done:4, copy:4}[name] || 0;
   document.body.dataset.step = STEP;
   document.querySelectorAll("#steps li").forEach((li, i) => { li.classList.toggle("done", i + 1 < STEP); li.classList.toggle("cur", i + 1 === STEP); });
   if (name === "shoot"){ $("cam").classList.toggle("mirror", !!(S && S.mirror)); $("cam").src = "/camera.mjpg?t=" + Date.now(); $("camProblem").classList.remove("on"); camWatch(); }
@@ -744,7 +807,10 @@ function show(name){
     const wifi = !S || S.copy_wifi !== false;
     $("figWifi").style.display = wifi ? "" : "none";
     $("stepUrl").style.display = wifi ? "" : "none";
-    $("capUrl").textContent = wifi ? "Then scan to open your photo" : "Scan to open your photo";
+    const what = S && S.mode === "video" ? "video" : "photo";
+    $("copyTitle").textContent = what === "video" ? "Your video on your phone" : "Colored copy on your phone";
+    $("qrUrl").alt = what === "video" ? "Video QR" : "Photo QR";
+    $("capUrl").textContent = wifi ? "Then scan to open your " + what : "Scan to open your " + what;
     if (wifi) $("qrWifi").src = "/api/kiosk/qr.png?which=wifi&t=" + Date.now(); else $("qrWifi").removeAttribute("src");
     $("qrUrl").src = "/api/kiosk/qr.png?which=url&t=" + Date.now();
   }
@@ -758,7 +824,8 @@ function banner(msg){
 }
 
 async function api(path, body){
-  const opt = body === undefined ? {} :
+  const raw = typeof Blob !== "undefined" && body instanceof Blob;          // Video Guestbook: the recording as it is
+  const opt = body === undefined ? {} : raw ? {method:"POST", headers:{"X-RNF":"1","Content-Type":body.type || "application/octet-stream"}, body} :
     {method:"POST", headers:{"X-RNF":"1","Content-Type":"application/json"}, body:JSON.stringify(body)};
   const r = await fetch(path, opt);
   const j = await r.json().catch(() => ({error:"Server problem"}));
@@ -786,10 +853,11 @@ function render(){
   const both = (S.modes || []).length > 1;          // more than one type: the first screen IS the choices
   $("title").textContent = S.edition === "event" && !both ? (S.event_name || "Photo Strip") : both ? (S.business || "Photo Booth") : "Friendship Receipt";
   $("idleModes").style.display = both ? "flex" : "none";
-  modeTiles($("idleModes"), m => { pendingMode = m; consented = false; act(S.can_start ? "start" : "pay_qr"); });
+  modeTiles($("idleModes"), m => { pendingMode = m; consented = false; act(tileCan(m) ? "start" : "pay_qr", {mode: m}); });
   modeTiles($("modeTiles"), m => act("mode", {mode: m}));
   const ai = S.mode === "aifun" && S.ai;
-  const stepNames = ai ? ["Pick", "Photo", "AI", "Print"] : ["Who", "Photo", "Check", "Print"];
+  const vid = S.mode === "video";
+  const stepNames = ai ? ["Pick", "Photo", "AI", "Print"] : vid ? ["Start", "Record", "Save", "Phone"] : ["Who", "Photo", "Check", "Print"];
   document.querySelectorAll("#steps li").forEach((li, i) => { if (li.textContent !== stepNames[i]) li.textContent = stepNames[i]; });
   $("doneTitle").textContent = ai ? "Take your AI photo!" : S.mode === "event" ? "Take your photo strip!" : "Take your receipt!";
   $("idlePerf").style.display = $("idleTotal").style.display = $("startBtn").style.display = both ? "none" : "";
@@ -834,8 +902,10 @@ function render(){
   $("ssid").textContent = S.ssid || "";
   const aiTxt = S.smart_roast ? "The photo is checked online for the receipt jokes. It is not saved." : "";
   $("aiNoteShoot").textContent = aiTxt; $("aiNoteReview").textContent = aiTxt;
-  $("copyNote").textContent = (S.copy_left != null ? "You have " + S.copy_left + " seconds. " : "You will have " + S.copy_seconds + " seconds. ")
-    + "Pick a filter, then one, two or all of the copies on your phone.";
+  $("copyNote").textContent = vid
+    ? (S.copy_left != null ? "You have " + S.copy_left + " seconds. " : "") + "On your phone, tap Save video. Your video is deleted from the booth when this screen closes."
+    : (S.copy_left != null ? "You have " + S.copy_left + " seconds. " : "You will have " + S.copy_seconds + " seconds. ")
+      + "Pick a filter, then one, two or all of the copies on your phone.";
   if (S.error) banner(S.error);
 
   switch (S.state){
@@ -884,7 +954,13 @@ function render(){
       if (S.mode === "aifun" && S.ai) $("photo").dataset.tries = String(S.ai.tries_left) + S.ai.plain;
       break;
     case "printing": show("printing"); break;
+    case "video": case "video_save": vidRender(); break;
     case "done":
+      if (vid){                                     // Video Guestbook: straight to the QR for the guest's copy
+        if (!autoEnd) autoEnd = setTimeout(() => act("end"), ((S.video ? S.video.qr_seconds : 120) + 10) * 1000);
+        show(S.copy_ready ? "copy" : "done");
+        break;
+      }
       if (shown !== "copy") show("done");
       if (!autoEnd) autoEnd = setTimeout(() => act("end"), (S.copy_enabled || S.sim_receipt) ? 90000 : 12000);
       if (S.copy_ready) show("copy");
@@ -1442,7 +1518,232 @@ if (RB.demo){
   });
 }
 
+/* ---- Video Guestbook: the touch screen records the guest's video greeting with the camera and microphone ----
+   Nothing is recorded before Start recording. The finished file goes to the booth (127.0.0.1) only; the booth
+   keeps it in memory behind a QR link and deletes it when the QR screen closes. */
+const VID = {stream: null, rec: null, chunks: [], mime: "", opening: false, failed: false, uploading: false, discard: false,
+  t0: 0, timer: null, pingT: null, countT: null, audio: null, raf: 0, picked: false};
+const VID_TYPES = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4;codecs=avc1,mp4a.40.2", "video/webm;codecs=vp8,opus",
+                   "video/webm;codecs=vp9,opus", "video/webm", "video/mp4"];
+function vidSecs(){ return Math.max(5, Math.min(60, Number(S && S.video && S.video.seconds) || 20)); }
+function vidMime(){
+  if (!window.MediaRecorder) return null;
+  for (const t of VID_TYPES){ try { if (MediaRecorder.isTypeSupported(t)) return t; } catch (e) { /* older browser */ } }
+  return "";
+}
+function vidProblem(title, why, report){
+  VID.failed = true;
+  $("vidProbTitle").textContent = title;
+  $("vidWhy").textContent = why;
+  $("vidProblem").classList.add("on");
+  if (report) api("/api/kiosk/video_problem", {msg: report}).catch(() => {});
+}
+function vidWhy(e){
+  const n = (e && e.name) || "";
+  if (n === "NotAllowedError" || n === "SecurityError") return ["The camera is not allowed", "Please tell the owner: the booth browser needs permission for the camera and microphone."];
+  if (n === "NotFoundError" || n === "OverconstrainedError") return ["No camera found", "Please tell the owner: check that the camera is plugged in."];
+  return ["The camera did not start", "It may still be busy. Tap Try again in a moment."];
+}
+const vidWait = ms => new Promise(r => setTimeout(r, ms));
+async function vidGet(constraints){
+  // the booth lets go of the webcam when this screen opens; on some PCs it takes a moment, so try a few times
+  let last = null;
+  for (let i = 0; i < 6; i++){
+    try { return await navigator.mediaDevices.getUserMedia(constraints); }
+    catch (e){
+      last = e;
+      if (!["NotReadableError", "AbortError", "TrackStartError"].includes(e && e.name)) throw e;
+      await vidWait(700 + i * 300);
+    }
+  }
+  throw last;
+}
+async function vidOpen(){
+  if (VID.opening || VID.stream) return;
+  VID.opening = true; VID.failed = false;
+  $("vidProblem").classList.remove("on");
+  $("video").classList.remove("rec", "counting");
+  $("vidStart").disabled = true;
+  $("vidHint").textContent = "Starting the camera...";
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw Object.assign(new Error("no camera API"), {name: "NotSupportedError"});
+    if (vidMime() === null) throw Object.assign(new Error("no MediaRecorder"), {name: "NotSupportedError"});
+    const v = {width: {ideal: 1280}, height: {ideal: 720}, frameRate: {ideal: 30}};
+    const a = {echoCancellation: true, noiseSuppression: true, autoGainControl: true};
+    let st, noMic = false;
+    try { st = await vidGet({video: v, audio: a}); }
+    catch (e){
+      if (e && (e.name === "NotFoundError" || e.name === "NotReadableError")){       // no microphone: picture only
+        st = await vidGet({video: v, audio: false}); noMic = true;
+      } else throw e;
+    }
+    // the same camera as the booth's photos, when the booth knows its name (more than one camera plugged in)
+    const want = (S && S.video && S.video.camera || "").toLowerCase();
+    if (want && !VID.picked){
+      VID.picked = true;
+      try {
+        const cur = (st.getVideoTracks()[0] || {}).label || "";
+        if (!cur.toLowerCase().includes(want)){
+          const dev = (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === "videoinput" && d.label.toLowerCase().includes(want));
+          if (dev){
+            st.getTracks().forEach(t => t.stop());
+            await vidWait(400);
+            st = await vidGet({video: Object.assign({deviceId: {exact: dev.deviceId}}, v), audio: noMic ? false : a});
+          }
+        }
+      } catch (e){ /* keep the camera we have */ }
+    }
+    if (shown !== "video"){ st.getTracks().forEach(t => t.stop()); return; }
+    VID.stream = st;
+    const el = $("vidLive");
+    el.classList.toggle("mirror", !!(S && S.mirror));
+    el.srcObject = st;
+    el.play().catch(() => {});
+    vidMeter(st);
+    $("vidMic").style.display = noMic ? "none" : "";
+    if (noMic) api("/api/kiosk/video_problem", {msg: "no microphone found; the video is recorded without sound"}).catch(() => {});
+    $("vidHint").textContent = noMic ? "No microphone found: the video will have no sound." : "Up to " + vidSecs() + " seconds. Tap Done when you finish.";
+    $("vidStart").disabled = false;
+  } catch (e){
+    const [t, w] = vidWhy(e);
+    vidProblem(t, w, "camera or microphone did not start (" + ((e && e.name) || "error") + ": " + ((e && e.message) || "") + ")");
+  } finally { VID.opening = false; }
+}
+function vidMeter(st){
+  try {
+    if (!st.getAudioTracks().length) return;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Ctx(), an = ctx.createAnalyser();
+    an.fftSize = 512;
+    ctx.createMediaStreamSource(st).connect(an);
+    const buf = new Uint8Array(an.fftSize);
+    VID.audio = ctx;
+    const step = () => {
+      an.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++){ const x = (buf[i] - 128) / 128; sum += x * x; }
+      $("vidMicLvl").style.width = Math.min(100, Math.round(Math.sqrt(sum / buf.length) * 400)) + "%";
+      VID.raf = requestAnimationFrame(step);
+    };
+    step();
+  } catch (e){ /* the meter is only a help */ }
+}
+function vidCountdown(){
+  if (!VID.stream || VID.rec) return;
+  const n = Math.max(0, Math.min(5, Number(S && S.countdown) || 0));
+  $("video").classList.add("counting");
+  $("vidHint").textContent = "";
+  act2ping();
+  if (!n){ vidRecord(); return; }
+  let k = n;
+  const c = $("vidCount");
+  const tick = () => {
+    if (!VID.stream){ c.textContent = ""; return; }
+    if (k <= 0){ c.textContent = ""; vidRecord(); return; }
+    c.textContent = k; c.classList.remove("tick"); void c.offsetWidth; c.classList.add("tick");
+    k--; VID.countT = setTimeout(tick, 1000);
+  };
+  tick();
+}
+function vidRecord(){
+  const st = VID.stream;
+  $("video").classList.remove("counting");
+  if (!st) return;
+  const mime = vidMime();
+  let rec;
+  try {
+    const opt = {videoBitsPerSecond: 2500000, audioBitsPerSecond: 128000};
+    if (mime) opt.mimeType = mime;
+    rec = new MediaRecorder(st, opt);
+  } catch (e){
+    vidProblem("The video recorder did not start", "Please tell the owner.", "recorder did not start (" + ((e && e.message) || e) + ")");
+    return;
+  }
+  VID.rec = rec; VID.chunks = []; VID.mime = rec.mimeType || mime || "video/webm"; VID.discard = false;
+  rec.ondataavailable = e => { if (e.data && e.data.size) VID.chunks.push(e.data); };
+  rec.onstop = vidStopped;
+  rec.onerror = e => { VID.discard = true; vidProblem("The recording stopped", "Please try again.", "recording error (" + ((e.error && e.error.name) || "error") + ")"); };
+  rec.start(1000);
+  VID.t0 = performance.now();
+  $("video").classList.add("rec");
+  $("vidDone").disabled = true;
+  setTimeout(() => { $("vidDone").disabled = false; }, 1000);     // a stray double tap does not end it at once
+  const total = vidSecs();
+  const upd = () => {
+    const el = (performance.now() - VID.t0) / 1000;
+    const left = Math.max(0, Math.ceil(total - el));
+    $("vidTime").textContent = "0:" + String(left).padStart(2, "0");
+    $("vidBarFill").style.width = Math.min(100, el / total * 100) + "%";
+    if (el >= total) vidStop();
+  };
+  upd();
+  VID.timer = setInterval(upd, 200);
+  VID.pingT = setInterval(act2ping, 5000);
+}
+function vidStop(){
+  clearInterval(VID.timer); VID.timer = null;
+  clearInterval(VID.pingT); VID.pingT = null;
+  if (VID.rec && VID.rec.state !== "inactive"){ try { VID.rec.stop(); } catch (e){ /* already stopped */ } }
+}
+function vidTracksOff(){
+  cancelAnimationFrame(VID.raf);
+  if (VID.audio){ try { VID.audio.close(); } catch (e){ /* closed */ } VID.audio = null; }
+  if (VID.stream){ VID.stream.getTracks().forEach(t => t.stop()); VID.stream = null; }
+  const el = $("vidLive"); el.srcObject = null;
+}
+async function vidStopped(){
+  const chunks = VID.chunks, mime = VID.mime, discard = VID.discard;
+  VID.rec = null; VID.chunks = [];
+  $("video").classList.remove("rec");
+  vidTracksOff();                                   // camera off before the booth takes it back
+  if (discard || shown !== "video") return;
+  const blob = new Blob(chunks, {type: mime.split(";")[0]});
+  if (blob.size < 2000){
+    vidProblem("The video did not record", "Please try again.", "the recording was empty (" + blob.size + " bytes, " + mime + ")");
+    return;
+  }
+  VID.uploading = true;
+  $("vidSaving").classList.add("on");
+  document.body.dataset.step = 3;
+  try {
+    S = await api("/api/kiosk/video_upload", blob);
+  } catch (e){
+    banner(e.message);
+  } finally {
+    VID.uploading = false;
+    $("vidSaving").classList.remove("on");
+  }
+  render();
+}
+function vidRender(){
+  const first = shown !== "video";
+  show("video");
+  $("vidPrompt").textContent = (S.video && S.video.prompt) || "Say hi, share a wish or a memory!";
+  $("vidSaving").classList.toggle("on", VID.uploading || S.state === "video_save");
+  if (S.state === "video_save" || VID.uploading){ document.body.dataset.step = 3; return; }
+  document.body.dataset.step = 2;
+  if (first) VID.picked = false;
+  if (!VID.stream && !VID.opening && !VID.failed && !VID.rec) vidOpen();
+  if (!VID.rec){ $("vidTime").textContent = ""; }
+}
+function vidClose(){                                // leaving the screen: stop everything, nothing is sent
+  clearTimeout(VID.countT); VID.countT = null;
+  $("vidCount").textContent = "";
+  VID.discard = true;
+  vidStop();
+  vidTracksOff();
+  VID.failed = false;
+  $("video").classList.remove("rec", "counting");
+  $("vidProblem").classList.remove("on");
+  $("vidSaving").classList.remove("on");
+}
+
 // --- buttons
+$("vidStart").onclick = () => vidCountdown();
+$("vidDone").onclick = () => vidStop();
+$("vidCancel").onclick = () => { vidClose(); act("end"); };
+$("vidQuit").onclick = () => { vidClose(); act("end"); };
+$("vidRetry").onclick = () => { VID.failed = false; $("vidProblem").classList.remove("on"); vidOpen(); };
 $("aiPrev").onclick = () => aiTurnPage(-1);
 $("aiNext").onclick = () => aiTurnPage(1);
 $("aiBack").onclick = () => S && S.state === "ai_scene" ? act("end") : act("ai_back");
