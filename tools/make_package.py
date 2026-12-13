@@ -3,8 +3,9 @@
     python tools/make_package.py --edition all            (friendship | event | both | all)
 
 Each package is a folder (and a .zip) in dist/ holding only what that unit needs, a file edition.lock that
-fixes the booth type (the owner cannot switch it from the screen), Install_RNF.bat (prepares Python and puts a
-Desktop shortcut), run_windows.bat, README.txt and the third-party notices. The Friendship package does not
+fixes the booth type (the owner cannot switch it from the screen), Install_RNF.bat (prepares Python, allows the
+share port in Windows Firewall with one Yes/No prompt, and puts a Desktop shortcut), run_windows.bat, README.txt
+and the third-party notices. The Friendship package does not
 contain the background-changer model. Never contains data/, photos, PINs, tests or review drafts.
 Optional: installer/rnf.iss turns a package folder into a Setup .exe with Inno Setup (build_windows.bat does it
 when Inno Setup 6 is installed).
@@ -45,6 +46,11 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+rem ---- Windows Firewall: phones on the same Wi-Fi must reach the digital copy (one Windows Yes/No prompt) ----
+echo.
+echo Windows Firewall: letting phones on the same Wi-Fi open the digital copy...
+echo Windows will ask "Do you want to allow this app to make changes to your device?" Press Yes.
+".venv-win\Scripts\python.exe" app\winfirewall.py --data data
 if /i "%~1"=="noshortcut" goto :done
 powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\%NAME%.lnk'); $s.TargetPath='%~dp0run_windows.bat'; $s.WorkingDirectory='%~dp0'; $s.Description='%NAME%'; $s.Save()"
 :done
@@ -62,6 +68,8 @@ Install (one time, needs internet):
  1. Extract this zip to a folder that stays, for example C:\\{folder}  (not Downloads, not Temp).
  2. Double-click Install_RNF.bat. It sets up Python packages and puts "{name}" on the Desktop.
     Python 3 must be installed first (python.org, tick "Add python.exe to PATH").
+    Windows asks once "Do you want to allow this app to make changes to your device?": press Yes, so phones
+    on the same Wi-Fi can open the digital copy (this opens the share port in Windows Firewall).
  3. Open the Desktop icon. First time: tap the small Admin button and set your own PIN.
 
 This copy is fixed as: {title}.

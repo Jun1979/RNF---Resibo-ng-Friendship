@@ -38,8 +38,13 @@ Name: "{autodesktop}\{#Title}"; Filename: "{app}\run_windows.bat"; WorkingDir: "
 Name: "{group}\{#Title}"; Filename: "{app}\run_windows.bat"; WorkingDir: "{app}"
 
 [Run]
-; prepares Python packages (needs Python 3 and internet once); the shortcuts above are made by this installer
+; prepares Python packages (needs Python 3 and internet once) and allows the share port in Windows Firewall
+; (Install_RNF.bat asks Windows once with a Yes/No prompt); the shortcuts above are made by this installer
 Filename: "{app}\Install_RNF.bat"; Parameters: "noshortcut"; Description: "Prepare the booth now (needs internet)"; Flags: postinstall shellexec waituntilterminated
+
+[UninstallRun]
+; removes the booth's Windows Firewall rule (share port for phones); Windows asks Yes/No first
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\app\win_firewall.ps1"" -Remove"; Flags: shellexec runhidden waituntilterminated; Verb: "runas"; RunOnceId: "RNFFirewallRule"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\.venv-win"

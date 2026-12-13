@@ -5,7 +5,7 @@ Walang terminal commands: i-pull lang ang repo, tapos double-click.
 
 > **Unverified:** wala akong Windows machine dito. Na-test ko ang lahat ng pwedeng i-test sa Linux (302 tests,
 > screenshots ng Windows-mode admin at sample receipt). Ang mga ito ay HINDI pa napatunayan sa totoong Windows:
-> Python 3.14 wheels (numpy / opencv), ang webcam (DirectShow), ang Windows printing (RAW sa spooler), firewall prompt.
+> Python 3.14 wheels (numpy / opencv), ang webcam (DirectShow), ang Windows printing (RAW sa spooler), ang automatic Windows Firewall rule.
 
 ## Paano
 1. Pull ang repo gamit ang Git Pull Manager mo (folder: `I:\projects\...`).
@@ -21,7 +21,7 @@ Walang terminal commands: i-pull lang ang repo, tapos double-click.
 | Humor engine, receipt, admin, rotate | Oo |
 | Camera | Test pattern lagi. Kung na-install ang `opencv-python-headless`, lalabas ang webcam sa Admin > Camera |
 | Printer | **Simulator (default):** may button na "SIMULATED PRINTER: TAP TO SEE THE RECEIPT" sa done screen. **Windows thermal printer:** Admin > Printer > "Windows thermal receipt printer (ESC/POS)". **Inkjet/laser (halimbawa Canon):** "Normal printer", ipi-print ang receipt bilang larawan sa gitna ng papel, para makita ang itsura |
-| Colored copy | Oo, sa parehong Wi-Fi/LAN ng PC. Admin > Digital copy: piliin ang address ng PC; ilagay sa "Booth Wi-Fi name/password" ang totoong Wi-Fi mo para mag-join ang phone sa unang QR. May firewall prompt ang Windows: Allow (Private network) |
+| Colored copy | Oo, sa parehong Wi-Fi/LAN ng PC. Admin > Digital copy: piliin ang address ng PC; ilagay sa "Booth Wi-Fi name/password" ang totoong Wi-Fi mo para mag-join ang phone sa unang QR. Pag-start ng booth, kusa nitong ina-allow ang share port sa Windows Firewall (isang Windows "Yes/No" prompt lang, press **Yes**) |
 | Coin module | Wala (Linux booth lang) |
 | Wi-Fi hotspot helper | Wala (Linux booth lang) |
 
@@ -42,7 +42,8 @@ Tap ang maliit na **Admin** button sa unang screen. Unang beses: gagawa ka ng PI
 1. Admin > Digital copy: i-check ang "Offer a soft colored copy", piliin ang address ng PC (halimbawa 192.168.x.x), ilagay ang Wi-Fi name/password ng router mo, Save.
 2. Sa booth: pagkatapos ng print, tap "WANT A SOFT COLORED COPY? SCAN THIS".
 3. QR 1: sumali ang phone sa Wi-Fi (kung nasa Wi-Fi na, laktawan). QR 2: bubukas ang link ng photo. Dapat parehong network ang phone at PC.
-4. Windows Firewall prompt: Allow, Private network. Photo ay nasa memory lang at nabubura ang link pagkalipas ng ilang minuto o pag-DONE.
+4. Windows Firewall: sa install at sa unang start, magtatanong ang Windows "Do you want to allow this app to make changes to your device?". Press **Yes**, para ma-open ang share port sa lahat ng network (bahay, shop, public). Photo ay nasa memory lang at nabubura ang link pagkalipas ng ilang minuto o pag-DONE.
+5. Kung blank page pa rin sa phone: pindutin ang **Ctrl+Shift+Alt+S** sa Admin, tapos sa card na "Windows Firewall" pindutin ang **Allow phones through Windows Firewall** (o **Check again** para makita ang status). Kung "Phones can reach the share port" na pero blank pa rin, baka ang router ang humaharang (guest Wi-Fi o "AP isolation") o may ibang antivirus firewall.
 
 ## Receipt look (Admin > Business > Receipt look)
 Layout (Short / Full), Photo size, Side margin, Text size, at "Each item on one line with its price". Save, tapos Printer tab > Print sample receipt. Ang **Full** layout ang pinaka-resibo ang itsura (subtotal, barcode).

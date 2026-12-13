@@ -395,7 +395,7 @@ function renderArt() {
   const live = h("div", {});
   artSig = "";
   fillArtLive(live);
-  $("view").replaceChildren(h("div", {class: "single"}, head, list, cost, live, robotToolsCard()));
+  $("view").replaceChildren(h("div", {class: "single"}, head, list, cost, live, robotToolsCard(), firewallCard()));
   artPoll(live);
 }
 function fillArtLive(live) {
@@ -507,6 +507,41 @@ function pickTiles(groups, offList, thumbUrl, removePath) {
     h("div", {class: "grp"}, g.title),
     h("div", {style: "display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px"}, ...g.names.map(n => tile(g.prefix + n, n, g.own))))));
   return {el, off: () => tiles.filter(t => !t.box.checked).map(t => t.name)};
+}
+/* Windows Firewall: phones on the same Wi-Fi must reach the share port (digital copy, Video Guestbook) */
+function firewallCard() {
+  const F = A.firewall;
+  if (!F || !F.applies) return "";
+  const body = h("div", {});
+  const fill = () => {
+    const F = A.firewall;
+    const state = F.busy ? h("p", {style: "font-weight:700"}, "Working… if Windows asks \"Do you want to allow this app to make changes to your device?\", press Yes.")
+      : F.open === true ? h("p", {style: "color:var(--ok);font-weight:700"}, "Phones can reach the share port (TCP " + F.port + ").")
+      : F.open === false ? h("p", {class: "bad", style: "font-weight:700"}, "Windows Firewall blocks the share port (TCP " + F.port + "): phones on the same Wi-Fi get a blank page.")
+      : h("p", {}, "Not checked yet for TCP " + F.port + ".");
+    const fixBtn = h("button", {class: "primary", disabled: !!F.busy}, "Allow phones through Windows Firewall");
+    const chkBtn = h("button", {class: "ghost", disabled: !!F.busy}, "Check again");
+    const go = async (path, waitMsg) => {
+      A.firewall = {...A.firewall, busy: true};
+      fill();
+      if (waitMsg) toast(waitMsg);
+      const r = await run(() => api(path, {}));
+      A.firewall = r ? r.firewall : {...A.firewall, busy: false};
+      if (r) toast(r.message, r.firewall.open === false ? "bad" : "ok");
+      fill();
+    };
+    fixBtn.addEventListener("click", () => go("/api/admin/firewall/fix", "Windows will ask \"Do you want to allow this app to make changes to your device?\" Press Yes."));
+    chkBtn.addEventListener("click", () => go("/api/admin/firewall/check", ""));
+    body.replaceChildren(state,
+      F.blocked ? h("p", {class: "bad"}, F.blocked + " Windows block rule" + (F.blocked === 1 ? " is" : "s are") + " on for the booth's Python. A block rule wins over the allow rule; the button turns " + (F.blocked === 1 ? "it" : "them") + " off.") : "",
+      F.declined ? h("p", {class: "hint"}, "No was pressed on the Windows prompt last time, so the booth does not ask by itself again for this port.") : "",
+      F.firewall_on && F.firewall_on.length === 0 && F.open !== null ? h("p", {class: "hint"}, "Windows Firewall is off on every network type.") : "",
+      F.message ? h("p", {class: "hint"}, "Last result" + (F.checked_at ? " (" + F.checked_at + ")" : "") + ": " + F.message) : "",
+      h("div", {class: "ctrl"}, fixBtn, chkBtn),
+      h("p", {class: "hint"}, "One Windows Yes/No prompt adds an allow rule for the share port on every network type (home, shop, public) and turns off Windows' own block rules for the booth's Python. The booth also does this by itself when it starts and when the share port changes. If phones still get a blank page: another security program may have its own firewall, or the router keeps Wi-Fi devices apart (guest Wi-Fi or \"AP isolation\")."));
+  };
+  fill();
+  return card("Windows Firewall (digital copy on phones)", body);
 }
 function robotToolsCard() {
   return card("Robot face",
@@ -1433,6 +1468,10 @@ function copyView() {
     h("div", {class: "note"}, "The phone can only open the link while it is on the same network as the booth, so the internet alone cannot replace the Wi-Fi QR. If your customers' phones are already on your shop Wi-Fi (the one this PC is on), turn the Wi-Fi QR off and set the address below to this PC's address on that network. The receipt copies show the printed receipt text too. Never saved on the booth: it stays in memory, the link expires, and ending the session erases it. Customers join the booth's own Wi-Fi first, then open the link. This needs a USB Wi-Fi adapter that can act as an access point (not tested on real hardware yet)."),
     ttl.el, dl.el, ssid.el, pw.el, ip.el, port.el,
     A.copy_server.error ? h("p", {class: "bad"}, A.copy_server.error) : "",
+    A.firewall && A.firewall.applies && A.firewall.busy ? h("p", {class: "hint"},
+      "Checking Windows Firewall for the share port. If Windows asks \"Do you want to allow this app to make changes to your device?\", press Yes.") : "",
+    A.firewall && A.firewall.applies && !A.firewall.busy && A.firewall.open === false ? h("p", {class: "bad"},
+      "Windows Firewall blocks the share port, so phones get a blank page. Allow it in the maintenance screen (Windows Firewall).") : "",
     h("div", {class: "ctrl"}, h("button", {class: "primary", onclick: save}, "Save"),
       A.platform === "linux" ? h("button", {class: "ghost", onclick: () => run(async () => (await api("/api/admin/hotspot/apply", {})).message, "Wi-Fi settings applied")}, "Apply Wi-Fi settings now") : "")));
 }

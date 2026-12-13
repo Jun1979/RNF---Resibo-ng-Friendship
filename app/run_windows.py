@@ -86,6 +86,8 @@ def main() -> int:
     print("Close this window to stop the booth.")
     fullscreen = bool(app.settings.get().get("win_fullscreen"))
     kiosk.start_watchdog(app, srv.server_address[1])
+    if os.environ.get("RNF_RESTARTED") != "1":      # Windows Firewall: open the share port for phones (one Yes/No prompt when missing)
+        app.firewall.on_start(app.settings.get())
     if os.environ.get("RNF_RESTARTED") != "1":      # after a watchdog restart the window is still open and reconnects by itself
         threading.Thread(target=lambda: (time.sleep(1.0), _open_window(url, data / "browser-profile", fullscreen)),
                          daemon=True).start()

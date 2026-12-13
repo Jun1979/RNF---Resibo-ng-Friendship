@@ -46,6 +46,7 @@ import humor as H  # noqa: E402
 import humor_api  # noqa: E402
 import printer as printer_mod  # noqa: E402
 import watchdog as wd  # noqa: E402
+import winfirewall  # noqa: E402
 import winstartup  # noqa: E402
 import qr as qr_mod  # noqa: E402
 import qrpay as qrpay_mod  # noqa: E402
@@ -200,6 +201,7 @@ class App:
                                   base_url_fn=lambda: b.aifun_base_url, models_fn=lambda: list(b.aifun_openai_models),
                                   log=b.aifun_log, sync=sync_print)
         self.copy_runner = CopyRunner(self.settings, self.copy_store, copy_bind_host, videos=self.video_store)
+        self.firewall = winfirewall.Firewall(self.data_dir)   # Windows: phones must get through to the share port
         if start_copy:
             self.copy_runner.start()
         threading.Thread(target=self._ticker, daemon=True).start()
@@ -519,6 +521,7 @@ class App:
             "watchdog": self.watchdog_info(),
             "lan_ips": lan_ips(),
             "copy_server": {"error": self.copy_runner.error},
+            "firewall": self.firewall.status(s["copy_port"]),
             "video": {"ffmpeg": bool(videoshare.ffmpeg_path()), "ram_temp": bool(videoshare.ram_dir()),
                       "convert": videoshare.can_convert(), "last_error": self.booth.video_error,
                       "last_note": self.booth.video_note, "waiting": self.video_store.count(),
@@ -594,7 +597,32 @@ class App:
         self.booth.apply_settings()
         if "win_autostart" in body and sys.platform == "win32":
             winstartup.apply(self.settings.get()["win_autostart"])
+        self.firewall.on_settings(body, self.settings.get())    # a new share port gets its firewall rule (Windows)
         return self.admin_state()
+
+    def _firewall_needed(self) -> None:
+        if not self.firewall.applies():
+            raise ValueError("Windows Firewall is only on the Windows booth; the Linux booth needs nothing here")
+
+    def admin_firewall_check(self, body: dict) -> dict:
+        """Read the Windows Firewall rules again (no admin rights needed)."""
+        self._firewall_needed()
+        port = self.settings.get()["copy_port"]
+        c = self.firewall.check(port)
+        if c["known"]:
+            msg = (f"Phones can reach the share port (TCP {port})" if c["open"] else
+                   f"Windows Firewall blocks the share port (TCP {port})")
+        else:
+            msg = "Could not read the firewall rules: " + c["error"]
+        self.firewall._save(message=msg)
+        return {"message": msg, "firewall": self.firewall.status(port)}
+
+    def admin_firewall_fix(self, body: dict) -> dict:
+        """Allow the share port in Windows Firewall now. Windows shows its Yes/No prompt on this screen."""
+        self._firewall_needed()
+        port = self.settings.get()["copy_port"]
+        msg = self.firewall.ensure(port, auto=False)
+        return {"message": msg, "firewall": self.firewall.status(port)}
 
     def admin_logo(self, body: dict) -> dict:
         try:
@@ -1112,6 +1140,7 @@ ADMIN_POST = {
     "art/keep": "admin_art_keep", "art/discard": "admin_art_discard", "art/stop": "admin_art_stop",
     "art/reset": "admin_art_reset",
     "robot/preview": "admin_robot_preview", "robot/relearn": "admin_robot_relearn", "robot/test": "admin_robot_test",
+    "firewall/check": "admin_firewall_check", "firewall/fix": "admin_firewall_fix",
 }
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
