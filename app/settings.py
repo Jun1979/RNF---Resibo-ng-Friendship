@@ -20,6 +20,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
+import camera as camera_mod  # noqa: E402
 import robot as robot_mod  # noqa: E402
 
 PHOTO_SIZES = {"small": 0.62, "medium": 0.8, "large": 1.0}
@@ -122,7 +123,8 @@ DEFAULTS: dict = {
     "privacy_text": "",           # owner's own notice (one paragraph per line); empty = the built-in text
     "camera_auto_fix": True,      # restart the webcam by itself when its picture goes black or stops (no Detect + Save needed)
     "camera_black_seconds": 4,    # seconds of a black, flat picture before the webcam is restarted (2-60)
-    "camera_keep_on": True,       # keep the webcam open all the time (more stable on Windows; uses a little more power)
+    "camera_keep_on": True,
+    "camera_orientation": "none", # turn the camera picture: none, rot180 (upside down), flipv, rot90, rot270       # keep the webcam open all the time (more stable on Windows; uses a little more power)
     "robot_idle": False,          # idle screen: robot face that looks at people walking by and greets them (webcam, offline)
     "robot_buddy": False,         # solo customers may bring the robot buddy into their photo
     "robot_sensitivity": 50,      # 1-100: how small a movement wakes the robot (higher = notices more)
@@ -449,6 +451,10 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             out[key] = v
         elif key in ("robot_lines", "robot_buddy_lines"):
             out[key] = robot_mod.check_lines(v, key)
+        elif key == "camera_orientation":
+            if not isinstance(v, str) or v not in camera_mod.ORIENTATIONS:
+                raise ValueError(f"camera_orientation: one of {list(camera_mod.ORIENTATIONS)}")
+            out[key] = v
         elif key == "camera_black_seconds":
             out[key] = _int(v, key, 2, 60)
         elif key in ("mirror", "mirror_output", "camera_keep_on", "camera_auto_fix", "require_coin", "copy_enabled",

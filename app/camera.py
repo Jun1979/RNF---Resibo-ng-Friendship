@@ -36,6 +36,24 @@ class CameraError(RuntimeError):
     pass
 
 
+# Which way the camera's picture is turned before anything uses it (setting "camera_orientation").
+# Some webcams send their picture upside down through the DirectShow route the booth uses on Windows
+# (the Windows Camera app turns it back by itself, OpenCV does not). The owner picks the fix in Admin > Camera.
+ORIENTATIONS = {
+    "none": None,                                   # as the camera sends it (default)
+    "rot180": Image.Transpose.ROTATE_180,           # upside down: turn it half way round
+    "flipv": Image.Transpose.FLIP_TOP_BOTTOM,       # upside down AND left/right swapped: flip top to bottom only
+    "rot90": Image.Transpose.ROTATE_270,            # turn a quarter to the right (PIL turns counter-clockwise)
+    "rot270": Image.Transpose.ROTATE_90,            # turn a quarter to the left
+}
+
+
+def orient(img: Image.Image, how: str) -> Image.Image:
+    """The camera picture turned the way the owner chose (unknown values leave it as it is)."""
+    op = ORIENTATIONS.get(how or "none")
+    return img.transpose(op) if op is not None else img
+
+
 def is_dead_black(fr) -> bool:
     """True for a picture that is black and flat (a webcam that stopped giving a real picture).
     fr: an OpenCV/numpy picture or a PIL image. A dark room is not dead black: it still has detail."""
@@ -471,6 +489,7 @@ class Preview:
         self.lost_logged = False
         self._healing = False
         self.paused = False         # True while the camera is lent to the touch screen (video guestbook)
+        self.orientation = "none"   # setting "camera_orientation": turns every picture (live view, photo, admin snapshot)
 
     # -- events --------------------------------------------------------
     def _log(self, kind: str, text: str):
@@ -616,7 +635,7 @@ class Preview:
             raise
         if self.fixing_since is not None and getattr(cam, "good", True):
             self._back()
-        return img
+        return orient(img, self.orientation)
 
     def restart(self, why: str):
         """Close a camera that gives a useless picture (e.g. a black photo was taken); it opens again on the next request."""

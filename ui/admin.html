@@ -987,7 +987,15 @@ function cameraView() {
     try { const u = await loadBlob("/api/admin/camera.jpg?t=" + Date.now()); box.replaceChildren(h("img", {src: u, alt: "Camera snapshot"})); }
     catch (e) { box.replaceChildren(h("p", {class: "bad"}, "Camera problem. Check the cable and pick the camera again.")); }
   };
-  return h("div", {}, card("Camera", sel.el, mirror.el, mirrorOut.el, keepOn.el, autoFix.el, blackSecs.el,
+  // Picture direction: one tap saves it and shows a fresh snapshot (no typing). Default: as the camera sends it.
+  const ORIENT = [["none", "As the camera sends it"], ["rot180", "Upside down: turn it around"],
+    ["flipv", "Upside down: flip top to bottom"], ["rot90", "Turn right"], ["rot270", "Turn left"]];
+  const curOrient = A.settings.camera_orientation || "none";
+  const orientRow = h("div", {}, h("label", {class: "f"}, "Picture direction"),
+    h("div", {class: "seg", id: "segOrient", style: "flex-wrap:wrap"}, ...ORIENT.map(([v, t]) => h("button", {"aria-pressed": String(v === curOrient), "data-v": v,
+      onclick: async () => { if (await saveSettings({camera_orientation: v}, "Picture direction saved")) snap(); }}, t))),
+    h("p", {class: "hint"}, "If the live picture shows people upside down or on their side, tap the button that makes the snapshot below right side up. It turns the live view, the photo, the print and the digital copy. Some webcams send their picture upside down to the booth even when the Windows Camera app shows it right."));
+  return h("div", {}, card("Camera", sel.el, orientRow, mirror.el, mirrorOut.el, keepOn.el, autoFix.el, blackSecs.el,
     h("p", {class: "hint"}, "Each time the camera is fixed by itself, it is written in the Watchdog list. If that happens often, Windows may be switching the USB port off to save power, or the cable or port is loose."),
     A.camera_fixing ? h("p", {class: "bad"}, "The camera is restarting now...") : "",
     A.camera_fixes ? h("p", {class: "hint"}, "Fixed by itself " + A.camera_fixes + " time(s) since the booth started.") : "",

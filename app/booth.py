@@ -160,6 +160,7 @@ class Booth:
         self.video_note = ""                                     # how the last video was saved (converted or as recorded)
         self.preview = camera_mod.Preview(settings.get()["camera"]["source"], camera_opener)
         self.preview.keep_on = bool(settings.get()["camera_keep_on"])
+        self.preview.orientation = settings.get()["camera_orientation"]
         self.preview.set_black_seconds(settings.get()["camera_black_seconds"], settings.get()["camera_auto_fix"])
         self.coin = coin_mod.FakeCoin()
         self.printer = printer_mod.SimPrinter()
@@ -257,6 +258,7 @@ class Booth:
         s = self.settings.get()
         self.preview.set_source(s["camera"]["source"])
         self.preview.keep_on = bool(s["camera_keep_on"])
+        self.preview.orientation = s["camera_orientation"]
         self.preview.set_black_seconds(s["camera_black_seconds"], s["camera_auto_fix"])
         self.copy.set_limits(s["copy_ttl_minutes"], s["copy_max_downloads"])
         self.videos.set_limits(s["copy_max_downloads"])

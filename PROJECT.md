@@ -204,6 +204,12 @@ Business and content:
 - Likely causes found in the code (NOT yet confirmed on the real PC): (1) every admin refresh/save re-probed all camera numbers by opening them, which disturbs a camera already in use, so it vanished or went black; (2) webcams send black frames while waking up and the first frame was accepted; (3) no retry after a release, and no fallback when the camera number changes.
 - Fixes: the probe runs only on first use or on "Look for cameras again" (which releases the camera first), never while the booth holds it; start-up skips black wake-up frames and uses MJPG first, plain mode second; one retry with a short pause; on Windows falls back to another camera number and shows a note. Tested with fake OpenCV objects only, not a real webcam.
 
+## Camera picture direction (Dec 13, 2026)
+- Client request: on a Windows PC the live view showed people upside down although the webcam was not flipped. Cause: the booth never turns the picture; it takes it straight from the webcam through OpenCV's DirectShow route (chosen for stability on Windows). Some webcams send their picture upside down on that route, and the Windows Camera app hides this because it turns the picture itself.
+- Fix: Admin > Camera > "Picture direction" buttons: As the camera sends it (default), Upside down: turn it around, Upside down: flip top to bottom, Turn right, Turn left. One tap saves (`camera_orientation`: none, rot180, flipv, rot90, rot270) and shows a fresh snapshot. The turn is applied in `camera.Preview.frame()`, so the live view, the photo, the print, the digital copy, the admin snapshot, the robot and the AI features all get the same picture.
+- Not covered: the Video Guestbook records in the browser with its own camera route, which normally shows the picture right; it does not use this setting.
+- Tests: `app/test_camera_orientation.py` (upright and turned dummy frames for every choice, live view, booth photo and print, settings validation, admin API snapshot).
+
 ## Mirror settings
 - Admin > Camera now has two switches: "Mirror the live view" (selfie-style preview, on by default) and "Also mirror the photo itself" (review picture, print, digital copy; OFF by default so signs and shirt text print readable). Before, one switch mirrored both, which printed reversed text. Stickers keep the spot the customer chose on the live view in either combination (tested).
 
