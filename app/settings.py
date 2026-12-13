@@ -55,6 +55,7 @@ DEFAULTS: dict = {
     "event_frame": "none",        # event frame laid on each photo ("none", "g:Birthday", "o:<own>")
     "event_frame_pick": True,     # the customer may change the frame
     "event_frame_off": [],        # frame names the owner switched off
+    "event_cover_studio": True,   # magazine cover: person on a plain colour that suits the cover, head in front of the name
     "event_cover_off": [],        # magazine cover names the owner switched off (Magazine cover layout)
     "event_frame_text": "",       # words on the built-in frames (empty = each frame's own words)
     "print_sticker_names": False,   # print a "Featuring: ..." line with the sticker names under the photo
@@ -305,7 +306,7 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             if v not in ("small", "normal", "large"):
                 raise ValueError("receipt_font: small, normal or large")
             out[key] = v
-        elif key in ("stickers_enabled", "companion_builtin", "accessories_enabled", "print_sticker_names", "event_bg", "event_frame_pick", "win_fullscreen", "win_autostart", "watchdog_enabled"):
+        elif key in ("stickers_enabled", "companion_builtin", "accessories_enabled", "print_sticker_names", "event_bg", "event_frame_pick", "event_cover_studio", "win_fullscreen", "win_autostart", "watchdog_enabled"):
             out[key] = _bool(v, key)
         elif key == "item_one_line":
             out[key] = _bool(v, key)

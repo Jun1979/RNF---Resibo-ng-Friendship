@@ -1023,9 +1023,36 @@ class Booth:
         return photoframes_mod.apply(img, self.pframe, self.pf_store(), s["event_frame_text"])
 
     def _view(self, i, s=None):
-        """Frame i as it goes on the strip: the customer's zoom / move, then the event frame."""
-        crop = crop_view(self.frames_full[i], event_mod.frame_aspect(self.template, i), self.frames_view[i])
-        return self._framed(crop, s)
+        """Frame i as it goes on the strip: the customer's zoom / move, then the event frame.
+        A magazine cover in the studio look also gets the person's head in front of the magazine name."""
+        aspect, view = event_mod.frame_aspect(self.template, i), self.frames_view[i]
+        crop = crop_view(self.frames_full[i], aspect, view)
+        out = self._framed(crop, s)
+        cut = self.frames_alpha[i] if i < len(self.frames_alpha) else None
+        if cut is not None and self.cover_studio(s) is not None:
+            try:
+                out = photoframes_mod.head_over(out, crop, crop_view(cut[1], aspect, view))
+            except (OSError, ValueError):
+                pass
+        return out
+
+    def studio_possible(self, s=None) -> bool:
+        """The booth can cut the person out: the offline model, or the green screen."""
+        s = s or self.settings.get()
+        return s["event_cut"] == "green" or self.segmenter.available()
+
+    def cover_studio(self, s=None):
+        """The plain backdrop colour of the magazine "studio" look for the current cover, or None when it is not used
+        (not a magazine layout, the owner switched it off, the customer picked a background, or no person cut-out)."""
+        s = s or self.settings.get()
+        if not (self.is_magazine() and s["event_cover_studio"] and self.bg == "none" and self.pframe != "none"):
+            return None
+        if not self.studio_possible(s):
+            return None
+        try:
+            return photoframes_mod.studio_colour_for(self.pframe, self.covers)
+        except (LookupError, OSError, ValueError):
+            return None
 
     def _cutout(self, img, s=None):
         """(picture to use, person alpha) by the owner's method: the offline model, or the green screen."""
@@ -1050,9 +1077,18 @@ class Booth:
         """Frame i = camera picture + background + stickers (+ the event frame). Caller holds the lock."""
         raw = self.frames_raw[i]
         cut = self.frames_alpha[i]
-        if self.bg != "none" and cut is None:
-            cut = self.frames_alpha[i] = self._cutout(raw)
-        photo = self._apply_bg(raw, cut)
+        studio = self.cover_studio()
+        if (self.bg != "none" or studio is not None) and cut is None:
+            try:
+                cut = self.frames_alpha[i] = self._cutout(raw)
+            except Exception:                              # noqa: BLE001
+                if self.bg != "none":
+                    raise
+                studio = None                              # the studio look is a nicety: never lose the photo over it
+        if self.bg == "none" and studio is not None and cut is not None:
+            photo = segment_mod.composite(cut[0], cut[1], Image.new("RGB", raw.size, studio))
+        else:
+            photo = self._apply_bg(raw, cut)
         placed = self.frames_stk[i] or []
         full = companions_mod.composite_many(photo, placed) if placed else photo
         self.frames_full[i] = full
@@ -1083,8 +1119,8 @@ class Booth:
                 raise BoothError("That frame is not available")
             self.pframe = str(fid)
             for i, full in enumerate(self.frames_full):
-                if full is not None:
-                    self.frames[i] = self._view(i, s)
+                if full is not None:     # a magazine cover may bring its own backdrop colour: redo the whole picture
+                    self.frames[i] = self._render_frame(i) if self.is_magazine() else self._view(i, s)
             self.strip_cache = None
             self._touch()
 
@@ -1127,9 +1163,15 @@ class Booth:
     def live_frame(self, img):
         """The live preview as the customer sees it: with the chosen background (event type only)."""
         bg = self.bg
-        if bg == "none" or self.mode != "event" or self.state != "shoot":
+        if self.mode != "event" or self.state != "shoot":
             return img
         try:
+            if bg == "none":
+                studio = self.cover_studio()                # magazine cover: the person on the cover's backdrop colour
+                if studio is None:
+                    return img
+                src, alpha = self._cutout(img)
+                return segment_mod.composite(src, alpha, Image.new("RGB", img.size, studio))
             return self._apply_bg(img, self._cutout(img), bg)
         except Exception:                                  # noqa: BLE001
             return img                                     # a bad background never blanks the camera

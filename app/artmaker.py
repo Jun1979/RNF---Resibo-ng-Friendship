@@ -100,18 +100,18 @@ CATALOG = [
     ("frame", "Event frames", "Company Party", "a modern clean frame of gold and navy geometric lines and confetti, for a company event", "green"),
     ("frame", "Event frames", "Reunion", "warm vintage polaroid style corners with small flowers and string lights", "green"),
     # ---- magazine covers (portrait; words around the edges, the middle left as the key colour for the customer)
-    ("cover", "Magazine covers", "Luxe Fashion", "a luxury fashion monthly. Magazine name 'LUXE' in tall thin black Didone serif letters with a gold edge. Cover lines: 'STYLE ICON', 'THE ELEGANCE ISSUE', 'Beauty secrets'. Black, white and gold, lots of white space, very high-end", "green"),
-    ("cover", "Magazine covers", "Showbiz Star", "a glossy celebrity entertainment weekly. Magazine name 'SIKAT' in huge bold red letters with a thin white outline. Cover lines: 'STAR OF THE NIGHT', 'EXCLUSIVE', 'Behind the glam'. Red, white and bright yellow accents", "green"),
-    ("cover", "Magazine covers", "Sports Champion", "a sports magazine. Magazine name 'PANALO' in heavy condensed italic white letters on an orange band. Cover lines: 'CHAMPION', 'THE WINNING ISSUE', 'Game day'. Orange, white and black, energetic diagonal stripes", "green"),
-    ("cover", "Magazine covers", "Business Leader", "a premium business magazine. Magazine name 'ASENSO' in clean bold navy blue letters. Cover lines: 'LEADER OF THE YEAR', 'The power list', 'Success stories'. Navy, white and gold, sharp and serious", "green"),
-    ("cover", "Magazine covers", "Travel Escape", "a travel lifestyle magazine. Magazine name 'LAKBAY' in elegant white serif letters with a soft shadow. Cover lines: 'ISLAND ESCAPE', 'Where to go next', 'The summer issue'. Sky blue, sand and coral accents", "green"),
-    ("cover", "Magazine covers", "Wedding Bride", "a bridal magazine. Magazine name 'FOREVER' in graceful ivory and gold serif letters. Cover lines: 'THE WEDDING ISSUE', 'Our love story', 'Just married'. Ivory, blush pink and gold, romantic and classy", "green"),
-    ("cover", "Magazine covers", "Debut Glam", "a glamorous debut magazine for an eighteenth birthday. Magazine name 'DALAGA' in rose gold serif letters with sparkle. Cover lines: 'EIGHTEEN AND FABULOUS', 'The debut issue', 'A night to remember'. Rose gold, pink and white", "green"),
-    ("cover", "Magazine covers", "Kids Birthday Star", "a fun kids magazine. Magazine name 'BIDA' in big round playful letters in rainbow colours. Cover lines: 'BIRTHDAY STAR', 'Party of the year', 'Fun and games'. Bright, cheerful, small stars and confetti", "green"),
-    ("cover", "Magazine covers", "Pop Music", "a pop music magazine. Magazine name 'HIMIG' in neon pink and purple letters with a glow. Cover lines: 'POP SENSATION', 'World tour', 'New single out now'. Purple, pink and electric blue, concert style", "green"),
-    ("cover", "Magazine covers", "Kilig Teen", "a sweet teen magazine. Magazine name 'KILIG' in pastel pink rounded letters with small hearts. Cover lines: 'CRUSH OF THE MONTH', 'Sweet moments', 'Best friends forever'. Pastel pink, lilac and white", "green"),
-    ("cover", "Magazine covers", "Christmas Issue", "a Christmas holiday magazine. Magazine name 'NOCHE' in red and gold serif letters with small parol stars. Cover lines: 'THE CHRISTMAS ISSUE', 'Merry and bright', 'Family time'. Red, gold and white", "blue"),
-    ("cover", "Magazine covers", "Gala Night", "a red carpet gala magazine. Magazine name 'GALA' in big black and silver letters. Cover lines: 'NIGHT OF STARS', 'Best dressed', 'Awards night'. Black, silver and champagne, very elegant", "green"),
+    ("cover", "Magazine covers", "Luxe Fashion", "a luxury fashion monthly. Magazine name 'LUXE' in huge tall black Didone serif capitals across the full width. Cover lines: a big '50' with 'BEST LOOKS', 'STYLE ICON' in bold condensed capitals, 'Beauty secrets' in elegant italic script, 'NEW SEASON' in small capitals. Black, white and gold, very high-end", "green"),
+    ("cover", "Magazine covers", "Showbiz Star", "a glossy celebrity weekly. Magazine name 'SIKAT' in huge bold red serif capitals with a thin white outline. Cover lines: 'EXCLUSIVE' in a small yellow box, a big '10' with 'STARS TO WATCH', 'Behind the glam' in italic script, 'STAR OF THE NIGHT' in bold capitals. Red, white and yellow, a thin red bar along the bottom", "green"),
+    ("cover", "Magazine covers", "Sports Champion", "a sports magazine. Magazine name 'PANALO' in huge heavy condensed italic white capitals with a black drop shadow. Cover lines: 'CHAMPION' in very big bold capitals, a big '23' with 'WINS IN A ROW', 'Game day' in brush script, 'THE WINNING ISSUE' in small capitals. Orange, white and black, energetic", "green"),
+    ("cover", "Magazine covers", "Business Leader", "a premium business magazine. Magazine name 'ASENSO' in huge bold white serif capitals. Cover lines: 'LEADER OF THE YEAR' in bold condensed capitals, a big '100' with 'THE POWER LIST', 'Success stories' in italic script, 'MONEY MOVES' in small capitals. Navy, white and gold, thin gold rules, sharp and serious", "green"),
+    ("cover", "Magazine covers", "Travel Escape", "a travel lifestyle magazine. Magazine name 'LAKBAY' in huge elegant white serif capitals with a soft shadow. Cover lines: 'ISLAND ESCAPE' in bold capitals, a big '25' with 'BEACHES TO SEE', 'Where to go next' in italic script, 'THE SUMMER ISSUE' in small capitals. Sky blue, sand and coral accents", "green"),
+    ("cover", "Magazine covers", "Wedding Bride", "a bridal magazine. Magazine name 'FOREVER' in huge graceful ivory Didone serif capitals with a gold edge. Cover lines: 'THE WEDDING ISSUE' in bold capitals, a big '101' with 'BRIDAL IDEAS', 'Our love story' in romantic script, 'JUST MARRIED' in small capitals. Ivory, blush pink and gold, classy", "green"),
+    ("cover", "Magazine covers", "Debut Glam", "a glamorous magazine for an eighteenth birthday debut. Magazine name 'DALAGA' in huge rose gold Didone serif capitals with sparkle. Cover lines: a big '18' with 'AND FABULOUS', 'The debut issue' in italic script, 'A NIGHT TO REMEMBER' in bold condensed capitals. Rose gold, pink and white", "green"),
+    ("cover", "Magazine covers", "Kids Birthday Star", "a fun kids magazine. Magazine name 'BIDA' in huge round bold playful letters in rainbow colours with a white outline. Cover lines: 'BIRTHDAY STAR' in big bold capitals, a big '7' with 'FUN GAMES', 'Party of the year' in bubbly script, 'CAKE TIME' in small capitals. Bright and cheerful, small stars and confetti", "green"),
+    ("cover", "Magazine covers", "Pop Music", "a pop music magazine. Magazine name 'HIMIG' in huge bold condensed white capitals with a neon pink glow. Cover lines: 'POP SENSATION' in bold capitals, a big '52' with 'HOTTEST HITS', 'World tour' in neon script, 'NEW SINGLE OUT NOW' in small capitals. Purple, hot pink and electric blue, concert style", "green"),
+    ("cover", "Magazine covers", "Kilig Teen", "a sweet teen magazine. Magazine name 'KILIG' in huge rounded pastel pink letters with a white outline and small hearts. Cover lines: 'CRUSH OF THE MONTH' in bold capitals, a big '30' with 'SWEET MOMENTS', 'Best friends forever' in cute script, 'QUIZ INSIDE' in a small box. Pastel pink, lilac and white", "green"),
+    ("cover", "Magazine covers", "Christmas Issue", "a Christmas holiday magazine. Magazine name 'NOCHE' in huge red Didone serif capitals with a gold edge and small parol stars. Cover lines: 'THE CHRISTMAS ISSUE' in bold capitals, a big '12' with 'DAYS OF JOY', 'Merry and bright' in italic script, 'FAMILY TIME' in small capitals. Red, gold and white", "blue"),
+    ("cover", "Magazine covers", "Gala Night", "a red carpet gala magazine. Magazine name 'GALA' in huge black Didone serif capitals with a silver edge. Cover lines: 'NIGHT OF STARS' in bold condensed capitals, a big '20' with 'BEST DRESSED', 'Awards night' in elegant script, 'THE GLAMOUR ISSUE' in small capitals. Black, silver and champagne, very elegant", "green"),
     # ---- stickers
     ("sticker", "Stickers", "Party Hat", "a striped cone party hat with a pom-pom on top", "green"),
     ("sticker", "Stickers", "Balloon Bunch", "a bunch of three shiny balloons, red, yellow and blue, with curly strings", "green"),
@@ -220,16 +220,19 @@ def full_prompt(kind: str, desc: str, key: str = "") -> str:
     k = KEY_WORDS.get(key or "green", KEY_WORDS["green"])
     colour = (key or "green")
     if kind == "cover":
-        return (f"A premium glossy magazine cover design that is laid over a photo, portrait 3:4, like a real "
-                f"newsstand magazine with professional print typography. Design: {desc}. The magazine name goes large "
-                "across the top. Put the cover lines in small neat type along the left and right edges and near the "
-                "bottom, and a small barcode box in a bottom corner. Spell every word exactly as written in the design "
-                "and add no other words. Leave the middle of the cover empty for the cover person, who is added later: "
-                "from about one fifth to four fifths of the width, and from just under the magazine name to near the "
-                f"bottom, it is one flat {k} colour with no shading, no pattern, no texture and no shadow, and every other "
-                f"empty space is that same flat colour too. Do not use any {colour} colour in the design. No people, no "
-                "faces, no bodies, no photos. No real magazine names, no real brands, no watermark, no signature, no "
-                "famous characters. Family-friendly. One picture only.")
+        return (f"A premium glossy magazine cover design that is laid over a photo, portrait 3:4, in the style of a "
+                f"real newsstand fashion and lifestyle magazine with professional print typography. Design: {desc}. "
+                "Lay it out like a real cover: the magazine name is one huge masthead in the top fifth that runs almost "
+                "edge to edge, with a tiny issue line that reads 'SPECIAL EDITION' just under it. The cover lines are "
+                "stacked down the left and right edges in mixed sizes and styles, as in the design: a very big bold "
+                "number, bold condensed capitals, an elegant italic script line and small capitals, some with a thin "
+                "colour rule or a small colour box behind them. A small barcode box sits in a bottom corner. Spell "
+                "every word exactly as written and add no other words. Leave the middle of the cover empty for the "
+                "cover person, who is added later: from about one fifth to four fifths of the width, and from just "
+                f"under the magazine name to near the bottom, it is one flat {k} colour with no shading, no pattern, "
+                f"no texture and no shadow, and every other empty space is that same flat colour too. Do not use any "
+                f"{colour} colour in the design. No people, no faces, no bodies, no photos. No real magazine names, no "
+                "real brands, no watermark, no signature, no famous characters. Family-friendly. One picture only.")
     if kind == "frame":
         return (f"A decorative photo frame overlay for a photo booth, landscape 4:3. Decorations: {desc}. "
                 "Put the decorations ONLY along the outer edges and corners, about the outer sixth of each side. "
@@ -355,19 +358,23 @@ def call_mock(kind: str, name: str, key: str = "green", seed: int = 0) -> bytes:
                 for xx in (band // 2, w - band // 2):
                     d.rectangle([xx - 22, j + 8, xx + 22, j + 52], fill=(250, 210, 80), outline=(255, 255, 255), width=4)
             d.text((w // 2, h - band - 40), "TEST", fill=(250, 210, 80), font=_font(40), anchor="mm")
-        elif kind == "cover":                           # masthead band, cover lines at the sides, barcode, key middle
-            d.rectangle([0, 0, w, int(h * 0.17)], fill=(150, 30, 60))    # fixed: never close to either key colour
-            d.text((w // 2, int(h * 0.085)), "TEST COVER", fill=(255, 255, 255), font=_font(110), anchor="mm")
-            for i, line in enumerate(("TEST LINE ONE", "TEST LINE TWO", "TEST")):
-                y = int(h * (0.3 + 0.2 * i))
-                d.text((int(w * 0.03), y), line[:9], fill=(255, 255, 255), font=_font(34), anchor="lm",
+        elif kind == "cover":                 # huge masthead, issue line, mixed cover lines at the sides, barcode
+            red = (170, 24, 44)                         # fixed: never close to either key colour
+            d.text((w // 2, int(h * 0.10)), "TEST", fill=red, font=_font(300), anchor="mm")
+            d.text((w // 2, int(h * 0.195)), "SPECIAL EDITION", fill=(30, 30, 30), font=_font(28), anchor="mm")
+            d.text((int(w * 0.03), int(h * 0.33)), "50", fill=red, font=_font(150), anchor="lm",
+                   stroke_width=4, stroke_fill=(255, 255, 255))
+            for i, (line, size) in enumerate((("BEST", 44), ("LOOKS", 44), ("Style", 40), ("TIPS", 30))):
+                y = int(h * (0.42 + 0.08 * i))
+                d.text((int(w * 0.03), y), line, fill=(255, 255, 255), font=_font(size), anchor="lm",
                        stroke_width=3, stroke_fill=(30, 30, 30))
-                d.text((int(w * 0.97), y + 60), line[-6:], fill=(255, 255, 255), font=_font(34), anchor="rm",
+                d.text((int(w * 0.97), y + 50), line, fill=(255, 255, 255), font=_font(size), anchor="rm",
                        stroke_width=3, stroke_fill=(30, 30, 30))
-            d.rectangle([int(w * 0.80), int(h * 0.88), int(w * 0.96), int(h * 0.97)], fill=(255, 255, 255))
+            d.rectangle([0, int(h * 0.965), w, h], fill=red)
+            d.rectangle([int(w * 0.80), int(h * 0.86), int(w * 0.96), int(h * 0.95)], fill=(255, 255, 255))
             for i in range(24):
                 x = int(w * 0.81) + i * 6
-                d.rectangle([x, int(h * 0.89), x + (2 if i % 3 else 4), int(h * 0.95)], fill=(0, 0, 0))
+                d.rectangle([x, int(h * 0.87), x + (2 if i % 3 else 4), int(h * 0.93)], fill=(0, 0, 0))
         elif kind == "sticker":
             cx, cy, r = w // 2, h // 2, int(w * 0.3)
             pts = []

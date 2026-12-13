@@ -621,16 +621,23 @@ function coverControls(st) {
   const tiles = pickTiles([{title: "Your magazine covers", names: cv.own, prefix: "m:", own: true}], st.event_cover_off,
     id => "/api/admin/pframe/" + encodeURIComponent(id) + ".png", "/api/admin/cover/remove");
   const nameBox = fText("Name of your own cover (empty = the file's name)", "", {max: 24, ph: "e.g. Debut cover"});
+  const studio = fChk("Studio look: the person on a plain colour that suits the cover, with the head in front of the magazine name", st.event_cover_studio);
+  const canCut = (A.backgrounds || {}).available || st.event_cut === "green";
   const el = h("div", {},
     h("div", {class: "grp"}, "Magazine covers"),
     h("p", {class: "hint"}, "The \"Magazine cover\" layout puts the customer on the cover of a magazine: one portrait photo with your cover's masthead and cover lines on top. "
       + "The customer sees the cover live while posing and can change it. A random cover is used first. "
       + (cv.own.length ? "Check = customers can pick it."
         : "No covers yet, so customers do not see the Magazine cover layout. Make them with the Art maker (hidden screen, Ctrl+Shift+Alt+S, Magazine covers tab), or add your own PNG below.")),
+    studio.el,
+    h("p", {class: "hint"}, "Like a real magazine shoot: the booth cuts the person out, puts them on one plain colour picked to suit each cover, "
+      + "and lays the head over the magazine name. It is skipped when the customer picks a background. "
+      + (canCut ? "Works best with a plain wall or the green screen behind the person."
+        : "This booth cannot cut people out yet (no offline cut-out model and no green screen set), so the photo keeps its own background.")),
     tiles.el, nameBox.el,
     importButtons("cover", nameBox, 1400, 1400),
     h("p", {class: "hint"}, "Your own covers must be portrait PNG pictures (3:4 is best) with a see-through middle where the person shows. AI covers can misspell words, so check every word before you Keep one."));
-  return {el, patch: () => ({event_cover_off: tiles.off()})};
+  return {el, patch: () => ({event_cover_off: tiles.off(), event_cover_studio: studio.get()})};
 }
 
 function eventCard() {

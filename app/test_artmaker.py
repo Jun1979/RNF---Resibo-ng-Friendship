@@ -178,11 +178,13 @@ def test_magazine_cover_ideas_and_prompt():
     assert len(covers) >= 10 and M.STARTER["cover"] <= len(covers) and {c[1] for c in covers} == {"Magazine covers"}
     for _, _, name, desc, key in covers:
         assert "'" in desc and key in ("green", "blue")          # each has its own made-up masthead in quotes
+        assert "Magazine name '" in desc and "a big '" in desc and "script" in desc   # newsstand look: number, mixed type
     assert M.ASPECT["cover"] == "3:4" and M.OPENAI_SIZE["cover"] == "1024x1536"
     f = M.full_prompt("cover", covers[0][3], "green")
     assert covers[0][3] in f and "#00FF00" in f and "portrait 3:4" in f and "Spell every word exactly" in f
     assert "No real magazine names" in f and "No people" in f and "Family-friendly" in f
     assert "No text" not in f                                     # covers are the one kind that asks for words
+    assert "one huge masthead" in f and "'SPECIAL EDITION'" in f and "mixed sizes" in f and "very big bold number" in f
     with pytest.raises(ValueError):
         M.full_prompt("cover", "a famous magazine with a real logo", "green")
 
@@ -195,7 +197,7 @@ def test_test_service_cover_is_a_portrait_overlay_with_a_clear_middle():
         PF.check_png(raw)
         a = np.asarray(im.getchannel("A"))
         assert a[400:1100, 290:670].max() < 30                    # where the customer stands
-        assert a[:150, :].mean() > 200                            # the masthead is kept
+        assert a[:240, :].max() > 240 and a[:240, :].mean() > 30  # the huge masthead letters are kept
     im = Image.new("RGB", (600, 800), (0, 255, 0))                # the AI filled the middle: refused
     ImageDraw.Draw(im).rectangle([60, 60, 540, 740], fill=(200, 40, 60))
     with pytest.raises(M.ArtError, match="covered the middle of the cover"):

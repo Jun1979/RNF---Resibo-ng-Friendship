@@ -246,6 +246,94 @@ def apply(photo: Image.Image, fid: str, store: Store | None = None, text: str = 
     return base.convert("RGB")
 
 
+# ---------------------------------------------------------------- the magazine "studio" look
+# Real covers shoot the person on one plain studio colour, and the head stands in front of the magazine name.
+# The booth copies that when it can cut the person out: a backdrop colour chosen to suit each cover, then the
+# person again over the top band of the cover.
+STUDIO_COLOURS = (                 # plain studio backdrops seen on real covers
+    (24, 38, 78),      # navy
+    (18, 18, 20),      # black
+    (176, 28, 38),     # red
+    (16, 84, 58),      # deep green
+    (232, 186, 36),    # mustard yellow
+    (238, 232, 220),   # cream
+    (236, 196, 202),   # blush pink
+    (150, 192, 228),   # sky blue
+)
+MASTHEAD_BAND = 0.22               # the top part of a cover where the magazine name sits
+_studio_cache: "OrderedDict[tuple, tuple]" = OrderedDict()
+
+
+def _lum(c) -> float:
+    return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255.0
+
+
+def studio_colour(cover: Image.Image) -> tuple[int, int, int]:
+    """The plain backdrop colour that suits this cover: far in brightness from its magazine name (so the name stays
+    readable behind the person's head) and close to the cover's own accent colour (so it looks designed)."""
+    small = cover.convert("RGBA").resize((96, 128), Image.BILINEAR)
+    a = np.asarray(small, dtype=np.float32)
+    rgb, op = a[..., :3], a[..., 3] > 160
+    band = op[: int(128 * MASTHEAD_BAND)]
+    top = rgb[: int(128 * MASTHEAD_BAND)][band]
+    name = top.mean(axis=0) if len(top) else np.array((255.0, 255.0, 255.0))
+    px = rgb[op]
+    accent = None
+    if len(px):
+        mx, mn = px.max(axis=1), px.min(axis=1)
+        sat = (mx - mn) / np.maximum(mx, 1)
+        vivid = px[(sat > 0.35) & (mx > 60)]
+        if len(vivid) >= max(12, len(px) * 0.03):
+            q = (vivid // 32).astype(np.int32)                       # the most common vivid colour
+            keys = q[:, 0] * 64 + q[:, 1] * 8 + q[:, 2]
+            top_key = np.bincount(keys).argmax()
+            accent = vivid[keys == top_key].mean(axis=0)
+    best, best_score = STUDIO_COLOURS[0], -1e9
+    for c in STUDIO_COLOURS:
+        apart = abs(_lum(c) - _lum(name))
+        score = apart * 1.2 - (0.0 if apart >= 0.35 else 2.0)
+        if accent is not None:
+            score += 1.0 - min(1.0, float(np.linalg.norm(np.array(c, np.float32) - accent)) / 300.0)
+        if score > best_score:
+            best, best_score = c, score
+    return tuple(int(v) for v in best)
+
+
+def studio_colour_for(fid: str, store: Store | None) -> tuple[int, int, int]:
+    """studio_colour of a cover id ("m:<name>"), cached until the cover file changes. Raises LookupError if missing."""
+    kind, _, name = fid.partition(":")
+    if kind != "m" or store is None or name not in store.names():
+        raise LookupError("no cover")
+    try:
+        stamp = (store.dir / (name + ".png")).stat().st_mtime_ns
+    except OSError:
+        stamp = 0
+    key = (str(store.dir), name, stamp)
+    with _cache_lock:
+        if key in _studio_cache:
+            return _studio_cache[key]
+    col = studio_colour(store.load(name))
+    with _cache_lock:
+        _studio_cache[key] = col
+        while len(_studio_cache) > CACHE_MAX:
+            _studio_cache.popitem(last=False)
+    return col
+
+
+def head_over(framed: Image.Image, person: Image.Image, alpha: Image.Image, band: float = MASTHEAD_BAND,
+              fade: float = 0.07) -> Image.Image:
+    """The person laid back over the top band of a framed cover, so the head stands in front of the magazine name
+    (cover lines lower down stay in front of the person). All three pictures are the same view of the photo."""
+    w, h = framed.size
+    p = np.asarray(person.convert("RGB").resize((w, h), Image.BILINEAR), dtype=np.float32)
+    f = np.asarray(framed.convert("RGB"), dtype=np.float32)
+    a = np.asarray(alpha.convert("L").resize((w, h), Image.BILINEAR), dtype=np.float32) / 255.0
+    y = np.arange(h, dtype=np.float32) / max(1, h)
+    keep = np.clip((band + fade - y) / max(fade, 1e-6), 0.0, 1.0)[:, None]   # 1 in the band, fading out below it
+    m = (a * keep)[..., None]
+    return Image.fromarray(np.clip(p * m + f * (1 - m) + 0.5, 0, 255).astype(np.uint8), "RGB")
+
+
 def thumb(fid: str, store: Store | None = None, size=(240, 180), text: str = "") -> Image.Image:
     """A sample photo (soft grey person on a light wall) inside the frame, for the pickers."""
     w, h = size

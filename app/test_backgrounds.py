@@ -252,3 +252,77 @@ def test_http_endpoints(ctx):
     assert code == 200 and png[:4] == b"\x89PNG"
     code, a = ctx.j("POST", "/api/admin/background/remove", {"name": "Red Wall"})
     assert a["backgrounds"]["own"] == []
+
+
+# ---------------- magazine "studio" look: plain cover colour behind the person, head in front of the name ----------------
+def cover_with_name(name_rgb, accent=(30, 50, 140)):
+    """A 300x400 cover overlay: a masthead band in name_rgb, a small accent box, a see-through middle."""
+    from PIL import ImageDraw
+    im = Image.new("RGBA", (300, 400), (255, 255, 255, 0))
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, 300, 70], fill=name_rgb + (255,))
+    d.rectangle([4, 300, 60, 340], fill=accent + (255,))
+    d.rectangle([240, 350, 290, 390], fill=(255, 255, 255, 255))
+    buf = io.BytesIO(); im.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_studio_colour_keeps_the_magazine_name_readable():
+    import photoframes as PF
+    light_name = Image.open(io.BytesIO(cover_with_name((250, 250, 250))))
+    dark_name = Image.open(io.BytesIO(cover_with_name((15, 15, 15), accent=(230, 190, 40))))
+    c1, c2 = PF.studio_colour(light_name), PF.studio_colour(dark_name)
+    assert c1 in PF.STUDIO_COLOURS and c2 in PF.STUDIO_COLOURS
+    assert PF._lum(c1) < 0.3                                        # white name: a deep backdrop
+    assert PF._lum(c2) > 0.6 and c2 == (232, 186, 36)               # black name, yellow accent: the yellow backdrop
+    assert PF.studio_colour(light_name) == c1                       # the same cover always gets the same colour
+
+
+def test_magazine_studio_look_with_the_green_screen(env):
+    b, st, d = env
+    b.preview.cam = type("Cam", (), {"frame": lambda self: photo_with_person(), "stop": lambda self: None, "kind": "fake"})()
+    b.covers.add("Night", cover_with_name((250, 250, 250)))
+    b.covers.add("Sunny", cover_with_name((15, 15, 15), accent=(230, 190, 40)))
+    st.update({"event_cut": "green", "event_bg_default": "none"})
+    to_event(b, st, "magazine")
+    b.set_photo_frame("m:Night")
+    live = b.live_frame(photo_with_person())                        # the live picture shows the studio colour too
+    assert live.getpixel((4, 120))[1] < 90 and live.getpixel((160, 60))[0] > 200
+    b.capture()
+    img = b.frame_image(0).convert("RGB")
+    assert img.size == (180, 240)
+    wall = img.getpixel((6, 150))
+    assert PF_lum(wall) < 0.3 and wall[1] < 90                      # the green wall became the cover's deep colour
+    head = img.getpixel((90, 36))                                   # inside the masthead band, on the head
+    assert head[0] > 200 and head[2] < 190 and head != (250, 250, 250)   # the head stands in front of the name
+    assert img.getpixel((175, 10)) == (250, 250, 250)               # the name itself is still there beside the head
+    b.set_photo_frame("m:Sunny")                                    # a new cover brings its own colour
+    assert b.frame_image(0).convert("RGB").getpixel((6, 150))[0] > 200
+    st.update({"event_cover_studio": False})                        # the owner switched the look off
+    b.set_photo_frame("m:Night")
+    off = b.frame_image(0).convert("RGB")
+    assert off.getpixel((6, 150))[1] > 120                          # the green wall is back
+    assert off.getpixel((90, 36)) == (250, 250, 250)                # and the name covers the head again
+    st.update({"event_cover_studio": True})
+    b.set_background("g:Sunshine")                                  # the customer's background wins over the studio colour
+    assert b.frame_image(0).convert("RGB").getpixel((90, 36)) == (250, 250, 250)
+    b.set_background("none")
+    b.print()
+    assert b.public_state()["state"] == "done" and b.last_print_ok
+
+
+def test_magazine_studio_look_skipped_without_a_cut_out(env):
+    b, st, d = env
+    b.preview.cam = type("Cam", (), {"frame": lambda self: photo_with_person(), "stop": lambda self: None, "kind": "fake"})()
+    b.covers.add("Night", cover_with_name((250, 250, 250)))
+    b.segmenter.available = lambda: False
+    st.update({"event_cut": "ai"})
+    to_event(b, st, "magazine")
+    assert b.cover_studio() is None
+    b.capture()
+    img = b.frame_image(0).convert("RGB")
+    assert img.getpixel((6, 150))[1] > 120 and img.getpixel((90, 36)) == (250, 250, 250)   # photo as it was
+
+
+def PF_lum(c):
+    return (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) / 255.0
