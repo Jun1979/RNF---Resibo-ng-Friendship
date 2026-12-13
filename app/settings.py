@@ -22,6 +22,7 @@ from PIL import Image, ImageOps
 
 import camera as camera_mod  # noqa: E402
 import robot as robot_mod  # noqa: E402
+import storage as storage_mod  # noqa: E402
 
 PHOTO_SIZES = {"small": 0.62, "medium": 0.8, "large": 1.0}
 PRINTER_KINDS = ("sim", "device", "tcp", "winspool", "winpage", "photo")
@@ -158,6 +159,10 @@ DEFAULTS: dict = {
     "video_seconds": 20,          # longest recording; the guest can tap Done to stop sooner
     "video_qr_seconds": 120,      # how long the QR screen (and the phone link) stays up after the video
     "video_prompt": "",           # short line on the record screen; empty = built-in
+    "save_enabled": False,        # keep a copy of each turn's pictures / video on this PC's drive (Admin > Storage); OFF by default
+    "save_folder": "",            # where (picked with Browse); empty = Pictures/RNF Booth Saves of this PC's user
+    "save_limits": dict(storage_mod.DEFAULT_LIMITS),   # % of the drive for each booth type (0 = do not save that type)
+    "save_keep_days": 7,          # delete saved files after this many days (0 = never; then only the % limit removes old ones)
     "hotspot_ssid": "RNF-Booth",
     "hotspot_password": "",
     "hotspot_ip": "10.42.0.1",
@@ -496,6 +501,16 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             out[key] = _int(v, key, 30, 600)
         elif key == "video_prompt":
             out[key] = _text(v, key, 120)
+        elif key == "save_enabled":
+            out[key] = _bool(v, key)
+        elif key == "save_folder":
+            if not isinstance(v, str) or len(v) > 400:      # not _text(): folder names may hold double spaces
+                raise ValueError("save_folder: pick the folder with Browse")
+            out[key] = storage_mod.validate_folder_text(v)
+        elif key == "save_limits":
+            out[key] = storage_mod.validate_limits(v)
+        elif key == "save_keep_days":
+            out[key] = _int(v, key, 0, storage_mod.KEEP_MAX_DAYS)
         elif key == "copy_max_downloads":
             out[key] = _int(v, key, 1, 20)
         elif key == "hotspot_ssid":

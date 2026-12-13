@@ -279,12 +279,12 @@ function loginView(hasPin) {
 
 /* ---------- section switcher ---------- */
 const SECTIONS = [["business", "Business"], ["humor", "Humor"], ["printer", "Printer"], ["camera", "Camera"],
-                  ["coin", "Coin and QR"], ["copy", "Digital copy"], ["aifun", "AI Photo Fun"], ["security", "Security"]];
+                  ["coin", "Coin and QR"], ["copy", "Digital copy"], ["aifun", "AI Photo Fun"], ["storage", "Storage"], ["security", "Security"]];
 function nav() {
   const list = artOpen ? [...SECTIONS, ["art", "Art maker"], ["qrtest", "QR payment test"]] : SECTIONS;
   $("sections").replaceChildren(...list.map(([k, t]) => {
     const b = h("button", {"aria-selected": String(section === k),
-      onclick: () => { if (artHeld) { artHeld = false; return; } section = k; bizDraft = null; if (k === "humor") loadHumor(); else show(); }}, t);
+      onclick: () => { if (artHeld) { artHeld = false; return; } section = k; bizDraft = null; stDraft = null; stBrowse = null; if (k === "humor") loadHumor(); else show(); }}, t);
     if (k === "security") holdToOpen(b);        // hidden way in on a touch screen: hold the Security tab 3 seconds
     return b;
   }));
@@ -298,7 +298,7 @@ function show() {
   if (section === "art") { renderArt(); return; }
   if (section === "qrtest") { v.replaceChildren(h("div", {class: "single"}, qrTestView())); return; }
   const body = {business: bizView, printer: printerView, camera: cameraView, coin: coinView,
-                copy: copyView, aifun: aifunView, security: securityView}[section]();
+                copy: copyView, aifun: aifunView, storage: storageView, security: securityView}[section]();
   v.replaceChildren(h("div", {class: "single"}, body));
 }
 async function refresh() { A = await api("/api/admin/state"); }
@@ -714,7 +714,7 @@ function eventCard() {
   const tpls = (A.event_templates || []).map(t => ({t, c: fChk(t.name + " (" + t.frames + (t.frames === 1 ? " photo)" : " photos)"), !off.has(t.id))}));
   return card("Booth type and event strips",
     ed.el,
-    h("p", {class: "hint"}, "Event type: the customer picks a layout, and the booth takes one photo per frame, each with its own countdown. Each strip prints the event name, date, your logo and promo QR. No jokes in this type. If the digital copy is on (Digital copy tab), the customer can get a colored animated GIF of their photos on their phone. Pictures are not saved."),
+    h("p", {class: "hint"}, "Event type: the customer picks a layout, and the booth takes one photo per frame, each with its own countdown. Each strip prints the event name, date, your logo and promo QR. No jokes in this type. If the digital copy is on (Digital copy tab), the customer can get a colored animated GIF of their photos on their phone. Pictures are not saved unless saving is on in the Storage tab."),
     nm.el, tg.el, ft.el,
     h("div", {class: "grp"}, "Layouts the customer can choose"),
     ...tpls.map(x => x.c.el),
@@ -1160,7 +1160,7 @@ function smartRoastCard() {
   };
   syncProv();
   return card("Smart roast (online)",
-    h("p", {class: "hint"}, "OFF by default. When it is on, each customer photo is shrunk and sent over the internet to the AI service you choose below (Claude, GPT or DeepSeek) while the customer checks the picture. It is not saved. Every check is billed to the owner of the key. If the internet or the key fails, the receipt still prints with the normal items. A short notice is shown to customers on the photo screens."),
+    h("p", {class: "hint"}, "OFF by default. When it is on, each customer photo is shrunk and sent over the internet to the AI service you choose below (Claude, GPT or DeepSeek) while the customer checks the picture. The booth itself saves nothing unless saving is on in the Storage tab. Every check is billed to the owner of the key. If the internet or the key fails, the receipt still prints with the normal items. A short notice is shown to customers on the photo screens."),
     h("p", {class: "hint"}, "Do not use it where children may be photographed unless their parents agree."),
     on.el, prov.el, key.el, keyNote, model.el,
     h("div", {class: "ctrl"}, rmBtn, modelsBtn), modelsOut,
@@ -1498,7 +1498,7 @@ function copyView() {
   return h("div", {}, card("Digital copy over the booth Wi-Fi", en.el,
     h("label", {class: "f"}, "What the customer can pick on their phone (one, two or all; two or more come as a ZIP)"),
     oPhoto.el, oGif.el, oRcpt.el, oRgif.el, filt.el, secs.el, wifiQr.el,
-    h("div", {class: "note"}, "The phone can only open the link while it is on the same network as the booth, so the internet alone cannot replace the Wi-Fi QR. If your customers' phones are already on your shop Wi-Fi (the one this PC is on), turn the Wi-Fi QR off and set the address below to this PC's address on that network. The receipt copies show the printed receipt text too. Never saved on the booth: it stays in memory, the link expires, and ending the session erases it. Customers join the booth's own Wi-Fi first, then open the link. This needs a USB Wi-Fi adapter that can act as an access point (not tested on real hardware yet)."),
+    h("div", {class: "note"}, "The phone can only open the link while it is on the same network as the booth, so the internet alone cannot replace the Wi-Fi QR. If your customers' phones are already on your shop Wi-Fi (the one this PC is on), turn the Wi-Fi QR off and set the address below to this PC's address on that network. The receipt copies show the printed receipt text too. The phone link itself is never saved: it stays in memory, the link expires, and ending the session erases it (a saved copy is kept only when saving is on in the Storage tab). Customers join the booth's own Wi-Fi first, then open the link. This needs a USB Wi-Fi adapter that can act as an access point (not tested on real hardware yet)."),
     ttl.el, dl.el, ssid.el, pw.el, ip.el, port.el,
     A.copy_server.error ? h("p", {class: "bad"}, A.copy_server.error) : "",
     A.firewall && A.firewall.applies && A.firewall.busy ? h("p", {class: "hint"},
@@ -1509,11 +1509,144 @@ function copyView() {
       A.platform === "linux" ? h("button", {class: "ghost", onclick: () => run(async () => (await api("/api/admin/hotspot/apply", {})).message, "Wi-Fi settings applied")}, "Apply Wi-Fi settings now") : "")));
 }
 
+/* ---------- Storage: keep a copy of each turn on this PC (owner's choice, OFF by default) ----------
+   Everything is picked by touch: Browse for the folder, +/- for the percentages, buttons for the days. */
+const ST_MODES = [["friendship", "Friendship Receipt", "photo + colour receipt"], ["event", "Photo Strip", "colour strip, GIF and each photo"],
+                  ["aifun", "AI Photo", "AI picture + colour print"], ["video", "Video Guestbook", "the video"]];
+let stDraft = null, stBrowse = null;
+function fmtBytes(n) {
+  n = Math.max(0, n || 0);
+  for (const [u, z] of [["GB", 1024 ** 3], ["MB", 1024 ** 2], ["KB", 1024]])
+    if (n >= z) { const v = n / z; return (v < 100 ? v.toFixed(1) : Math.round(v)) + " " + u; }
+  return n + " bytes";
+}
+function keepText(d) { return d === 0 ? "Never (only the % limit removes old files)" : d === 7 ? "1 week" : d + (d === 1 ? " day" : " days"); }
+async function stOpen(path) {
+  const r = await run(() => api("/api/admin/storage/folders", path ? {path} : {}));
+  if (r && r !== true) { stBrowse = r; show(); }
+}
+function stBrowser() {
+  const B = stBrowse;
+  const list = h("div", {style: "display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;max-height:220px;overflow:auto"},
+    ...B.folders.map(n => h("button", {class: "ghost", onclick: () => stOpen(B.path.replace(/[\\/]+$/, "") + (B.path.includes("\\") ? "\\" : "/") + n)}, "📁 " + n)),
+    B.folders.length ? "" : h("span", {class: "hint"}, "No folders inside this one."));
+  return card("Pick the folder",
+    h("div", {style: "display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px"},
+      ...B.roots.map(r => h("button", {class: "chip", onclick: () => stOpen(r.path)}, r.label))),
+    h("p", {}, h("b", {}, B.path)),
+    h("div", {class: "ctrl"},
+      B.parent ? h("button", {class: "ghost", onclick: () => stOpen(B.parent)}, "↑ Up one level") : "",
+      h("button", {class: "ghost", onclick: () => run(async () => { stBrowse = await api("/api/admin/storage/newfolder", {path: B.path}); show(); })},
+        B.has_new ? "Open the “" + B.new_name + "” folder here" : "Make a new “" + B.new_name + "” folder here")),
+    list, B.more ? h("p", {class: "hint"}, "Only the first 300 folders are shown.") : "",
+    B.allowed ? "" : h("p", {class: "bad"}, B.why),
+    h("div", {class: "ctrl"},
+      h("button", {class: "primary", disabled: !B.allowed, onclick: async () => {
+        if (await saveSettings({save_folder: B.path}, "Folder saved")) { stBrowse = null; show(); } }}, "Use this folder"),
+      h("button", {class: "ghost", onclick: () => { stBrowse = null; show(); }}, "Cancel")));
+}
+function storageView() {
+  const s = A.settings, T = A.storage || {};
+  if (T.error) return card("Storage", h("p", {class: "bad"}, T.error));
+  if (!stDraft) stDraft = {en: s.save_enabled, limits: {...s.save_limits}, keep: s.save_keep_days};
+  const D = stDraft;
+  const en = h("input", {type: "checkbox", class: "sw", checked: D.en, onchange: e => { D.en = e.target.checked; }});
+  // --- live numbers: they change while the owner taps + / -
+  const totalLine = h("p", {}), warnBox = h("div", {});
+  const rows = ST_MODES.map(([m, label, what]) => {
+    const M = T.modes[m];
+    const val = h("input", {type: "number", min: 0, max: T.max_each, step: 1, value: String(D.limits[m]), inputmode: "numeric",
+      style: "width:72px;text-align:center;font-size:18px", "aria-label": label + " percent"});
+    const info = h("div", {class: "hint", style: "margin:2px 0 0"});
+    const setV = v => { v = Math.max(0, Math.min(T.max_each, Math.round(Number(v) || 0))); D.limits[m] = v; val.value = String(v); upd(); };
+    val.addEventListener("input", () => { D.limits[m] = Math.max(0, Math.min(T.max_each, Math.round(Number(val.value) || 0))); upd(); });
+    val.addEventListener("change", () => setV(val.value));
+    const b = (t, d) => h("button", {class: "ghost", style: "min-width:46px", onclick: () => setV(D.limits[m] + d)}, t);
+    const paint = () => {
+      const p = D.limits[m], lim = T.total * p / 100;
+      const parts = [p ? "about " + fmtBytes(lim) + " of space" : "not saved (0%)",
+        "now " + fmtBytes(M.used) + " in " + M.turns + (M.turns === 1 ? " turn" : " turns")];
+      if (p && M.avg) parts.push("room for about " + Math.max(0, Math.floor(Math.min(lim - M.used, T.free - T.reserve) / M.avg)).toLocaleString() + " more");
+      if (M.oldest) parts.push("oldest " + M.oldest);
+      info.textContent = parts.join(" · ");
+    };
+    return {m, paint, el: h("div", {style: "padding:8px 0;border-bottom:1px solid var(--line)"},
+      h("div", {style: "display:flex;align-items:center;gap:6px;flex-wrap:wrap"},
+        h("div", {style: "flex:1 1 180px"}, h("b", {}, label), h("div", {class: "hint", style: "margin:0"}, "Saves: " + what)),
+        b("−5", -5), b("−1", -1), val, h("span", {}, "%"), b("+1", 1), b("+5", 5)), info)};
+  });
+  function upd() {
+    const sum = Object.values(D.limits).reduce((a, b) => a + b, 0);
+    const left = T.max_pct - sum;
+    totalLine.replaceChildren(h("b", {}, "Assigned: " + sum + "%"), " of the drive (" + fmtBytes(T.total * sum / 100) + "). ",
+      "This drive can give the booth up to " + T.max_pct + "% now. ",
+      left >= 0 ? h("span", {}, "Still free to assign: " + left + "%.") : h("span", {class: "bad"}, "That is " + (-left) + "% more than the drive has room for."));
+    const w = [];
+    if (sum > T.max_total) w.push(h("div", {class: "warn"}, "All booth types together can have at most " + T.max_total + "% of the drive. Lower one of them before you save."));
+    else if (sum > T.room_pct) w.push(h("div", {class: "warn"}, "Your limits add up to " + sum + "%, but the drive only has room for about " + T.room_pct + "% now (free space plus the booth's own files, keeping " + fmtBytes(T.reserve) + " free for the computer). Saving pauses when the drive is almost full."));
+    warnBox.replaceChildren(...w);
+    rows.forEach(r => r.paint());
+  }
+  // --- keep for (days)
+  const days = h("input", {type: "number", min: 0, max: T.keep_max, step: 1, value: String(D.keep), inputmode: "numeric",
+    style: "width:90px;text-align:center;font-size:18px", "aria-label": "Days to keep"});
+  const keepNow = h("p", {class: "hint"});
+  const setDays = v => { D.keep = Math.max(0, Math.min(T.keep_max, Math.round(Number(v) || 0))); days.value = String(D.keep); keepPaint(); };
+  const quick = h("div", {style: "display:flex;flex-wrap:wrap;gap:6px;margin:6px 0"});
+  function keepPaint() {
+    keepNow.textContent = "Now: " + keepText(D.keep) + ". " + (D.keep === 0
+      ? "Files stay until a booth type reaches its % limit; then its oldest turns are deleted to make room."
+      : "Every saved file is deleted " + D.keep + (D.keep === 1 ? " day" : " days") + " after it was taken. The % limit still removes the oldest turns earlier if the space runs out.");
+    quick.replaceChildren(...[[0, "Never"], [1, "1 day"], [7, "1 week"], [30, "30 days"]].map(([v, t]) =>
+      h("button", {class: "chip", "aria-pressed": String(D.keep === v), style: D.keep === v ? "background:var(--ink);color:#fff" : "",
+        onclick: () => setDays(v)}, t)));
+  }
+  days.addEventListener("input", () => { D.keep = Math.max(0, Math.min(T.keep_max, Math.round(Number(days.value) || 0))); keepPaint(); });
+  days.addEventListener("change", () => setDays(days.value));
+  keepPaint();
+  // --- warnings from the booth itself (folder, full drive, a booth type near its share)
+  const warns = (T.warnings || []).map(x => h("div", {class: x.level === "bad" ? "warn bad" : "warn"}, x.text));
+  const save = () => saveSettings({save_enabled: D.en, save_limits: {...D.limits}, save_keep_days: D.keep})
+    .then(ok => { if (ok) { stDraft = null; show(); } });
+  const stat = (big, small, bad) => h("div", {class: "stat"}, h("b", {class: bad ? "bad" : ""}, big), small);
+  upd();
+  return h("div", {},
+    stBrowse ? stBrowser() : "",
+    card("Save to this PC",
+      h("label", {class: "check"}, en, h("span", {}, "Keep a copy of each customer's pictures and videos on this PC")),
+      h("p", {class: "hint"}, "OFF by default. When it is on, the privacy notice tells customers that a copy is kept, and for how long. Files stay on this PC only; nothing is uploaded. Only the booth's own files (names starting with rnf-) are ever deleted."),
+      h("label", {class: "f"}, "Folder"),
+      h("p", {}, h("b", {}, T.folder), T.custom ? "" : h("span", {class: "hint"}, " (the booth's default folder)")),
+      T.folder_error ? h("p", {class: "bad"}, T.folder_error) : "",
+      h("div", {class: "ctrl"},
+        h("button", {class: "ghost", onclick: () => stOpen(T.folder)}, "Browse…"),
+        T.custom ? h("button", {class: "ghost", onclick: () => saveSettings({save_folder: ""}, "Default folder")}, "Use the default folder") : ""),
+      h("p", {class: "hint"}, "Inside it the booth makes one folder for each booth type, with one folder per day. Changing the folder leaves the old files where they are.")),
+    card("Drive space",
+      stat(fmtBytes(T.total), "drive size"), stat(fmtBytes(T.free), "free now", T.free < T.reserve),
+      stat(fmtBytes(T.booth_bytes), "booth's saved files"), stat(fmtBytes(T.reserve), "always kept free for the computer"),
+      h("p", {class: "hint"}, "The booth checks the drive before every save. If saving would leave less than " + fmtBytes(T.reserve) + " free, that file is not saved and a warning shows here and in the Watchdog list."),
+      ...warns,
+      T.last_saved ? h("p", {class: "hint"}, "Last file saved: " + T.last_saved + ".") : ""),
+    card("Space for each booth type (% of the drive)",
+      h("p", {class: "hint"}, "When a booth type reaches its %, its oldest turns are deleted to make room for the new one (the photo and receipt of one customer go together). 0% = that booth type is not saved."),
+      ...rows.map(r => r.el), totalLine, warnBox),
+    card("Keep files for",
+      quick, h("div", {style: "display:flex;align-items:center;gap:6px"},
+        h("button", {class: "ghost", style: "min-width:46px", onclick: () => setDays(D.keep - 1)}, "−1"), days, h("span", {}, "days"),
+        h("button", {class: "ghost", style: "min-width:46px", onclick: () => setDays(D.keep + 1)}, "+1")),
+      keepNow, h("p", {class: "hint"}, "0 days = Never. Old files are checked every 10 minutes and before every save.")),
+    h("div", {class: "ctrl"},
+      h("button", {class: "primary", onclick: save}, "Save"),
+      h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/storage/clean", {}); show(); }, "Cleaned up")}, "Clean up now"),
+      h("button", {class: "ghost", onclick: () => run(async () => { await refresh(); show(); })}, "Refresh numbers")));
+}
+
 /* ---------- Watchdog: is the booth healthy, and what did it fix by itself ---------- */
 const WD_KIND = {start: "Started", hung: "Stopped answering", crash: "Crashed", crash_loop: "Crashing again and again", recovered: "Answers again",
   print_unstuck: "Printer did not answer", screen_restart: "Screen browser restarted", screen_restart_failed: "Screen restart failed",
   restart_asked: "Restart requested", closed: "Closed", supervisor_start: "Supervisor started", supervisor_stop: "Supervisor stopped",
-  watchdog_error: "Watchdog problem", cannot_start: "Could not start", qr_paid: "QR payment received", qr_fail: "QR code could not be made"};
+  watchdog_error: "Watchdog problem", cannot_start: "Could not start", storage: "Saving to this PC", qr_paid: "QR payment received", qr_fail: "QR code could not be made"};
 function watchdogCard() {
   const W = A.watchdog || {supervised: false, running: false, up_seconds: 0, starts_today: 0, problems_today: 0, events: []};
   const on = fChk("Watchdog on: check the booth every few seconds, restart it when it freezes, and free a screen stuck on \"printing\"", A.settings.watchdog_enabled !== false);

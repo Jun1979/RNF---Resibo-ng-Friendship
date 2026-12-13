@@ -56,6 +56,7 @@ import keyvault  # noqa: E402
 import robot as robot_mod  # noqa: E402
 import videoshare  # noqa: E402
 import settings as settings_mod  # noqa: E402
+import storage as storage_mod  # noqa: E402
 from settings import Auth, Settings, validate_patch  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -549,7 +550,14 @@ class App:
             "privacy_default": self.booth.privacy_paragraphs({**self.settings.get(), "privacy_text": ""}),
             "aifun": self._aifun_info(s),
             "qrpay": self._qr_info(s),
+            "storage": self._storage_info(s),
         }
+
+    def _storage_info(self, s) -> dict:
+        try:
+            return self.booth.saver.status(s)
+        except Exception as e:      # noqa: BLE001 - a broken drive must never break the admin screen
+            return {"error": f"The booth could not read the storage: {e}"}
 
     def _qr_info(self, s) -> dict:
         b = self.booth
@@ -596,12 +604,51 @@ class App:
         aprov = body.get("aifun_provider", self.settings.get()["aifun_provider"])
         if body.get("aifun_enabled") is True and aprov != "mock" and not self.booth.aifun_key.has_key(aprov):
             raise ValueError("Save the API key for the chosen AI service first, then turn AI Photo Fun on")
+        cur = self.settings.get()
+        prog = self.booth.saver.program_dir
+        if body.get("save_folder"):
+            body = {**body, "save_folder": storage_mod.check_folder(str(body["save_folder"]), prog)}
+        if body.get("save_enabled") is True:
+            folder = body.get("save_folder", cur["save_folder"])
+            # turning saving on: the folder must be usable now (the default one is made if needed)
+            storage_mod.check_folder(folder or str(storage_mod.default_folder()), prog, create=not folder)
         self.settings.update(body)
         self.booth.apply_settings()
+        if any(k in body for k in ("save_limits", "save_keep_days", "save_enabled")) and self.settings.get()["save_enabled"]:
+            threading.Thread(target=self._storage_clean, daemon=True).start()   # a lowered limit or fewer days applies now
         if "win_autostart" in body and sys.platform == "win32":
             winstartup.apply(self.settings.get()["win_autostart"])
         self.firewall.on_settings(body, self.settings.get())    # a new share port gets its firewall rule (Windows)
         return self.admin_state()
+
+    def _storage_clean(self) -> None:
+        try:
+            self.booth.saver.clean()
+        except Exception:      # noqa: BLE001
+            pass
+
+    def admin_storage_folders(self, body: dict) -> dict:
+        """Folder chooser for Admin > Storage: the sub-folders of one folder (names only), never a typed path."""
+        path = body.get("path")
+        if path is not None and not isinstance(path, str):
+            raise ValueError("pick a folder from the list")
+        return storage_mod.list_folder(path or str(self.booth.saver.folder().parent), self.booth.saver.program_dir)
+
+    def admin_storage_newfolder(self, body: dict) -> dict:
+        """Make (or open) the "RNF Booth Saves" folder inside the folder shown in the chooser."""
+        path = body.get("path")
+        if not isinstance(path, str) or not path:
+            raise ValueError("open a folder first")
+        made = storage_mod.make_new_folder(path, self.booth.saver.program_dir)
+        return storage_mod.list_folder(made, self.booth.saver.program_dir)
+
+    def admin_storage_clean(self, body: dict) -> dict:
+        """Delete saved files past their keep-for days (and over a lowered limit) now, then show the numbers again."""
+        self.booth.saver.clean()
+        return self.admin_state()
+
+    def admin_storage_status(self, body: dict) -> dict:
+        return {"storage": self._storage_info(self.settings.get())}
 
     def _firewall_needed(self) -> None:
         if not self.firewall.applies():
@@ -1186,6 +1233,8 @@ ADMIN_POST = {
     "art/reset": "admin_art_reset",
     "robot/preview": "admin_robot_preview", "robot/relearn": "admin_robot_relearn", "robot/test": "admin_robot_test",
     "firewall/check": "admin_firewall_check", "firewall/fix": "admin_firewall_fix",
+    "storage/folders": "admin_storage_folders", "storage/newfolder": "admin_storage_newfolder",
+    "storage/clean": "admin_storage_clean", "storage/status": "admin_storage_status",
 }
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}

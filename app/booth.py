@@ -48,6 +48,7 @@ import vision as vision_mod  # noqa: E402
 import aifun as aifun_mod  # noqa: E402
 import qrpay as qrpay_mod  # noqa: E402
 import videoshare  # noqa: E402
+import storage as storage_mod  # noqa: E402
 
 DONE_WIPE = 120
 PAID_SHOW = 4                   # QR payment: "Paid!" stays this many seconds, then the turn starts by itself
@@ -86,6 +87,13 @@ def view_box(w: int, h: int, aspect: float, view) -> tuple[int, int, int, int]:
 
 def crop_view(img: Image.Image, aspect: float, view) -> Image.Image:
     return img.crop(view_box(img.width, img.height, aspect, view))
+
+
+def _jpeg(img, quality: int = 92) -> bytes:
+    """A saved copy: full size, re-encoded (no EXIF / camera data)."""
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, "JPEG", quality=quality, optimize=True)
+    return buf.getvalue()
 
 
 class HumorError(Exception):
@@ -156,6 +164,9 @@ class Booth:
         self.picker = H.Picker(self.dir / "history.json")
         self.copy = copy_store or copy_share.CopyStore()
         self.videos = video_store or videoshare.VideoStore()     # Video Guestbook: the guest's video, RAM only
+        # Owner's choice (Admin > Storage, OFF by default): a copy of each served turn on this PC's own drive
+        self.saver = storage_mod.Saver(settings.get, program_dir=Path(__file__).resolve().parent.parent,
+                                       sync=sync_print, note=lambda kind, text: self._note(kind, text))
         self.video_error = ""                                    # last Video Guestbook problem, owner only
         self.video_note = ""                                     # how the last video was saved (converted or as recorded)
         self.preview = camera_mod.Preview(settings.get()["camera"]["source"], camera_opener)
@@ -291,14 +302,17 @@ class Booth:
         s = s or self.settings.get()
         if s["privacy_text"]:
             return s["privacy_text"].split("\n")
+        saved = self.saver.active_modes(s)
         out = ["What we collect: one photo of you, taken when you press Snap. The live camera view is not recorded.",
                "How it is used: it is printed on your receipt. Nothing is collected before you tap Start.",
+               self.saved_paragraph(s) if saved else
                "Saved? No. This booth does not keep your photo. It is wiped when your turn ends."]
         if s["copy_enabled"]:
             out.append(f"Digital copy: only if you choose it, your photo is kept for {s['copy_seconds']} seconds so you can pick a filter and download it with the QR code, then it is deleted.")
         if self.ai_online(s):
             label = vision_mod.PROVIDER_LABEL.get(s["vision_provider"], "an AI service")
-            out.append(f"Receipt jokes: your photo is sent over the internet to {label} so it can write jokes about it. This booth does not save it. The service handles it under its own terms.")
+            out.append(f"Receipt jokes: your photo is sent over the internet to {label} so it can write jokes about it. "
+                       f"The service handles it under its own terms.")
         else:
             out.append("Your photo stays on this booth. It is not sent over the internet.")
             if self._vision_ready(s):
@@ -306,17 +320,43 @@ class Booth:
         if self.aifun_visible(s) and self.aifun_online(s):
             label = aifun_mod.PROVIDER_LABEL.get(s["aifun_provider"], "an AI service")
             out.append(f"AI Photo Fun: only if you choose it, your photo is sent over the internet to {label} to make the AI picture. "
-                       "This booth does not save it. The service handles it under its own terms.")
+                       "The service handles it under its own terms.")
         if s["video_enabled"]:
             out.append(f"Video Guestbook: only if you choose it. The camera and microphone record only after you tap Start recording, "
                        f"for up to {s['video_seconds']} seconds, and no receipt is printed. Your video stays in this booth's memory "
-                       f"for {s['video_qr_seconds']} seconds so you can save it with the QR code, then it is deleted. "
-                       "It is not sent over the internet.")
+                       f"for {s['video_qr_seconds']} seconds so you can save it with the QR code, then it is deleted"
+                       + (" from the screen; the booth's saved copy is explained above. " if "video" in saved else ". ")
+                       + "It is not sent over the internet.")
         if s["robot_idle"]:
             out.append("The robot on the start screen uses the camera only to notice movement in front of the booth. "
                        "Nothing is recorded, saved or sent.")
         out.append("Children should ask a parent or guardian before using the booth.")
         return out
+
+    def saved_paragraph(self, s=None) -> str:
+        """The "Saved?" line of the notice when the owner keeps copies on the booth's own drive."""
+        s = s or self.settings.get()
+        names = {"friendship": "Friendship Receipt photo and receipt", "event": "photo strip",
+                 "aifun": "AI picture", "video": "video"}
+        kept = [names[m] for m in self.saver.active_modes(s)]
+        what = kept[0] if len(kept) == 1 else ", ".join(kept[:-1]) + " and " + kept[-1]
+        return (f"Saved? Yes. This booth keeps a copy of your {what} on its own computer {self.keep_words(s)}. "
+                "It is not uploaded to the internet.")
+
+    @staticmethod
+    def keep_words(s) -> str:
+        d = s["save_keep_days"]
+        if d == 0:
+            return "until the space set aside for it is full (then the oldest copies are deleted)"
+        return f"for up to {d} day{'s' if d != 1 else ''}, then it is deleted"
+
+    def save_line(self, mode, s=None) -> str:
+        """Short line for the photo screens: "" when this booth type is not saved."""
+        s = s or self.settings.get()
+        if mode not in self.saver.active_modes(s):
+            return ""
+        d = s["save_keep_days"]
+        return "A copy is kept on this booth" + (f" for up to {d} day{'s' if d != 1 else ''}." if d else ".")
 
     def ai_consent_paragraphs(self, s=None) -> list:
         """Shown right before the AI Photo Fun photo is taken: the owner's text, or the built-in one."""
@@ -325,7 +365,9 @@ class Booth:
             return s["aifun_consent_text"].split("\n")
         label = aifun_mod.PROVIDER_LABEL.get(s["aifun_provider"], "an AI service")
         out = [f"Your photo will be sent over the internet to {label} to turn it into your AI picture.",
-               "This booth does not save your photo or the AI picture. Both are wiped when your turn ends.",
+               (f"This booth keeps a copy of the AI picture on its own computer {self.keep_words(s)}. "
+                "Your camera photo is wiped when your turn ends." if "aifun" in self.saver.active_modes(s) else
+                "This booth does not save your photo or the AI picture. Both are wiped when your turn ends."),
                "The AI service may keep the photo for a while under its own rules.",
                "Children need a parent or guardian to agree before they continue."]
         if s["aifun_provider"] == "mock":
@@ -443,6 +485,7 @@ class Booth:
                 "idle_seconds": s["idle_seconds"],
                 "last_print_ok": self.last_print_ok,
                 "smart_roast": self.ai_online(s),
+                "save_line": self.save_line(self.mode, s),
                 "edition": s["edition"],
                 "mode": self.mode,
                 "event_name": s["event_name"],
@@ -620,6 +663,7 @@ class Booth:
             self.video_since = None
             self.error = ""
             self.counters.bump("videos")
+            self.saver.save("video", [("video", kind, data)])
             self.preview.resume()
             self._touch()
 
@@ -1353,6 +1397,7 @@ class Booth:
                 strip = (self.template, [f.copy() for f in self.frames])
                 photo = strip[1][0]
                 people = companion = kind = vision = None
+                save = ("event", False)
             elif self.mode == "aifun" and self.state == "review" and self.photo is not None:
                 self.state = "printing"
                 self.printing_since = self.clock()
@@ -1363,16 +1408,17 @@ class Booth:
                 strip = (aifun_template(pic), [pic], self._ai_tagline())
                 photo = pic
                 people = companion = kind = vision = None
+                save = ("aifun", self.ai_plain)
             elif self.state != "review" or self.photo is None:
                 raise BoothError("Not now")
             else:
                 strip = None
         if strip is not None:
             if self.sync_print:
-                self._print_job(photo, people, companion, vision, kind, strip=strip, job=job)
+                self._print_job(photo, people, companion, vision, kind, strip=strip, job=job, save=save)
             else:
                 threading.Thread(target=self._print_job, args=(photo, people, companion, vision, kind, strip),
-                                 kwargs={"job": job}, daemon=True).start()
+                                 kwargs={"job": job, "save": save}, daemon=True).start()
             return
         with self.lock:
             if self.state != "review" or self.photo is None:
@@ -1391,7 +1437,8 @@ class Booth:
             threading.Thread(target=self._print_job, args=(photo, people, companion, vision, kind),
                              kwargs={"job": job, "buddy": buddy}, daemon=True).start()
 
-    def _print_job(self, photo, people, companion=None, vision=None, kind=None, strip=None, job=None, buddy=False):
+    def _print_job(self, photo, people, companion=None, vision=None, kind=None, strip=None, job=None, buddy=False,
+                   save=("friendship", False)):
         s = self.settings.get()
         ok = False
         try:
@@ -1435,6 +1482,7 @@ class Booth:
                 if job is None or job == self._job:
                     self.printed = (img.copy(), slots)
             ok = True
+            self._save_turn(save[0], img, slots, list(strip[1]) if strip is not None else [photo], plain=save[1])
         except HumorError as e:
             msg = "Receipt text problem. Please tell the owner."
             detail = str(e)
@@ -1461,6 +1509,31 @@ class Booth:
                     self.paid = 0
                 self.state = "review"                     # photo kept so they can try again
             self._touch()
+
+    def _save_turn(self, mode, printed, slots, pics, plain=False) -> None:
+        """Owner's choice: keep this served turn on the PC's drive (Admin > Storage). The pictures are encoded in the
+        saver's own thread; nothing happens when saving is off or this booth type has 0%."""
+        if mode not in self.saver.active_modes():
+            return
+        pics = [p.copy() for p in pics if p is not None]
+        if not pics:
+            return
+        files = []
+        if mode == "friendship":
+            files.append(("photo", "jpg", lambda: _jpeg(pics[0])))
+            if printed is not None:
+                files.append(("receipt", "jpg", lambda: copy_share.receipt_jpeg(printed, slots, pics)))
+        elif mode == "event":
+            if printed is not None:
+                files.append(("strip", "jpg", lambda: copy_share.receipt_jpeg(printed, slots, pics)))
+            if len(pics) >= 2:
+                files.append(("gif", "gif", lambda: copy_share.make_gif(pics)))
+            files.extend((f"photo{i + 1}", "jpg", (lambda p=p: _jpeg(p))) for i, p in enumerate(pics))
+        elif mode == "aifun":
+            files.append(("photo" if plain else "ai", "jpg", lambda: _jpeg(pics[0])))
+            if printed is not None:
+                files.append(("print", "jpg", lambda: copy_share.receipt_jpeg(printed, slots, pics)))
+        self.saver.save(mode, files)
 
     def unstick_printing(self, max_seconds: float) -> bool:
         """Watchdog: the screen has said "printing" for too long (the printer never answered).
@@ -1496,6 +1569,7 @@ class Booth:
                 raise BoothError("Digital copy is off")
             if self.mode == "aifun" and self.state == "review" and self.photo is not None:
                 # AI Photo Fun: "scan the QR" instead of (or before) printing. The turn is served, so no refund.
+                self._save_turn("aifun", None, None, [self.photo.copy()], plain=self.ai_plain)
                 self.state = "done"
                 self.done_at = self.clock()
                 self.paid = 0
@@ -1625,6 +1699,10 @@ class Booth:
             pass
         self.preview.reap()
         self.preview.tick()                   # a camera that went black or stopped is restarted by itself
+        try:
+            self.saver.maybe_clean()          # saved files past their keep-for days (every few minutes, only when saving is on)
+        except Exception:      # noqa: BLE001 - saving never stops the booth
+            pass
         self.ai_online()                      # keeps the internet check fresh for the screens
 
     # -- QR Ph (cashless) payment ---------------------------------------------

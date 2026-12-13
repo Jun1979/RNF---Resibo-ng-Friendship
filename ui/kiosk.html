@@ -900,7 +900,7 @@ function render(){
   $("simBtn").style.display = S.sim_receipt ? "" : "none";
   if (!S.sim_receipt) $("simView").style.display = "none";
   $("ssid").textContent = S.ssid || "";
-  const aiTxt = S.smart_roast ? "The photo is checked online for the receipt jokes. It is not saved." : "";
+  const aiTxt = S.smart_roast ? "The photo is checked online for the receipt jokes. " + (S.save_line || "It is not saved on this booth.") : "";
   $("aiNoteShoot").textContent = aiTxt; $("aiNoteReview").textContent = aiTxt;
   $("copyNote").textContent = vid
     ? (S.copy_left != null ? "You have " + S.copy_left + " seconds. " : "") + "On your phone, tap Save video. Your video is deleted from the booth when this screen closes."
