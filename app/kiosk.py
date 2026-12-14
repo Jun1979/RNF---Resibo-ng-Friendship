@@ -605,6 +605,7 @@ class App:
                 "providers": [[p, A.PROVIDER_LABEL[p], A.PROVIDER_MODEL[p]] for p in A.PROVIDERS],
                 "online": b.aifun_online(s), "showing": b.aifun_visible(s),
                 "calls_today": b.aifun_limit.today(), "last_error": b.aifun_error, "log": list(b.aifun_log),
+                "spend": b.ai_spend.summary(s["aifun_usd_php"]),
                 "counts": {"ok": b.counters.snapshot().get("aifun_ok", 0), "fail": b.counters.snapshot().get("aifun_fail", 0)},
                 "defaults": {"scenes": A.DEFAULT_SCENES, "characters": A.DEFAULT_CHARACTERS, "props": A.DEFAULT_PROPS,
                              "looks": A.DEFAULT_LOOKS,
@@ -1047,13 +1048,14 @@ class App:
         res = A.generate(photo, prompt, provider=prov, key=self.booth.aifun_key.get(prov) if prov != "mock" else "",
                          model=model, timeout=float(s["aifun_timeout"]), base_url=self.booth.aifun_base_url,
                          quality=s["aifun_quality"], size=size,
-                         labels=self._aifun_test_labels(pick, model, prov))
+                         labels=self._aifun_test_labels(pick, model, prov), what="test")
         self.booth.counters.bump("aifun_ok" if res.image is not None else "aifun_fail")
         self.booth.aifun_log.appendleft({"at": __import__("datetime").datetime.now().strftime("%d %b %H:%M:%S"),
                                          "ok": res.image is not None, "seconds": res.seconds, "error": str(res.error)[:200],
                                          "picks": "owner test" + (f" ({model})" if model else ""),
-                                         "photo": f"{photo.width}x{photo.height}"})
-        out = {"error": res.error, "seconds": res.seconds}
+                                         "photo": f"{photo.width}x{photo.height}",
+                                         "cost": __import__("aispend").words(res.cost, s["aifun_usd_php"])})
+        out = {"error": res.error, "seconds": res.seconds, "cost": __import__("aispend").words(res.cost, s["aifun_usd_php"])}
         if res.image is not None:
             out["png_b64"] = self._aifun_thumb(res.image)
         return out
@@ -1145,6 +1147,11 @@ class App:
         saved.pop(artmaker.item_key(str(body.get("kind", "")), str(body.get("name", ""))), None)
         self.settings.update({"art_prompts": saved})
         return self.admin_art_state({})
+
+    def admin_aifun_spend_clear(self, body: dict) -> dict:
+        """Owner: start the cost history again (for example after checking it against the Google bill)."""
+        self.booth.ai_spend.clear()
+        return self.admin_state()
 
     def admin_aifun_models(self, body: dict) -> dict:
         """Ask OpenAI which picture models the saved key may use (free; no picture is made)."""
@@ -1332,7 +1339,7 @@ ADMIN_POST = {
     "hotspot/apply": "admin_hotspot", "counters": "admin_counters_reset", "restart": "admin_restart",
     "photo/preview": "admin_photo_preview", "camera/rescan": "admin_camera_rescan", "vision/key": "admin_vision_key", "vision/meter": "admin_vision_meter", "vision/test": "admin_vision_test", "vision/models": "admin_vision_models",
     "aifun/key": "admin_aifun_key", "aifun/test": "admin_aifun_test", "aifun/compare": "admin_aifun_compare",
-    "aifun/models": "admin_aifun_models",
+    "aifun/models": "admin_aifun_models", "aifun/spend_clear": "admin_aifun_spend_clear",
     "credit/token": "admin_credit_token", "credit/balance": "admin_credit_balance", "look/test": "admin_look_test",
     "art/state": "admin_art_state", "art/start": "admin_art_start", "art/status": "admin_art_status",
     "art/keep": "admin_art_keep", "art/discard": "admin_art_discard", "art/stop": "admin_art_stop",

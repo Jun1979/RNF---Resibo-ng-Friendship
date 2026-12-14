@@ -633,14 +633,17 @@ class Maker:
             if not k:
                 raise ArtError("no API key saved")
             model = A.pick_openai_model(s["aifun_model"], self.models_fn())
-            data = call_openai_words(prompt, k, model, timeout, self.base_url_fn() or A.PROVIDER_URL["openai"],
-                                     quality if quality in A.QUALITIES else "medium", OPENAI_SIZE[kind])
+            with A.spending("art", "openai", A.effective_model("openai", model)):
+                data = call_openai_words(prompt, k, model, timeout, self.base_url_fn() or A.PROVIDER_URL["openai"],
+                                         quality if quality in A.QUALITIES else "medium", OPENAI_SIZE[kind])
         elif prov == "gemini":
             k = self.key_fn("gemini")
             if not k:
                 raise ArtError("no API key saved")
-            data = call_gemini_words(prompt, k, A.effective_model("gemini", s["aifun_model"]), timeout,
-                                     self.base_url_fn() or A.PROVIDER_URL["gemini"], ASPECT[kind])
+            model = A.effective_model("gemini", s["aifun_model"])
+            with A.spending("art", "gemini", model):
+                data = call_gemini_words(prompt, k, model, timeout, self.base_url_fn() or A.PROVIDER_URL["gemini"],
+                                         ASPECT[kind])
         else:
             raise ArtError("unknown AI service")
         try:

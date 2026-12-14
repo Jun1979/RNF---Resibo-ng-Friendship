@@ -431,7 +431,7 @@ def make(photo: Image.Image, prompt: str, *, kind: str, aspect: float, pay: str,
             data, left = relay_picture(jpeg, prompt, kind, aspect, relay_url, token, timeout)
             return Result(fit_aspect(A.load_picture(data), aspect, kind), "", round(time.monotonic() - t0, 1), left)
         res = A.generate(photo, prompt, provider=provider, key=key, model=model, timeout=timeout, base_url=base_url,
-                         quality=quality, labels=(label, "online look", ""), size=size, aspect=aspect)
+                         quality=quality, labels=(label, "online look", ""), size=size, aspect=aspect, what="look")
         return Result(fit_aspect(res.image, aspect, kind) if res.image is not None else None, res.error, res.seconds, None)
     except (LookError, A.AiFunError) as e:
         return Result(None, A.redact(str(e)), round(time.monotonic() - t0, 1))

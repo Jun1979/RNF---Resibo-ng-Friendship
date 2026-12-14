@@ -46,6 +46,7 @@ import chroma as chroma_mod  # noqa: E402
 import photoframes as photoframes_mod  # noqa: E402
 import vision as vision_mod  # noqa: E402
 import aifun as aifun_mod  # noqa: E402
+import aispend  # noqa: E402
 import onlinelook  # noqa: E402
 import enhance as enhance_mod  # noqa: E402
 import qrpay as qrpay_mod  # noqa: E402
@@ -197,6 +198,8 @@ class Booth(onlinelook.OnlineLook):
         self.aifun_key = aifun_mod.KeyStore(self.dir / "aifun_key.json", key_backup_dir)
         self.aifun_limit = vision_mod.DailyLimit(self.dir / "aifun_usage.json")
         self.aifun_base_url = None                     # tests point this at a local fake server
+        self.ai_spend = aispend.Spend(self.dir / "ai_spend.json")   # real cost of every paid AI call (numbers only)
+        aifun_mod.LEDGER = self.ai_spend
         self.aifun_openai_models = []                  # picture models the saved OpenAI key may use (asked from OpenAI; RAM)
         self.journal = None             # the watchdog's event journal (set by the kiosk app); None in tests
         self.aifun_log = collections.deque(maxlen=20)  # recent AI pictures (time, ok, seconds, picks, error); memory only, no photos
@@ -933,7 +936,8 @@ class Booth(onlinelook.OnlineLook):
             self.aifun_log.appendleft({"at": dt.datetime.now().strftime("%d %b %H:%M:%S"), "ok": res.image is not None and current,
                                        "seconds": res.seconds, "error": err[:200],
                                        "picks": self._ai_log_words(pick),
-                                       "photo": getattr(self, "_ai_sent_size", "")})
+                                       "photo": getattr(self, "_ai_sent_size", ""),
+                                       "cost": aispend.words(getattr(res, "cost", None), s["aifun_usd_php"])})
             self.counters.bump("aifun_ok" if res.image is not None else "aifun_fail")
         except Exception:      # noqa: BLE001 - a full disk must not leave the customer waiting
             pass

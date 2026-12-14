@@ -26,13 +26,17 @@ import os
 import re
 import secrets
 import tempfile
+import threading
 import time
+from contextlib import contextmanager
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps, ImageStat
+
+import aispend
 
 PROVIDERS = ("gemini", "openai", "mock")
 PROVIDER_LABEL = {"gemini": "Gemini (Google)", "openai": "GPT Image (OpenAI)", "mock": "Test picture (no internet)"}
@@ -978,6 +982,51 @@ def effective_model(provider: str, model: str) -> str:
     return model
 
 
+# ---------------------------------------------------------------- real cost of each call
+# The booth sets LEDGER to its aispend.Spend. A caller wraps a paid call in `spending(...)`; every answer that
+# carries token counts is then written down with its price, also an answer that refused to make a picture (Google
+# bills those tokens too). Refused calls (429, bad key, no internet) carry no tokens and cost nothing.
+LEDGER = None
+_CTX = threading.local()
+
+
+@contextmanager
+def spending(what: str, provider: str, model: str):
+    prev = getattr(_CTX, "tag", None)
+    _CTX.tag = {"what": what, "provider": provider, "model": model}
+    _CTX.last = None
+    try:
+        yield
+    finally:
+        _CTX.tag = prev
+
+
+def last_cost() -> dict | None:
+    """The cost entry of the last paid answer in this thread's `spending` block (None: nothing was billed)."""
+    return getattr(_CTX, "last", None)
+
+
+def _note_usage(data: dict) -> None:
+    tag = getattr(_CTX, "tag", None)
+    if not tag:
+        return
+    try:
+        u = aispend.usage_of(data, tag["provider"])
+        if not u:
+            return
+        picture = bool(find_image_b64(data))
+        if LEDGER is not None:
+            entry = LEDGER.add(what=tag["what"], provider=tag["provider"], model=tag["model"], usage=u, picture=picture)
+        else:
+            entry = {**u, "usd": aispend.cost_usd(tag["model"], u), "model": tag["model"], "picture": picture}
+        prev = getattr(_CTX, "last", None)
+        if prev and prev.get("usd") is not None and entry.get("usd") is not None:
+            entry = dict(entry, usd=round(prev["usd"] + entry["usd"], 6))      # two paid answers in one call: add up
+        _CTX.last = entry
+    except Exception:      # noqa: BLE001 - counting never stops a picture
+        pass
+
+
 def _http(req: urllib.request.Request, timeout: float, hints: dict) -> dict:
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -1007,6 +1056,7 @@ def _http(req: urllib.request.Request, timeout: float, hints: dict) -> dict:
         raise AiFunError("unreadable reply") from None
     if not isinstance(data, dict):
         raise AiFunError("unreadable reply")
+    _note_usage(data)
     return data
 
 
@@ -1253,6 +1303,7 @@ class Result:
     image: Image.Image | None = None
     error: str = ""
     seconds: float = 0.0
+    cost: dict | None = None        # tokens and US$ of this call as the service counted them (None: nothing billed)
 
 
 def load_picture(data: bytes) -> Image.Image:
@@ -1273,9 +1324,18 @@ def load_picture(data: bytes) -> Image.Image:
 
 def generate(photo: Image.Image, prompt: str, *, provider: str, key: str, model: str = "", timeout: float = 60.0,
              base_url: str | None = None, quality: str = "medium", labels: tuple = ("", "", ""), size: str = "",
-             aspect: float = 1.0) -> Result:
+             aspect: float = 1.0, what: str = "aifun") -> Result:
     """Never raises: a Result with the picture, or with an error text. `aspect` (width / height) asks the service
-    for the nearest picture shape it can make (AI Photo Fun keeps the square)."""
+    for the nearest picture shape it can make (AI Photo Fun keeps the square). `what` says which booth part paid,
+    for the cost history."""
+    with spending(what, provider, effective_model(provider, model) if provider in ("gemini", "openai") else provider):
+        res = _generate(photo, prompt, provider=provider, key=key, model=model, timeout=timeout, base_url=base_url,
+                        quality=quality, labels=labels, size=size, aspect=aspect)
+        res.cost = last_cost()
+    return res
+
+
+def _generate(photo, prompt, *, provider, key, model, timeout, base_url, quality, labels, size, aspect) -> Result:
     t0 = time.monotonic()
     try:
         jpeg = prep_jpeg(photo)
