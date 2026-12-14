@@ -46,6 +46,7 @@ import chroma as chroma_mod  # noqa: E402
 import photoframes as photoframes_mod  # noqa: E402
 import vision as vision_mod  # noqa: E402
 import aifun as aifun_mod  # noqa: E402
+import onlinelook  # noqa: E402
 import qrpay as qrpay_mod  # noqa: E402
 import videoshare  # noqa: E402
 import storage as storage_mod  # noqa: E402
@@ -58,7 +59,7 @@ MAX_ZOOM = 3.0                  # review screen: how far the customer can zoom a
 AI_STATES = ("ai_scene", "ai_char", "ai_prop", "ai_consent", "ai_wait", "ai_fail")
 AI_FAIL_IDLE = 120          # the "AI did not work" screen waits at least this long for the customer to choose
 VIDEO_STATES = ("video", "video_save")
-ACTIVE_STATES = ("mode", "template", "people", "shoot", "review") + AI_STATES + VIDEO_STATES   # coin credit is given back if the turn ends here
+ACTIVE_STATES = ("mode", "template", "people", "shoot", "review", "look_wait") + AI_STATES + VIDEO_STATES   # coin credit is given back if the turn ends here
 VIDEO_SAVE_MAX = videoshare.CONVERT_TIMEOUT + 30    # a video still being saved after this long goes back to the record screen
 AI_NEXT = {"ai_scene": ("scene", "ai_char"), "ai_char": ("character", "ai_prop"), "ai_prop": ("prop", "ai_consent")}
 AI_BACK = {"ai_char": "ai_scene", "ai_prop": "ai_char", "ai_consent": "ai_prop"}
@@ -98,6 +99,11 @@ def _jpeg(img, quality: int = 92) -> bytes:
 
 class HumorError(Exception):
     """The humor pool could not be loaded (a line is invalid)."""
+
+
+def ailook_items_any(s, magazine) -> bool:
+    import ailook
+    return bool(ailook.items(s, magazine))
 
 
 class BoothError(ValueError):
@@ -144,7 +150,7 @@ class Counters:
             return dict(self.d)
 
 
-class Booth:
+class Booth(onlinelook.OnlineLook):
     def __init__(self, data_dir, settings, humor_store, *, copy_store=None, video_store=None,
                  clock=time.monotonic, rng=None, camera_opener=camera_mod.open_camera,
                  sync_print=False, key_backup_dir=None):
@@ -208,6 +214,7 @@ class Booth:
         self.pay = None
         self.qrpay = qrpay_mod.Manager(self.dir / "qrpay_ledger.json", self._qr_paid,
                                        clock=time.time if clock is time.monotonic else clock, sync=sync_print)
+        self._look_init(key_backup_dir)                # photo strip: online AI looks (paid by own key or credits)
         self._reset()
         self.apply_settings()
 
@@ -260,6 +267,11 @@ class Booth:
         self.last_print_ok = False
         self._job = getattr(self, "_job", 0) + 1    # a print job that finishes after the session ended (or was released) is ignored
         self.printing_since = None
+        self._look_reset()
+
+    @staticmethod
+    def _fail(msg: str) -> "BoothError":
+        return BoothError(msg)
 
     def _touch(self):
         self.last_touch = self.clock()
@@ -314,9 +326,14 @@ class Booth:
             out.append(f"Receipt jokes: your photo is sent over the internet to {label} so it can write jokes about it. "
                        f"The service handles it under its own terms.")
         else:
-            out.append("Your photo stays on this booth. It is not sent over the internet.")
+            look_line = self.look_privacy(s)
+            out.append("Friendship Receipt: your photo stays on this booth and is not sent over the internet." if look_line
+                       else "Your photo stays on this booth. It is not sent over the internet.")
             if self._vision_ready(s):
                 out.append("The online jokes are off right now because there is no internet, so your receipt uses the booth's own jokes.")
+        look_line = self.look_privacy(s)
+        if look_line:
+            out.append(look_line)
         if self.aifun_visible(s) and self.aifun_online(s):
             label = aifun_mod.PROVIDER_LABEL.get(s["aifun_provider"], "an AI service")
             out.append(f"AI Photo Fun: only if you choose it, your photo is sent over the internet to {label} to make the AI picture. "
@@ -537,6 +554,9 @@ class Booth:
                 out["magazine"] = self.is_magazine()
                 out["pf"] = self.pframe
                 out["smart_roast"] = False
+                out["online_look"] = self.look_public(s)
+                if self.look_active():                 # the AI redraws the whole picture: nothing is laid on the photos
+                    out["bg_on"] = out["pf_on"] = out["stickers_on"] = False
                 out["copy_gif"] = True                 # the digital copy of a strip is a colour GIF of its photos
             if self.mode == "video":
                 out["stickers_on"] = False
@@ -851,6 +871,7 @@ class Booth:
             self.frames_view = [(1.0, 0.5, event_mod.FIT_CENTER_Y)] * tpl["frames"]
             self.bg = self._start_bg(s)
             self.pframe = self._start_frame(s, tpl)
+            self._look_begin(s, tpl)                   # online strip: no background / frame / cover, the AI makes the look
             self.frame_i = 0
             self.state = "shoot"
             self._touch()
@@ -905,8 +926,15 @@ class Booth:
             frame = ImageOps.mirror(frame)
         flipped = flip_out != bool(s["mirror"])      # the customer placed stickers on the live view; the photo may face the other way
         if self.mode == "event":
-            placed, _names = self._placed_stickers(stickers, s, flipped)
-            return self._capture_frame(frame.convert("RGB"), placed)
+            src = frame.convert("RGB")
+            with self.lock:
+                if self.state != "shoot":
+                    raise BoothError("Not now")
+                online = self.look_active()
+                if online and not self._look_capture_check(src, s):
+                    return                             # black / blank photo: not kept, the customer snaps again
+            placed, _names = self._placed_stickers(stickers, s, flipped) if not online else ([], [])
+            return self._capture_frame(src, placed)
         if self.mode == "aifun":
             src = frame.convert("RGB")
             why = aifun_mod.dark_reason(src, s["aifun_min_brightness"], s["aifun_min_detail"])
@@ -1019,7 +1047,8 @@ class Booth:
         """Layouts the customer does not see: the owner's list, plus the Magazine cover layout while no cover is on."""
         s = s or self.settings.get()
         off = list(s["event_templates_off"])
-        if not photoframes_mod.cover_items(self.covers, s["event_cover_off"]):
+        if not photoframes_mod.cover_items(self.covers, s["event_cover_off"]) and not (
+                self.look_usable(s) and ailook_items_any(s, magazine=True)):
             off.append(event_mod.MAGAZINE)
         return off
 
@@ -1156,7 +1185,7 @@ class Booth:
         """Event mode: the customer picked a background. Photos already taken are redone with it."""
         s = self.settings.get()
         with self.lock:
-            if self.mode != "event" or self.state not in ("shoot", "review") or not self.bg_enabled(s):
+            if self.mode != "event" or self.state not in ("shoot", "review") or not self.bg_enabled(s) or self.look_active():
                 raise BoothError("Not now")
             if str(bg_id) not in {i for i, _ in self.bg_items(s)}:
                 raise BoothError("That background is not available")
@@ -1171,7 +1200,7 @@ class Booth:
         """Event mode: the customer picked an event frame. Photos already taken get it at once."""
         s = self.settings.get()
         with self.lock:
-            if self.mode != "event" or self.state not in ("shoot", "review") or not self.pf_enabled(s):
+            if self.mode != "event" or self.state not in ("shoot", "review") or not self.pf_enabled(s) or self.look_active():
                 raise BoothError("Not now")
             if str(fid) not in {i for i, _ in self.pf_items(s)}:
                 raise BoothError("That frame is not available")
@@ -1246,11 +1275,13 @@ class Booth:
             self.frames_view[i] = (1.0, 0.5, event_mod.FIT_CENTER_Y)
             self.frames_stk[i] = list(placed)
             self.frames_alpha[i] = None
+            self._look_retake(i)
             self.frames[i] = self._render_frame(i)
             self.strip_cache = None
             nxt = next((j for j, f in enumerate(self.frames) if f is None), None)
             if nxt is None:
-                self.state = "review"
+                if not self._look_after_frames(self.settings.get()):
+                    self.state = "review"
             else:
                 self.frame_i = nxt
             self.error = ""
@@ -1373,6 +1404,7 @@ class Booth:
                     raise BoothError("Pick a photo to retake")
                 self.frames[index] = self.frames_raw[index] = self.frames_stk[index] = self.frames_alpha[index] = None
                 self.frames_full[index] = None
+                self._look_retake(index)
                 self.frame_i = index
                 self.strip_cache = None
                 self.state = "shoot"
@@ -1659,6 +1691,8 @@ class Booth:
             now = self.clock()
             if self.state == "pay":
                 self._pay_tick(s, now)
+            elif self.state == "look_wait":
+                self._look_tick(s, now)                 # gives up after the AI timeout: the booth's own look is used
             elif self.state == "ai_wait":
                 if self.ai_started is not None and now - self.ai_started > s["aifun_timeout"] + 10:
                     self.ai_gave_up = self._ai_job      # a late picture is still shown if the customer is on this screen
@@ -1689,7 +1723,7 @@ class Booth:
                 self.ai_source = None
             elif self.state == "done" and self.mode == "event" and any(self.frames) and not s["copy_enabled"]:
                 self.frames, self.frames_raw, self.frames_stk, self.frames_alpha = [], [], [], []   # no copy wanted: wipe the pictures at once
-                self.frames_full, self.frames_view = [], []
+                self.frames_full, self.frames_view, self.frames_ai = [], [], []
                 self.strip_cache = None
         if gave_up:
             self._note("ai_fail", f"AI Photo Fun: no answer within {s['aifun_timeout']} s; the customer saw the Try again screen")

@@ -242,6 +242,9 @@ body.portrait .people{grid-template-columns:repeat(2,1fr)}
   background:rgba(255,255,255,.94);color:var(--ink);box-shadow:none;font-size:clamp(14px,2.6vmin,24px)}
 #pfBtn{position:absolute;right:2.5vmin;top:17.5vmin;z-index:4;padding:1.4vmin 3vmin;min-height:0;min-width:0;
   background:rgba(255,255,255,.94);color:var(--ink);box-shadow:none;font-size:clamp(14px,2.6vmin,24px)}
+#lookBtn{position:absolute;right:2.5vmin;top:10vmin;z-index:4;padding:1.4vmin 3vmin;min-height:0;min-width:0;max-width:46vw;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  background:rgba(255,255,255,.94);color:var(--ink);box-shadow:none;font-size:clamp(14px,2.6vmin,24px)}
 #pfLive{position:absolute;display:none;z-index:3;pointer-events:none;-webkit-user-drag:none}
 #tray .tabs{display:flex;gap:1.2vmin;justify-content:center;flex-wrap:wrap}
 #tray .tabs[hidden],#tray .pager[hidden]{display:none!important}
@@ -349,7 +352,7 @@ body.portrait #payWait{justify-content:center}
 
 /* AI Photo Fun */
 .modes .btn.off{opacity:.55}
-#aipick,#aiconsent,#aiwait,#aifail{gap:2.4vmin}
+#aipick,#aiconsent,#aiwait,#aifail,#lookwait{gap:2.4vmin}
 #aiWords{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(30vmin,42%),1fr));gap:2vmin;width:100%;max-width:150vmin;max-height:58vh;overflow:auto;padding:.6vmin}
 #aiWords .btn{min-height:13vmin;background:var(--paper);color:var(--ink);box-shadow:inset 0 0 0 .4vmin var(--line);font-size:clamp(18px,4vmin,36px);font-weight:800}
 #aiWords .btn:active{background:var(--blue);color:#fff;box-shadow:none}
@@ -360,7 +363,7 @@ body.portrait #payWait{justify-content:center}
 .aiSoFar{font-size:clamp(14px,2.6vmin,22px);color:var(--muted);font-weight:600;min-height:1.2em}
 #aiConsentText{max-width:min(86vmin,92%);text-align:left;display:flex;flex-direction:column;gap:1.4vmin;font-size:clamp(14px,2.7vmin,24px);line-height:1.35}
 #aiConsentText p{margin:0;padding-left:2.4vmin;border-left:.7vmin solid var(--yellow)}
-#aiwait h2::before{content:"";display:block;width:10vmin;height:10vmin;margin:0 auto 2.4vmin;border:1.2vmin solid var(--line);border-top-color:var(--blue);border-radius:50%;animation:spin .8s linear infinite}
+#aiwait h2::before,#lookwait h2::before{content:"";display:block;width:10vmin;height:10vmin;margin:0 auto 2.4vmin;border:1.2vmin solid var(--line);border-top-color:var(--blue);border-radius:50%;animation:spin .8s linear infinite}
 .aiBar{width:min(70vmin,80%);height:2vmin;border-radius:1vmin;background:var(--line);overflow:hidden}
 .aiBar i{display:block;height:100%;width:0;background:var(--blue);transition:width .6s linear}
 #aifail .row,#aiconsent .row,#aipick .row{display:flex;gap:2vmin;flex-wrap:wrap;justify-content:center}
@@ -536,6 +539,13 @@ body.portrait #payWait{justify-content:center}
     <p class="small">This can take a minute or two. Please stay here.</p>
   </section>
 
+  <section class="screen col hasSteps" id="lookwait">
+    <h2>Making your AI pictures...</h2>
+    <p class="aiSoFar" id="lookWaitName"></p>
+    <div class="aiBar"><i id="lookBarFill"></i></div>
+    <p class="small">This can take a minute or two. Please stay here.</p>
+  </section>
+
   <section class="screen col hasSteps" id="aifail">
     <h2>Sorry, the AI picture did not work</h2>
     <p id="aiFailWhy"></p>
@@ -586,6 +596,7 @@ body.portrait #payWait{justify-content:center}
     <div id="buddySay"></div>
     <button class="btn" id="bgBtn" style="display:none">Background</button>
     <button class="btn" id="pfBtn" style="display:none">Frame</button>
+    <button class="btn" id="lookBtn" style="display:none">Look</button>
     <img id="pfLive" alt="">
     <div id="count"></div>
     <div id="shootTip">Smile! Look at the camera</div>
@@ -631,8 +642,11 @@ body.portrait #payWait{justify-content:center}
       <button class="btn ghost" id="aiAgainBtn" style="display:none">New AI picture</button>
       <button class="btn ghost" id="bgBtn2" style="display:none">Change background</button>
       <button class="btn ghost" id="pfBtn2" style="display:none">Change frame</button>
+      <button class="btn ghost" id="lookRetry" style="display:none">Try AI again</button>
+      <button class="btn ghost" id="lookBtn2" style="display:none">Change AI look</button>
       <button class="btn ghost" id="retakeBtn">Retake <span id="retakeLeft"></span></button>
       <div class="aiNote" id="aiNoteReview"></div>
+      <div class="aiNote" id="lookNote"></div>
     </div>
   </section>
 
@@ -793,7 +807,7 @@ function show(name){
   document.querySelectorAll(".screen").forEach(e => e.classList.toggle("on", e.id === name));
   shown = name;
   robotSync();
-  const STEP = {notice:0, mode:1, template:1, people:1, solo:1, aipick:1, aiconsent:1, shoot:2, video:2, aiwait:3, aifail:3, review:3, printing:4, done:4, copy:4}[name] || 0;
+  const STEP = {notice:0, mode:1, template:1, people:1, solo:1, aipick:1, aiconsent:1, shoot:2, video:2, aiwait:3, lookwait:3, aifail:3, review:3, printing:4, done:4, copy:4}[name] || 0;
   document.body.dataset.step = STEP;
   document.querySelectorAll("#steps li").forEach((li, i) => { li.classList.toggle("done", i + 1 < STEP); li.classList.toggle("cur", i + 1 === STEP); });
   if (name === "shoot"){ $("cam").classList.toggle("mirror", !!(S && S.mirror)); $("cam").src = "/camera.mjpg?t=" + Date.now(); $("camProblem").classList.remove("on"); camWatch(); }
@@ -894,6 +908,11 @@ function render(){
   $("bgBtn2").style.display = S.mode === "event" && S.bg_on && S.state === "review" ? "" : "none";
   $("pfBtn2").style.display = S.mode === "event" && S.pf_on && S.state === "review" ? "" : "none";
   $("pfBtn2").textContent = S.magazine ? "Change cover" : "Change frame";
+  const ol = S.mode === "event" && S.online_look ? S.online_look : null;      // photo strip: the AI makes the look
+  $("lookBtn2").style.display = ol && ol.on && S.state === "review" && ol.tries_left > 0 && ol.count > 1 ? "" : "none";
+  $("lookBtn2").textContent = "Change AI look" + (ol && ol.tries_left > 1 ? " (" + ol.tries_left + ")" : "");
+  $("lookRetry").style.display = ol && ol.online && ol.fallback && S.state === "review" && ol.tries_left > 0 ? "" : "none";
+  $("lookNote").textContent = ol && ol.fallback && S.state === "review" ? (ol.error || "") : "";
   $("retakeLeft").textContent = S.retakes_left > 1 ? "(" + S.retakes_left + ")" : "";
   $("copyBtn").style.display = S.copy_enabled ? "" : "none";
   $("copyBtn").textContent = "Get your colored copy on your phone";
@@ -932,6 +951,12 @@ function render(){
       $("aiWaitPick").textContent = aiSoFar();
       $("aiBarFill").style.width = Math.min(100, Math.round(100 * (S.ai.waited + 1) / Math.max(10, S.ai.timeout * 0.6))) + "%";
       show("aiwait"); break;
+    case "look_wait": {
+      const ol = S.online_look || {};
+      $("lookWaitName").textContent = ol.look_name ? "Look: " + ol.look_name : "";
+      $("lookBarFill").style.width = Math.min(100, Math.round(100 * ((ol.waited || 0) + 1) / Math.max(10, (ol.timeout || 60) * 0.6))) + "%";
+      show("lookwait"); break;
+    }
     case "ai_fail":
       $("aiFailWhy").textContent = (S.ai.error || "") + " You can try again, or print your own photo in the same frame.";
       $("aiRetry").style.display = $("aiNewPhoto").style.display = S.ai.tries_left > 0 ? "" : "none";
@@ -1099,6 +1124,9 @@ function updateStkUi(){
   $("bgBtn").style.display = S && S.mode === "event" && S.bg_on && !counting ? "" : "none";
   $("pfBtn").style.display = S && S.mode === "event" && S.pf_on && !counting ? "" : "none";
   if (S) $("pfBtn").textContent = S.magazine ? "Cover" : "Frame";
+  const ol = S && S.mode === "event" && S.online_look;
+  $("lookBtn").style.display = ol && ol.on && ol.count > 1 && !counting ? "" : "none";
+  if (ol && ol.on) $("lookBtn").textContent = "Look: " + (ol.look_name || "pick");
   const bud = S && S.buddy && S.mode === "friendship";
   $("buddyBtn").style.display = bud && !counting && !buddyStk() ? "" : "none";
   $("buddyBtn").style.top = $("addStk").style.display === "" ? "10vmin" : "2.5vmin";
@@ -1230,6 +1258,15 @@ async function pickFrame(){
     src: it => "/api/kiosk/pframe/" + encodeURIComponent(it.id) + ".png", onPick: it => act("pframe", {id: it.id})});
 }
 $("pfBtn").onclick = pickFrame; $("pfBtn2").onclick = pickFrame;
+async function pickLook(){
+  let j; try { j = await api("/api/kiosk/looks"); } catch (e) { banner(e.message); return; }
+  if (!j.enabled) return;
+  openPicker({title: j.magazine ? "Pick your AI magazine cover" : "Pick your AI look", tall: !!j.magazine,
+    items: j.items, groups: j.groups || [], current: j.current,
+    src: it => "/api/kiosk/look/" + encodeURIComponent(it.id) + ".png", onPick: it => act("look", {id: it.id})});
+}
+$("lookBtn").onclick = pickLook; $("lookBtn2").onclick = pickLook;
+$("lookRetry").onclick = () => act("look_retry");
 /*CAMWATCH*/
 /* ---- camera watch: if no picture arrives, say so, keep retrying, and let the owner reach admin ---- */
 let camT = null, camFixN = 0;
@@ -1278,7 +1315,9 @@ function evShoot(first){
   const label = "Photo " + (S.frame_i + 1) + " of " + S.frames_total;
   $("shootTip").textContent = label + " - fit inside the frame and smile!"; $("shootTip").style.opacity = 1;
   $("stk").classList.remove("locked"); updateStkUi();
-  const manual = S.snap_mode === "tap" && S.frames_done === 0;          // only the first photo waits for a tap
+  const pickFirst = !!(S.online_look && S.online_look.on && S.online_look.count > 1);   // online strip: time to pick the AI look
+  const manual = (S.snap_mode === "tap" || pickFirst) && S.frames_done === 0;          // only the first photo waits for a tap
+  if (pickFirst && S.frames_done === 0) $("shootTip").textContent = "Pick your AI look, then tap Snap";
   $("snapBtn").style.display = manual ? "" : "none";
   if (!manual) evT = setTimeout(() => { if (shown === "shoot" && S.state === "shoot") startCountdown(); }, S.frames_done === 0 ? 300 : 1800);
 }

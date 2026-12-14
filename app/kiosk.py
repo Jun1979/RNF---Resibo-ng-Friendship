@@ -352,6 +352,26 @@ class App:
         backdrops_mod.thumb(bg_id, b.backgrounds, (240, 180)).save(buf, "PNG")
         return buf.getvalue()
 
+    def looks_list(self) -> dict:
+        """Online strip: the AI looks the customer may pick for this layout (no customer data in it)."""
+        import ailook
+        s = self.settings.get()
+        b = self.booth
+        items = [{"id": lk["id"], "name": lk["name"], "group": lk["group"]} for lk in b.look_items(s)] if b.online else []
+        order = [g for g in ailook.GROUPS if any(it["group"] == g for it in items)]
+        return {"enabled": b.look_active() or (b.online and b.state == "review"), "current": b.look_id,
+                "items": items, "groups": order, "magazine": b.is_magazine()}
+
+    def look_png(self, look_id: str, admin: bool = False) -> bytes:
+        import ailook
+        lk = ailook.BY_ID.get(look_id)
+        if lk is None or (not admin and lk["name"] in (self.settings.get()["look_off"] or [])):
+            raise LookupError("no such look")
+        cache = self.__dict__.setdefault("_look_thumbs", {})
+        if look_id not in cache:
+            cache[look_id] = ailook.thumb_png(lk, (180, 240) if lk["kind"] == "cover" else (240, 180))
+        return cache[look_id]
+
     def frames_list(self) -> dict:
         s = self.settings.get()
         b = self.booth
@@ -414,6 +434,10 @@ class App:
             b.set_background(body.get("id"))
         elif name == "pframe":
             b.set_photo_frame(body.get("id"))
+        elif name == "look":
+            b.set_look(body.get("id"))
+        elif name == "look_retry":
+            b.look_retry()
         elif name == "reframe":
             b.reframe(body.get("z"), body.get("ox"), body.get("oy"), body.get("index"))
         elif name == "print":
@@ -549,6 +573,7 @@ class App:
                        "meter": self.booth.vision_meter.snapshot(self.settings.get()["vision_provider"])},
             "privacy_default": self.booth.privacy_paragraphs({**self.settings.get(), "privacy_text": ""}),
             "aifun": self._aifun_info(s),
+            "online": self.booth.look_info(s),
             "qrpay": self._qr_info(s),
             "storage": self._storage_info(s),
         }
@@ -939,6 +964,61 @@ class App:
                 self.settings.update({"aifun_enabled": False})
         return self.admin_state()
 
+    # -- Online / Offline pictures (photo strip) ------------------------------
+    def admin_credit_token(self, body: dict) -> dict:
+        """Save (or with an empty code, remove) this booth's code for the credit server. Never sent back."""
+        self.booth.look_token.set(str(body.get("token", "")))
+        self.booth.look_credits = None
+        return self.admin_state()
+
+    def admin_credit_balance(self, body: dict) -> dict:
+        """Ask the credit server how many credits this booth has left (no picture, nothing charged)."""
+        import ailook
+        s = self.settings.get()
+        url = self.booth.relay_url_test or s["relay_url"]
+        try:
+            got = ailook.relay_balance(url, self.booth.look_token.get())
+        except ailook.LookError as e:
+            raise ValueError(str(e)) from None
+        self.booth.look_credits = got["credits"]
+        return {"credits": got["credits"], "booth": got["booth"]}
+
+    def admin_look_test(self, body: dict) -> dict:
+        """Make one online-look picture with the settings as saved (live camera, else the built-in sample).
+        Costs one picture (own key) or one credit."""
+        import ailook
+        s = self.settings.get()
+        b = self.booth
+        lk = ailook.BY_ID.get(str(body.get("id", "")))
+        if lk is None:
+            raise ValueError("Pick a look first")
+        if not b.look_pay_ready({**s, "picture_mode": "online"}):
+            raise ValueError("Set up how the online pictures are paid first (API key, or credit server and booth code)")
+        if not b.look_limit_ok(s):
+            raise ValueError("Today's online-look limit is reached")
+        photo, source = self._aifun_dark_check(self._aifun_sample(), s)
+        b.look_limit.take(s["look_daily_limit"])
+        aspect = 0.8 if lk["kind"] == "cover" else 1.0
+        prompt = ailook.build_prompt(lk, s, None, aspect)
+        prov = s["aifun_provider"]
+        model = A_pick_model(s, b)
+        res = ailook.make(photo, prompt, kind=lk["kind"], aspect=aspect, pay=s["online_pay"], timeout=float(s["aifun_timeout"]),
+                          provider=prov, key=b.aifun_key.get(prov) if s["online_pay"] == "own_key" and prov != "mock" else "",
+                          model=model, quality=s["aifun_quality"], size=s["aifun_gemini_size"], base_url=b.aifun_base_url,
+                          relay_url=b.relay_url_test or s["relay_url"],
+                          token=b.look_token.get() if s["online_pay"] == "credits" else "", label=lk["name"])
+        if res.credits is not None:
+            b.look_credits = res.credits
+        b.look_owner_error = res.error
+        b.look_log.appendleft({"at": __import__("datetime").datetime.now().strftime("%d %b %H:%M:%S"),
+                               "ok": res.image is not None, "seconds": res.seconds, "look": "owner test: " + lk["name"],
+                               "photo": 0, "error": str(res.error)[:200]})
+        out = {"error": res.error, "seconds": res.seconds, "prompt": prompt, "source": source,
+               "sent_b64": self._aifun_thumb(photo, 320), "credits": res.credits}
+        if res.image is not None:
+            out["png_b64"] = self._aifun_thumb(res.image)
+        return out
+
     def _aifun_sample(self):
         """Owner tests: the live camera if it gives a picture (stand in front of it), else the built-in sample."""
         import receipt as R
@@ -1215,6 +1295,14 @@ class App:
         return self.admin_state()
 
 
+def A_pick_model(s, booth) -> str:
+    """The model for the own-key AI service as the booth would use it."""
+    import aifun as A
+    if s["aifun_provider"] == "openai":
+        return A.pick_openai_model(s["aifun_model"], booth.aifun_openai_models)
+    return s["aifun_model"]
+
+
 ADMIN_POST = {
     "settings": "admin_settings", "logo": "admin_logo", "logo/clear": "admin_logo_clear",
     "companion/add": "admin_companion_add", "companion/remove": "admin_companion_remove",
@@ -1228,6 +1316,7 @@ ADMIN_POST = {
     "photo/preview": "admin_photo_preview", "camera/rescan": "admin_camera_rescan", "vision/key": "admin_vision_key", "vision/meter": "admin_vision_meter", "vision/test": "admin_vision_test", "vision/models": "admin_vision_models",
     "aifun/key": "admin_aifun_key", "aifun/test": "admin_aifun_test", "aifun/compare": "admin_aifun_compare",
     "aifun/models": "admin_aifun_models",
+    "credit/token": "admin_credit_token", "credit/balance": "admin_credit_balance", "look/test": "admin_look_test",
     "art/state": "admin_art_state", "art/start": "admin_art_start", "art/status": "admin_art_status",
     "art/keep": "admin_art_keep", "art/discard": "admin_art_discard", "art/stop": "admin_art_stop",
     "art/reset": "admin_art_reset",
@@ -1240,7 +1329,7 @@ HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
 KIOSK_POST = ("start", "mode", "template", "people", "capture", "retake", "background", "pframe", "reframe", "print", "copy", "end", "ping",
               "ai_pick", "ai_back", "ai_agree", "ai_retry", "ai_plain", "pay_qr", "pay_continue", "pay_cancel",
-              "video_problem")
+              "video_problem", "look", "look_retry")
 
 
 def make_handler(app: App, allowed_hosts: set):
@@ -1356,6 +1445,10 @@ def make_handler(app: App, allowed_hosts: set):
                     return self._json(200, app.backgrounds_list())
                 if p.startswith("/api/kiosk/background/") and p.endswith(".png"):
                     return self._send(200, app.background_png(unquote(p[len("/api/kiosk/background/"):-4])), "image/png")
+                if p == "/api/kiosk/looks":
+                    return self._json(200, app.looks_list())
+                if p.startswith("/api/kiosk/look/") and p.endswith(".png"):
+                    return self._send(200, app.look_png(unquote(p[len("/api/kiosk/look/"):-4])), "image/png")
                 if p == "/api/kiosk/frames":
                     return self._json(200, app.frames_list())
                 if p.startswith("/api/kiosk/pframe/") and p.endswith(".png"):
@@ -1392,6 +1485,8 @@ def make_handler(app: App, allowed_hosts: set):
                         return self._send(200, buf.getvalue(), "image/png")
                     if p.startswith("/api/admin/background/") and p.endswith(".png"):
                         return self._send(200, app.background_png(unquote(p[len("/api/admin/background/"):-4]), admin=True), "image/png")
+                    if p.startswith("/api/admin/look/") and p.endswith(".png"):
+                        return self._send(200, app.look_png(unquote(p[len("/api/admin/look/"):-4]), admin=True), "image/png")
                     if p.startswith("/api/admin/pframe/") and p.endswith(".png"):
                         return self._send(200, app.frame_png(unquote(p[len("/api/admin/pframe/"):-4]), admin=True), "image/png")
                     if p.startswith("/api/admin/art/") and p.endswith(".png"):

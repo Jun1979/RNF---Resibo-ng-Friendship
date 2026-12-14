@@ -107,6 +107,13 @@ DEFAULTS: dict = {
     "aifun_props": "",
     "aifun_char_props": {},       # {character name: its own accessory lines}; a character not here uses the built-in list
     "aifun_style": "",            # owner's style words for the picture; empty = built-in (safety rules are always added)
+    "picture_mode": "offline",    # photo strip / magazine cover: offline = the booth's own backgrounds, frames, covers; online = the AI makes the picture
+    "online_pay": "own_key",      # online pictures paid by: own_key = the client's own API key (Admin > AI Photo Fun), credits = credits bought from the booth seller
+    "relay_url": "",              # credits only: the booth seller's credit server (https). The booth code is in its own key file
+    "look_prompts": {},           # online looks: the owner's edited descriptions {look name: text}; a look not here uses the built-in text
+    "look_off": [],               # online looks switched off (names)
+    "look_default": "",           # the look a new strip starts with (empty = first look, random cover on the magazine layout)
+    "look_daily_limit": 300,      # most online-look pictures per day (0 = no limit); after it the booth uses the offline look
     "art_prompts": {},            # Art maker (hidden screen): the owner's edited descriptions {"kind:name": text}
     "art_php_each": 0,            # Art maker: pesos per picture to show before spending (0 = the estimate for the saved model)
     "aifun_consent": True,        # ask the customer to agree before the photo that goes online is taken
@@ -394,6 +401,28 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
         elif key == "aifun_char_props":
             import aifun
             out[key] = aifun.check_char_props(v)          # raises ValueError with the bad line
+        elif key == "picture_mode":
+            if v not in ("offline", "online"):
+                raise ValueError("picture_mode: offline or online")
+            out[key] = v
+        elif key == "online_pay":
+            if v not in ("own_key", "credits"):
+                raise ValueError("online_pay: own_key or credits")
+            out[key] = v
+        elif key == "relay_url":
+            import ailook
+            out[key] = ailook.check_url(v)
+        elif key == "look_prompts":
+            import ailook
+            out[key] = ailook.check_prompts(v)
+        elif key == "look_off":
+            import ailook
+            out[key] = ailook.check_off(v)
+        elif key == "look_default":
+            import ailook
+            out[key] = ailook.check_default(v)
+        elif key == "look_daily_limit":
+            out[key] = _int(v, key, 0, 100000)
         elif key == "art_prompts":
             import artmaker
             out[key] = artmaker.check_prompts(v)

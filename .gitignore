@@ -28,3 +28,6 @@ Thumbs.db
 data/
 *.corrupt
 .venv-win/
+
+# Credit server data (booth code hashes and credits)
+relay/credits.json

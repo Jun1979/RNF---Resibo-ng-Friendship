@@ -115,6 +115,7 @@
            color: #fff; background: var(--ink); opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; max-width: 90%; z-index: 20; font-weight: 600; }
   #toast.show { opacity: 1; transform: translateX(-50%); } #toast.bad { background: var(--bad); } #toast.ok { background: var(--ok); }
   .warn { background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+  .okline { background: #e8f7ee; border: 1px solid #9fd8b4; border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
   .bad { color: var(--bad); }
   .tbl { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 6px; }
   .tbl th, .tbl td { border-bottom: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
@@ -298,18 +299,19 @@ const GROUPS = [
   ["shop", "Shop", [["details", "Shop details"], ["booth", "Booth"], ["privacy", "Privacy notice"]]],
   ["receipt", "Receipt", [["look", "Receipt look"], ["fonts", "Fonts and preview"], ["humor", "Humor lines"]]],
   ["photo", "Photo", [["camera", "Camera"], ["tone", "Photo tone"], ["stickers", "Stickers"], ["robot", "Robot greeter"]]],
-  ["event", "Event", [["strips", "Event strips"], ["backgrounds", "Backgrounds"], ["cutout", "Cut-out and blending"],
+  ["event", "Event", [["pictures", "Online or offline"], ["strips", "Event strips"], ["backgrounds", "Backgrounds"], ["cutout", "Cut-out and blending"],
     ["frames", "Frames"], ["covers", "Magazine covers"], ["video", "Video Guestbook"]]],
   ["online", "Online AI", [["roast", "Smart roast"], ["balance", "Roast balance"], ["aifun", "AI Photo Fun"],
     ["aichoices", "AI choices"], ["aiholds", "Things per character"], ["aitest", "AI notice and test"]]],
   ["money", "Payment", [["coin", "Price and coins"], ["qr", "QR payment"]]],
   ["output", "Print and copy", [["printer", "Printer"], ["copy", "Digital copy"]]],
   ["system", "System", [["storage", "Storage"], ["security", "Counters and PIN"], ["watchdog", "Watchdog"]]]];
-const HIDDEN_GROUP = ["maint", "Maintenance", [["art", "Art maker"], ["robotface", "Robot face"], ["firewall", "Windows Firewall"], ["qrtest", "QR payment test"]]];
+const HIDDEN_GROUP = ["maint", "Maintenance", [["credit", "Credit setup"], ["art", "Art maker"], ["robotface", "Robot face"], ["firewall", "Windows Firewall"], ["qrtest", "QR payment test"]]];
 const TAB_VIEWS = {
   details: () => detailsView(), booth: () => boothView(), privacy: () => privacyView(),
   look: () => receiptLookView(), fonts: () => fontsView(),
   camera: () => cameraView(), tone: () => photoToneView(), stickers: () => stickersView(), robot: () => robotView(),
+  pictures: () => picturesView(), credit: () => creditView(),
   strips: () => stripsView(), backgrounds: () => backgroundsView(), cutout: () => cutoutView(), frames: () => framesView(),
   covers: () => coversView(), video: () => videoView(),
   roast: () => smartRoastView(), balance: () => meterView(), aifun: () => aifunView("service"), aichoices: () => aifunView("choices"), aiholds: () => aifunView("holds"),
@@ -841,6 +843,121 @@ function stripsView() {
     const offNow = tpls.filter(x => !x.c.get()).map(x => x.t.id);
     if (tpls.length && offNow.length >= tpls.length) { toast("Keep at least one layout on", "bad"); return false; }
     return saveSettings({event_name: nm.get(), event_tagline: tg.get(), event_footer: ft.get(), event_templates_off: offNow});
+  };
+  return {el, save};
+}
+
+/* ---------- Online or offline pictures (photo strip and magazine cover) ----------
+   Offline: the booth's own backgrounds, frames and covers. Online: the AI makes the whole picture, paid with the
+   client's own API key (Online AI > AI Photo Fun) or with credits bought from the booth seller (hidden Credit setup). */
+function bigChoice(name, value, opts) {
+  const box = h("div", {style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin:8px 0"});
+  const inputs = opts.map(([v, title, text]) => {
+    const i = h("input", {type: "radio", name, value: v, checked: v === value, style: "width:22px;height:22px;margin:0"});
+    const lab = h("label", {style: "display:flex;gap:10px;align-items:flex-start;padding:14px;border:2px solid var(--line);border-radius:12px;cursor:pointer"},
+      i, h("span", {}, h("b", {style: "display:block;font-size:17px;margin-bottom:4px"}, title), h("span", {class: "hint"}, text)));
+    const paint = () => { lab.style.borderColor = i.checked ? "var(--accent, #2563eb)" : "var(--line)"; };
+    i.addEventListener("change", () => inputs.forEach(x => x.paint()));
+    box.append(lab);
+    return {i, paint};
+  });
+  inputs.forEach(x => x.paint());
+  return {el: box, get: () => (inputs.find(x => x.i.checked) || {i: {value}}).i.value, on: fn => inputs.forEach(x => x.i.addEventListener("change", fn))};
+}
+function picturesView() {
+  const st = A.settings, o = A.online || {looks: [], groups: [], log: []};
+  const mode = bigChoice("picmode", st.picture_mode, [
+    ["offline", "Offline (the booth's own looks)", "The backgrounds, event frames and magazine covers saved on this booth. Works with no internet. No cost per photo."],
+    ["online", "Online (AI makes the picture)", "The AI redraws the whole picture from the camera photo, so the light and sharpness match and nothing looks pasted. Needs internet. Each photo costs money."]]);
+  const pay = bigChoice("picpay", st.online_pay, [
+    ["own_key", "The client's own API key", "Uses the AI service, model and key saved in Online AI > AI Photo Fun. The client pays the AI service directly."],
+    ["credits", "Credits bought from the booth seller", "The booth sends the photo to the seller's credit server, which makes the picture with the seller's key. One credit per photo. Set up in the hidden Credit setup screen."]]);
+  const status = h("div", {class: o.usable ? "okline" : "warn", style: "margin:8px 0"},
+    o.usable ? "Online pictures work right now." : (o.why || ""));
+  const payInfo = h("div", {class: "hint"});
+  const paintPay = () => {
+    const credits = pay.get() === "credits";
+    payInfo.replaceChildren(credits
+      ? h("span", {}, o.has_token ? "Booth code saved (ends in " + o.token_end + ")." + (o.credits != null ? " Credits left (last check): " + o.credits + "." : "") : "No booth code saved yet. Open the hidden Credit setup screen (Ctrl+Shift+Alt+S, or hold System 3 seconds).")
+      : h("span", {}, "Service: " + o.provider + ". " + (o.has_key ? "Key saved." : "No key saved yet: save it in Online AI > AI Photo Fun.") + " " + o.price + " A strip of 4 photos: " + o.price4.replace(/^About /, "about ")));
+  };
+  pay.on(paintPay); paintPay();
+  const lim = fNum("Most online pictures per day (0 = no limit). After this the booth uses its own looks until tomorrow.", st.look_daily_limit, 0, 100000);
+  const looks = o.looks || [];
+  const dflt = fSel("Look a new strip starts with", st.look_default || "", [["", "The first look (a random cover on the magazine layout)"]].concat(looks.map(l => [l.name, l.group + ": " + l.name])));
+  let last = "";
+  const rows = [];
+  const edits = looks.map(l => {
+    if (l.group !== last) { last = l.group; rows.push(h("div", {class: "grp"}, l.group)); }
+    const on = h("input", {type: "checkbox", class: "sw", checked: !l.off, "aria-label": l.name});
+    const ta = h("textarea", {rows: 2, maxlength: 400, style: "width:100%;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px"});
+    ta.value = l.desc;
+    const back = h("button", {class: "ghost", style: "margin-top:4px;padding:4px 10px;font-size:12px",
+      onclick: () => { ta.value = l.builtin; markDirty(); }}, "Back to the built-in words");
+    rows.push(h("div", {style: "display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)"},
+      h("img", {src: "/api/admin/look/" + encodeURIComponent(l.id) + ".png", alt: "", style: "width:72px;border-radius:6px;flex:0 0 72px"}),
+      h("label", {class: "check", style: "flex:0 0 170px"}, on, h("span", {}, l.name)),
+      h("div", {style: "flex:1"}, ta, back)));
+    return {l, on, ta};
+  });
+  const testSel = fSel("Look to try", (looks[0] || {}).id || "", looks.map(l => [l.id, l.group + ": " + l.name]));
+  testSel.el.setAttribute("data-nodirty", "1");
+  const testOut = h("div", {style: "display:flex;gap:10px;flex-wrap:wrap;margin-top:8px"});
+  const testBtn = h("button", {class: "ghost", onclick: () => run(async () => {
+    if (!await saveIfDirty()) return;
+    testOut.replaceChildren(h("span", {class: "hint"}, "Making the picture... this can take a minute."));
+    const r = await api("/api/admin/look/test", {id: testSel.get()});
+    testOut.replaceChildren(
+      h("div", {}, h("div", {class: "hint"}, "Photo sent (" + r.source + ")"), h("img", {src: "data:image/png;base64," + r.sent_b64, style: "max-width:220px;border-radius:8px"})),
+      r.png_b64 ? h("div", {}, h("div", {class: "hint"}, "AI picture (" + r.seconds + " s" + (r.credits != null ? ", credits left " + r.credits : "") + ")"), h("img", {src: "data:image/png;base64," + r.png_b64, style: "max-width:320px;border-radius:8px"}))
+                : h("div", {class: "warn"}, "No picture: " + (r.error || "unknown problem")));
+  })}, "Make one test picture (costs 1 photo or 1 credit)");
+  const logRows = (o.log || []).slice(0, 8).map(e => h("div", {class: "hint"}, e.at + " - " + (e.ok ? "OK" : "no picture") + " - " + e.look + (e.photo ? " photo " + e.photo : "") + " - " + e.seconds + " s" + (e.error ? " - " + e.error : "")));
+  const el = h("div", {},
+    st.edition === "friendship" ? h("div", {class: "warn"}, "This booth offers the Friendship Receipt only, so customers do not see photo strips. Change it in Shop > Booth.") : "",
+    card("Photo strip pictures: Online or Offline", mode.el, status,
+      h("p", {class: "hint"}, "This is for the photo strip and the magazine cover layout. The Friendship Receipt and AI Photo Fun do not change. With no internet, no key or credit, or when today's limit is used, the booth uses its own looks by itself, so the booth never stops at an event. If the AI fails during a turn, the strip gets the booth's own look and the customer may try the AI once more (one try per retake).")),
+    card("How online pictures are paid", pay.el, payInfo, lim.el,
+      h("p", {class: "hint"}, "Today: " + (o.today || 0) + " online picture(s). A strip of 4 photos makes 4 pictures.")),
+    card("Looks the customer can pick (online)", h("p", {class: "hint"}, "One look per former background, event frame and magazine cover. Switch off what you do not want and change the words if you like. The rules (keep the real people and faces, no extra people, family-friendly, no text except on covers) are always added."),
+      dflt.el, ...rows),
+    card("Try a look", h("p", {class: "hint"}, "Uses the camera if it gives a picture (stand in front of it), else a sample photo. This is a real picture: it costs one photo on your key or one credit."), testSel.el, testBtn, testOut),
+    logRows.length ? card("Recent online pictures", o.error ? h("div", {class: "warn"}, "Last problem: " + o.error) : "", ...logRows) : "");
+  const save = () => {
+    const prompts = {}, off = [];
+    edits.forEach(({l, on, ta}) => {
+      const t = ta.value.trim().replace(/\s+/g, " ");
+      if (t && t !== l.builtin) prompts[l.name] = t;
+      if (!on.checked) off.push(l.name);
+    });
+    if (looks.length && off.length >= looks.length) { toast("Keep at least one look on", "bad"); return false; }
+    return saveSettings({picture_mode: mode.get(), online_pay: pay.get(), look_daily_limit: lim.get(),
+                         look_default: dflt.get(), look_off: off, look_prompts: prompts});
+  };
+  return {el, save};
+}
+function creditView() {
+  const st = A.settings, o = A.online || {};
+  const url = fText("Credit server address (starts with https://)", st.relay_url, {max: 200, ph: "https://credits.example.com"});
+  const tok = fText("This booth's code (from the booth seller; leave empty to keep the saved one)", "", {type: "password", max: 128});
+  const bal = h("div", {class: "hint"}, o.credits != null ? "Credits left (last check): " + o.credits : "");
+  const el = card("Credit setup (online pictures paid with credits)",
+    h("p", {class: "hint"}, "For booths that buy credits from the booth seller instead of using their own API key. The seller gives the server address and a booth code. The code is kept in its own file on this booth and is never shown again. One credit = one photo."),
+    url.el, tok.el,
+    h("p", {class: "hint"}, o.has_token ? "A booth code is saved (ends in " + o.token_end + ")." : "No booth code saved yet."),
+    h("div", {style: "display:flex;gap:8px;flex-wrap:wrap"},
+      h("button", {class: "ghost", onclick: () => run(async () => {
+        if (!await saveIfDirty()) return;
+        const r = await api("/api/admin/credit/balance", {});
+        bal.textContent = "Credits left: " + r.credits + (r.booth ? " (" + r.booth + ")" : "");
+      })}, "Check balance (free)"),
+      o.has_token ? h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/credit/token", {token: ""}); show(); }, "Booth code removed")}, "Remove booth code") : ""),
+    bal,
+    h("p", {class: "hint"}, "Then pick Online and \"Credits bought from the booth seller\" in Event > Online or offline."));
+  const save = async () => {
+    const t = tok.get().trim();
+    if (t && !await run(async () => { A = await api("/api/admin/credit/token", {token: t}); })) return false;
+    return saveSettings({relay_url: url.get().trim()});
   };
   return {el, save};
 }
