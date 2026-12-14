@@ -303,10 +303,11 @@ def bench(tmp_path):
 
 
 def mock_on(st, **kw):
-    st.update({"aifun_enabled": True, "aifun_provider": "mock", **kw})
+    st.update({"aifun_enabled": True, "aifun_provider": "mock", "aifun_pick": "parts", **kw})   # the one-by-one picks
 
 
 def to_review(b, picks=(1, 2, 2)):
+    b.settings.update({"aifun_pick": "parts"})       # these tests pick a scene, a character and a prop
     b.start()
     b.set_mode("aifun")
     for i in picks:
@@ -586,7 +587,7 @@ def test_server_flow_and_admin(tmp_path):
         code, res = c.j("POST", "/api/admin/aifun/key", {"key": KEY, "provider": "gemini"})
         assert code == 200 and res["aifun"]["has_keys"]["gemini"] is True
         assert KEY not in json.dumps(res)
-        code, res = c.j("POST", "/api/admin/settings", {"aifun_enabled": True, "aifun_provider": "mock", "edition": "both"})
+        code, res = c.j("POST", "/api/admin/settings", {"aifun_enabled": True, "aifun_provider": "mock", "edition": "both", "aifun_pick": "parts"})
         assert code == 200 and KEY not in json.dumps(res)
         leaks = [p.name for p in tmp_path.rglob("*") if p.is_file() and p.name != "aifun_key.json" and KEY.encode() in p.read_bytes()]
         assert leaks == []                                 # the key lives only in its own file
@@ -772,7 +773,7 @@ def test_settings_dark_limits(tmp_path):
 
 def test_black_camera_photo_is_not_sent_customer_snaps_again(bench, fake):
     b, st, d = bench
-    st.update({"edition": "both", "aifun_enabled": True, "aifun_provider": "gemini"})
+    st.update({"edition": "both", "aifun_enabled": True, "aifun_provider": "gemini", "aifun_pick": "parts"})
     b.aifun_key.set(KEY, "gemini")
     b.aifun_base_url = fake.url
     fake.reply[GEM] = {"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png", "data": png_b64()}}]}}]}

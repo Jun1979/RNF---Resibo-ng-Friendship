@@ -340,7 +340,7 @@ def test_event_strip_saves_strip_gif_and_each_photo(booth):
 def test_ai_picture_saved_on_print_and_on_qr_only(booth):
     b, st, folder = booth
     st.update({"save_enabled": True, "save_folder": str(folder), "aifun_enabled": True, "aifun_provider": "mock",
-               "edition": "both", "copy_enabled": True})
+               "edition": "both", "copy_enabled": True, "aifun_pick": "parts"})
 
     def to_review():
         b.start()

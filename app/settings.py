@@ -106,6 +106,9 @@ DEFAULTS: dict = {
     "aifun_characters": "",
     "aifun_props": "",
     "aifun_char_props": {},       # {character name: its own accessory lines}; a character not here uses the built-in list
+    "aifun_pick": "looks",        # how the customer picks: looks = one tap on a ready-made look; parts = scene, character, prop
+    "aifun_looks": "",            # ready-made looks, one per line "Name = costume; things to hold; scene"; empty = built-in
+    "aifun_own_idea": True,       # customers may also type their own idea (checked against a family-safe word list)
     "aifun_style": "",            # owner's style words for the picture; empty = built-in (safety rules are always added)
     "picture_mode": "offline",    # photo strip / magazine cover: offline = the booth's own backgrounds, frames, covers; online = the AI makes the picture
     "online_pay": "own_key",      # online pictures paid by: own_key = the client's own API key (Admin > AI Photo Fun), credits = credits bought from the booth seller
@@ -355,7 +358,7 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             out[key] = _text(v, key, 60, allow_empty=True)       # empty = the provider's default model
             if out[key] and not re.fullmatch(r"[A-Za-z0-9._:\-]+", out[key]):
                 raise ValueError("vision_model: letters, digits and . _ : - only")
-        elif key in ("aifun_enabled", "aifun_consent"):
+        elif key in ("aifun_enabled", "aifun_consent", "aifun_own_idea"):
             out[key] = _bool(v, key)
         elif key == "aifun_offline":
             if v not in ("hide", "message"):
@@ -397,6 +400,18 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             if text:
                 aifun.parse_options(text, {"aifun_scenes": "Scenes", "aifun_characters": "Characters",
                                            "aifun_props": "Props"}[key])     # raises ValueError with the bad line
+            out[key] = text
+        elif key == "aifun_pick":
+            if v not in ("looks", "parts"):
+                raise ValueError("aifun_pick: looks or parts")
+            out[key] = v
+        elif key == "aifun_looks":
+            import aifun
+            if not isinstance(v, str) or len(v) > aifun.LOOKS_TEXT_MAX:
+                raise ValueError(f"{key}: too long")
+            text = "\n".join(" ".join(x.split()) for x in v.replace("\r", "").split("\n") if x.strip())
+            if text:
+                aifun.parse_looks(text)             # raises ValueError with the bad line
             out[key] = text
         elif key == "aifun_char_props":
             import aifun

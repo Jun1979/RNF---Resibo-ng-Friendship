@@ -227,7 +227,17 @@ body.portrait .people{grid-template-columns:repeat(2,1fr)}
   box-shadow:0 0 0 1vmin rgba(255,255,255,.4);font-size:clamp(16px,3.4vmin,30px)}
 #snapBtn:active{transform:translateX(-50%) scale(.94);background:var(--counter)}
 #notice{gap:2.2vmin}
+#notice>h2,#notice>.row,#aiconsent>h2,#aiconsent>.row,.scrollHint{flex:0 0 auto}
 #noticeText{max-width:min(86vmin,92%);text-align:left;display:flex;flex-direction:column;gap:1.4vmin;font-size:clamp(14px,2.7vmin,24px);line-height:1.35;color:var(--ink)}
+/* a long notice scrolls inside its box on any screen size; the agree buttons stay on screen */
+#noticeText,#aiConsentText{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+  padding:.4vmin 2vmin .4vmin .4vmin;scrollbar-width:auto;scrollbar-color:var(--blue) var(--line);touch-action:pan-y}
+#noticeText::-webkit-scrollbar,#aiConsentText::-webkit-scrollbar{width:1.6vmin}
+#noticeText::-webkit-scrollbar-track,#aiConsentText::-webkit-scrollbar-track{background:var(--line);border-radius:1vmin}
+#noticeText::-webkit-scrollbar-thumb,#aiConsentText::-webkit-scrollbar-thumb{background:var(--blue);border-radius:1vmin}
+#noticeText p,#aiConsentText p{flex:0 0 auto}
+.scrollHint{margin:0;font-size:clamp(13px,2.4vmin,20px);font-weight:700;color:var(--blue)}
+.scrollHint[hidden]{display:none}
 #noticeText p{margin:0;padding-left:2.4vmin;border-left:.7vmin solid var(--yellow)}
 #notice .row{display:flex;gap:2vmin;flex-wrap:wrap;justify-content:center}
 #backBtn{position:absolute;left:2.5vmin;bottom:3.4vmin;z-index:7;padding:1.4vmin 3vmin;min-height:0;min-width:0;font-size:clamp(14px,2.6vmin,24px)}
@@ -355,6 +365,7 @@ body.portrait #payWait{justify-content:center}
 #aipick,#aiconsent,#aiwait,#aifail,#lookwait{gap:2.4vmin}
 #aiWords{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(30vmin,42%),1fr));gap:2vmin;width:100%;max-width:150vmin;max-height:58vh;overflow:auto;padding:.6vmin}
 #aiWords .btn{min-height:13vmin;background:var(--paper);color:var(--ink);box-shadow:inset 0 0 0 .4vmin var(--line);font-size:clamp(18px,4vmin,36px);font-weight:800}
+#aiWords.looks .btn{font-size:clamp(14px,2.9vmin,26px);line-height:1.15;padding:.8vmin 1.4vmin;min-height:11vmin}
 #aiWords .btn:active{background:var(--blue);color:#fff;box-shadow:none}
 .aiPager{align-items:center}
 .aiPager .btn{min-width:30vmin}
@@ -366,7 +377,24 @@ body.portrait #payWait{justify-content:center}
 #aiwait h2::before,#lookwait h2::before{content:"";display:block;width:10vmin;height:10vmin;margin:0 auto 2.4vmin;border:1.2vmin solid var(--line);border-top-color:var(--blue);border-radius:50%;animation:spin .8s linear infinite}
 .aiBar{width:min(70vmin,80%);height:2vmin;border-radius:1vmin;background:var(--line);overflow:hidden}
 .aiBar i{display:block;height:100%;width:0;background:var(--blue);transition:width .6s linear}
-#aifail .row,#aiconsent .row,#aipick .row{display:flex;gap:2vmin;flex-wrap:wrap;justify-content:center}
+#aifail .row,#aiconsent .row,#aipick .row,#aiidea .row{display:flex;gap:2vmin;flex-wrap:wrap;justify-content:center}
+#aiIdeaBtn{background:var(--yellow);color:var(--ink)}
+#aiidea{gap:1.8vmin}
+#aiidea>*{flex:0 0 auto}
+#ideaText{width:min(140vmin,96%);min-height:8vmin;padding:1.4vmin 2vmin;border-radius:1.4vmin;background:var(--paper);
+  box-shadow:inset 0 0 0 .4vmin var(--blue);font-size:clamp(18px,3.6vmin,32px);font-weight:700;color:var(--ink);text-align:left;
+  word-break:break-word;line-height:1.3}
+#ideaText:empty::before{content:attr(data-ph);color:var(--muted);font-weight:500}
+#ideaText::after{content:"";display:inline-block;width:.4vmin;height:1.1em;margin-left:.3vmin;vertical-align:text-bottom;background:var(--blue);animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+#ideaCount{font-size:clamp(12px,2.2vmin,18px);color:var(--muted);font-weight:700}
+#ideaKeys{display:flex;flex-direction:column;gap:1vmin;width:min(150vmin,98%);flex:0 1 auto;min-height:0}
+#ideaKeys .kr{display:flex;gap:1vmin;justify-content:center}
+#ideaKeys button{flex:1 1 0;min-width:0;min-height:0;height:clamp(34px,8.4vmin,74px);padding:0;border:0;border-radius:1.2vmin;
+  background:var(--paper);color:var(--ink);box-shadow:inset 0 0 0 .3vmin var(--line);font:inherit;font-size:clamp(16px,3.6vmin,32px);font-weight:800}
+#ideaKeys button:active{background:var(--blue);color:#fff}
+#ideaKeys button.wide{flex:5 1 0}
+#ideaKeys button.mid{flex:1.6 1 0;font-size:clamp(13px,2.6vmin,24px)}
 
 /* Video Guestbook: record screen */
 #video{padding:0;gap:0;background:#000;color:#fff}
@@ -504,6 +532,7 @@ body.portrait #payWait{justify-content:center}
   <section class="screen col" id="notice">
     <h2>Before we start</h2>
     <div id="noticeText"></div>
+    <p class="scrollHint" id="noticeMore" hidden>Scroll down to read all</p>
     <div class="row">
       <button class="btn" id="noticeYes">I agree, continue</button>
       <button class="btn ghost" id="noticeNo">No thanks</button>
@@ -520,12 +549,24 @@ body.portrait #payWait{justify-content:center}
     <p class="aiSoFar" id="aiSoFar"></p>
     <div id="aiWords"></div>
     <div class="row aiPager" id="aiPager" hidden><button class="btn ghost" id="aiPrev">&lsaquo; Previous</button><span class="aiPageNo" id="aiPageNo"></span><button class="btn" id="aiNext">More &rsaquo;</button></div>
-    <div class="row"><button class="btn ghost" id="aiBack">Back</button></div>
+    <div class="row"><button class="btn ghost" id="aiBack">Back</button><button class="btn" id="aiIdeaBtn" hidden>Type your own idea</button></div>
+  </section>
+
+  <section class="screen col hasSteps" id="aiidea">
+    <h2>Type your own idea</h2>
+    <div id="ideaText" role="textbox" aria-label="Your idea" data-ph="Example: astronauts having a picnic on the Moon"></div>
+    <span id="ideaCount"></span>
+    <div id="ideaKeys"></div>
+    <div class="row">
+      <button class="btn ghost" id="ideaBack">Back</button>
+      <button class="btn" id="ideaGo">Make my AI picture</button>
+    </div>
   </section>
 
   <section class="screen col hasSteps" id="aiconsent">
     <h2>Before your AI photo</h2>
     <div id="aiConsentText"></div>
+    <p class="scrollHint" id="aiConsentMore" hidden>Scroll down to read all</p>
     <div class="row">
       <button class="btn" id="aiAgree">I agree, take my photo</button>
       <button class="btn ghost" id="aiConsentBack">Back</button>
@@ -737,19 +778,22 @@ function modeTiles(box, onPick){
     return b;
   }));
 }
-const AI_TITLE = {ai_scene: ["Pick a scene", "scene"], ai_char: ["Who do you want to be?", "character"], ai_prop: ["Pick something to hold", "prop"]};
+const AI_TITLE = {ai_look: ["Pick your look", "look"], ai_scene: ["Pick a scene", "scene"], ai_char: ["Who do you want to be?", "character"], ai_prop: ["Pick something to hold", "prop"]};
 const AI_PAGE = 12;                 // buttons per page: a long list (up to 40) is shown in pages, never a tiny scroll
-const AI_MORE = {scene: "More scenes", character: "More characters", prop: "More things"};
+const AI_MORE = {look: "More looks", scene: "More scenes", character: "More characters", prop: "More things"};
 let aiPage = 0, aiPageFor = "";
 function aiSoFar(){
   const p = (S.ai && S.ai.pick) || {};
+  if (p.look || p.idea) return S.ai.pick_name || "";
   return ["scene", "character", "prop"].filter(k => p[k]).map(k => p[k]).join("  +  ");
 }
 function buildAiPick(){
   const [title, kind] = AI_TITLE[S.state];
   $("aiPickTitle").textContent = title;
   $("aiSoFar").textContent = aiSoFar();
-  $("aiBack").textContent = S.state === "ai_scene" ? "Cancel" : "Back";
+  $("aiBack").textContent = aiFirst() ? "Cancel" : "Back";
+  $("aiIdeaBtn").hidden = !(S.state === "ai_look" && S.ai.own_idea);
+  if (S.state === "ai_look") $("aiSoFar").textContent = "Costume, props and place in one tap";
   const words = (S.ai.options || {})[kind] || [];
   const listSig = S.state + "|" + JSON.stringify(words);
   if (aiPageFor !== listSig){ aiPageFor = listSig; aiPage = 0; }
@@ -759,6 +803,7 @@ function buildAiPick(){
   const box = $("aiWords");
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
+  box.classList.toggle("looks", kind === "look");
   const first = aiPage * AI_PAGE;
   box.replaceChildren(...words.slice(first, first + AI_PAGE).map((w, j) => {
     const b = document.createElement("button"); b.className = "btn"; b.textContent = w;
@@ -773,6 +818,51 @@ function buildAiPick(){
   $("aiNext").append(AI_MORE[kind] + " \u203A");
 }
 function aiTurnPage(d){ aiPage += d; act2ping(); buildAiPick(); }
+function aiFirst(){ return S && (S.state === "ai_look" || (S.state === "ai_scene" && S.ai && S.ai.how !== "looks")); }
+
+/* ---- AI Photo Fun: the customer's own idea, typed on the booth's own keyboard (no system keyboard needed) ---- */
+let ideaTxt = "", ideaPing = 0;
+const IDEA_ROWS = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.!"];
+function ideaKeysBuild(){
+  const box = $("ideaKeys");
+  if (box.childElementCount) return;
+  const key = (label, fn, cls) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; if (cls) b.className = cls; b.onclick = fn; return b; };
+  IDEA_ROWS.forEach(r => { const row = document.createElement("div"); row.className = "kr"; [...r].forEach(c => row.append(key(c, () => ideaType(c)))); box.append(row); });
+  const last = document.createElement("div"); last.className = "kr";
+  last.append(key("Clear", () => { ideaTxt = ""; ideaShow(); }, "mid"), key("-", () => ideaType("-")), key("?", () => ideaType("?")),
+              key("space", () => ideaType(" "), "wide"), key("\u232B", () => { ideaTxt = ideaTxt.slice(0, -1); ideaShow(); }, "mid"));
+  box.append(last);
+}
+function ideaType(c){
+  const max = (S && S.ai && S.ai.idea_max) || 100;
+  if (ideaTxt.length >= max) { banner("That is the longest idea the booth takes."); return; }
+  if (c === " " && (!ideaTxt || ideaTxt.endsWith(" "))) return;
+  ideaTxt += (!ideaTxt.trim() ? c.toUpperCase() : c);
+  ideaShow();
+}
+function ideaShow(){
+  const max = (S && S.ai && S.ai.idea_max) || 100;
+  $("ideaText").textContent = ideaTxt;
+  $("ideaCount").textContent = ideaTxt.length + " / " + max;
+  $("ideaGo").disabled = ideaTxt.trim().length < 3;
+  if (Date.now() - ideaPing > 5000){ ideaPing = Date.now(); act2ping(); }   // typing counts as being here
+}
+
+/* ---- long notices: show "Scroll down to read all" while there is more below ---- */
+function scrollHint(box, hint){
+  const more = () => { hint.hidden = box.scrollHeight - box.clientHeight - box.scrollTop < 4; };
+  box.addEventListener("scroll", more, {passive: true});
+  window.addEventListener("resize", more);
+  return more;
+}
+const noticeMore = scrollHint($("noticeText"), $("noticeMore"));
+const aiConsentMore = scrollHint($("aiConsentText"), $("aiConsentMore"));
+function noticeParas(){
+  // only the part of the notice for the booth type the customer picked, so it is short to read
+  const by = S.privacy_by_mode || {};
+  const m = pendingMode || (S.state === "mode" ? null : S.mode);
+  return (m && by[m]) || S.privacy || [];
+}
 let pendingMode = null;             // both types: the choice made on the first screen, applied after the notice
 let consented = false;             // the customer agreed to the privacy notice this turn
 let soloPick = false;              // solo confirmation is showing (server still in "people")
@@ -807,7 +897,7 @@ function show(name){
   document.querySelectorAll(".screen").forEach(e => e.classList.toggle("on", e.id === name));
   shown = name;
   robotSync();
-  const STEP = {notice:0, mode:1, template:1, people:1, solo:1, aipick:1, aiconsent:1, shoot:2, video:2, aiwait:3, lookwait:3, aifail:3, review:3, printing:4, done:4, copy:4}[name] || 0;
+  const STEP = {notice:0, mode:1, template:1, people:1, solo:1, aipick:1, aiidea:1, aiconsent:1, shoot:2, video:2, aiwait:3, lookwait:3, aifail:3, review:3, printing:4, done:4, copy:4}[name] || 0;
   document.body.dataset.step = STEP;
   document.querySelectorAll("#steps li").forEach((li, i) => { li.classList.toggle("done", i + 1 < STEP); li.classList.toggle("cur", i + 1 === STEP); });
   if (name === "shoot"){ $("cam").classList.toggle("mirror", !!(S && S.mirror)); $("cam").src = "/camera.mjpg?t=" + Date.now(); $("camProblem").classList.remove("on"); camWatch(); }
@@ -868,7 +958,8 @@ function render(){
   $("title").textContent = S.edition === "event" && !both ? (S.event_name || "Photo Strip") : both ? (S.business || "Photo Booth") : "Friendship Receipt";
   $("idleModes").style.display = both ? "flex" : "none";
   modeTiles($("idleModes"), m => { pendingMode = m; consented = false; act(tileCan(m) ? "start" : "pay_qr", {mode: m}); });
-  modeTiles($("modeTiles"), m => act("mode", {mode: m}));
+  // second screen (more than one type, none picked yet): the pick comes first, then the notice for that type
+  modeTiles($("modeTiles"), m => { if (S.privacy_on && !consented){ pendingMode = m; render(); } else act("mode", {mode: m}); });
   const ai = S.mode === "aifun" && S.ai;
   const vid = S.mode === "video";
   const stepNames = ai ? ["Pick", "Photo", "AI", "Print"] : vid ? ["Start", "Record", "Save", "Phone"] : ["Who", "Photo", "Check", "Print"];
@@ -929,23 +1020,26 @@ function render(){
 
   switch (S.state){
     case "pay": renderPay(); show("pay"); break;
-    case "idle": pendingMode = null; consented = false; soloPick = false; show("idle"); counting = false; clearTimeout(autoEnd); autoEnd = null; break;
-    case "mode": case "template": case "people": case "ai_scene":
-      if (S.privacy_on && !consented){
-        const box = $("noticeText"), sig = JSON.stringify(S.privacy);
-        if (box.dataset.sig !== sig){ box.dataset.sig = sig; box.replaceChildren(...S.privacy.map(t => { const p = document.createElement("p"); p.textContent = t; return p; })); }
+    case "idle": pendingMode = null; consented = false; soloPick = false; ideaTxt = ""; show("idle"); counting = false; clearTimeout(autoEnd); autoEnd = null; break;
+    case "mode": case "template": case "people": case "ai_scene": case "ai_look":
+      if (S.privacy_on && !consented && S.state === "mode" && !pendingMode) show("mode");
+      else if (S.privacy_on && !consented){
+        const box = $("noticeText"), paras = noticeParas(), sig = JSON.stringify(paras);
+        if (box.dataset.sig !== sig){ box.dataset.sig = sig; box.replaceChildren(...paras.map(t => { const p = document.createElement("p"); p.textContent = t; return p; })); box.scrollTop = 0; }
         show("notice");
+        noticeMore();
       } else if (S.state === "mode" && pendingMode) { const m = pendingMode; pendingMode = null; act("mode", {mode: m}); }
       else if (S.state === "mode") show("mode");
       else if (S.state === "template") { buildTpls(); show("template"); }
-      else if (S.state === "ai_scene") { buildAiPick(); show("aipick"); }
+      else if (S.state === "ai_scene" || S.state === "ai_look") { buildAiPick(); show("aipick"); }
       else show(soloPick ? "solo" : "people");
       break;
     case "ai_char": case "ai_prop": buildAiPick(); show("aipick"); break;
+    case "ai_idea": ideaKeysBuild(); ideaShow(); show("aiidea"); break;
     case "ai_consent": {
       const box = $("aiConsentText"), sig = JSON.stringify(S.ai.consent);
-      if (box.dataset.sig !== sig){ box.dataset.sig = sig; box.replaceChildren(...S.ai.consent.map(t => { const p = document.createElement("p"); p.textContent = t; return p; })); }
-      show("aiconsent"); break;
+      if (box.dataset.sig !== sig){ box.dataset.sig = sig; box.replaceChildren(...S.ai.consent.map(t => { const p = document.createElement("p"); p.textContent = t; return p; })); box.scrollTop = 0; }
+      show("aiconsent"); aiConsentMore(); break;
     }
     case "ai_wait":
       $("aiWaitPick").textContent = aiSoFar();
@@ -1785,7 +1879,10 @@ $("vidQuit").onclick = () => { vidClose(); act("end"); };
 $("vidRetry").onclick = () => { VID.failed = false; $("vidProblem").classList.remove("on"); vidOpen(); };
 $("aiPrev").onclick = () => aiTurnPage(-1);
 $("aiNext").onclick = () => aiTurnPage(1);
-$("aiBack").onclick = () => S && S.state === "ai_scene" ? act("end") : act("ai_back");
+$("aiBack").onclick = () => aiFirst() ? act("end") : act("ai_back");
+$("aiIdeaBtn").onclick = () => act("ai_idea");
+$("ideaBack").onclick = () => act("ai_back");
+$("ideaGo").onclick = () => act("ai_idea", {text: ideaTxt});
 $("aiAgree").onclick = () => act("ai_agree");
 $("aiConsentBack").onclick = () => act("ai_back");
 $("aiRetry").onclick = () => act("ai_retry");

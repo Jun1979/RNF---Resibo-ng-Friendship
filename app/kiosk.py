@@ -446,6 +446,8 @@ class App:
             b.make_copy()
         elif name == "ai_pick":
             b.ai_choose(body.get("i"))
+        elif name == "ai_idea":
+            b.ai_idea(body.get("text"))
         elif name == "ai_back":
             b.ai_back()
         elif name == "ai_agree":
@@ -572,6 +574,7 @@ class App:
                        "default_prompt": __import__("vision").DEFAULT_STYLE,
                        "meter": self.booth.vision_meter.snapshot(self.settings.get()["vision_provider"])},
             "privacy_default": self.booth.privacy_paragraphs({**self.settings.get(), "privacy_text": ""}),
+            "privacy_by_mode": {m: self.booth.privacy_for(m, s) for m in self.booth.modes(s)},
             "aifun": self._aifun_info(s),
             "online": self.booth.look_info(s),
             "qrpay": self._qr_info(s),
@@ -604,6 +607,7 @@ class App:
                 "calls_today": b.aifun_limit.today(), "last_error": b.aifun_error, "log": list(b.aifun_log),
                 "counts": {"ok": b.counters.snapshot().get("aifun_ok", 0), "fail": b.counters.snapshot().get("aifun_fail", 0)},
                 "defaults": {"scenes": A.DEFAULT_SCENES, "characters": A.DEFAULT_CHARACTERS, "props": A.DEFAULT_PROPS,
+                             "looks": A.DEFAULT_LOOKS,
                              "char_props": dict(A.DEFAULT_CHARACTER_PROPS),
                              "style": A.DEFAULT_STYLE, "rules": A.FIXED_RULES},
                 "consent_default": b.ai_consent_paragraphs({**s, "aifun_consent_text": ""}),
@@ -1043,8 +1047,7 @@ class App:
         res = A.generate(photo, prompt, provider=prov, key=self.booth.aifun_key.get(prov) if prov != "mock" else "",
                          model=model, timeout=float(s["aifun_timeout"]), base_url=self.booth.aifun_base_url,
                          quality=s["aifun_quality"], size=size,
-                         labels=(pick["character"]["label"], pick["scene"]["label"],
-                                 A.gemini_model(model)["label"] if A.gemini_model(model) and prov == "mock" else pick["prop"]["label"]))
+                         labels=self._aifun_test_labels(pick, model, prov))
         self.booth.counters.bump("aifun_ok" if res.image is not None else "aifun_fail")
         self.booth.aifun_log.appendleft({"at": __import__("datetime").datetime.now().strftime("%d %b %H:%M:%S"),
                                          "ok": res.image is not None, "seconds": res.seconds, "error": str(res.error)[:200],
@@ -1054,6 +1057,22 @@ class App:
         if res.image is not None:
             out["png_b64"] = self._aifun_thumb(res.image)
         return out
+
+    @staticmethod
+    def _aifun_test_pick(s) -> dict:
+        """The owner's test uses the first ready-made look, or the first scene, character and prop."""
+        import aifun as A
+        if s["aifun_pick"] == "looks":
+            return {"look": A.looks(s)[0]}
+        return {k: v[0] for k, v in A.options(s).items()}
+
+    @staticmethod
+    def _aifun_test_labels(pick, model, prov) -> tuple:
+        import aifun as A
+        labels = list(A.mock_labels(pick))
+        if prov == "mock" and A.gemini_model(model):
+            labels[2] = A.gemini_model(model)["label"]        # the compare shows which model each test picture stands for
+        return tuple(labels)
 
     @staticmethod
     def _aifun_thumb(img, side=480):
@@ -1160,9 +1179,8 @@ class App:
                 raise ValueError(f"This OpenAI key cannot use \"{model[:60]}\". It can use: " + ", ".join(usable) + ". Pick one of these.")
             model = A.pick_openai_model(model, usable)
         self._aifun_ready_for_test(s, 1)
-        opts = A.options(s)
-        pick = {k: v[0] for k, v in opts.items()}
-        prompt = A.build_prompt(pick["scene"], pick["character"], pick["prop"], s["aifun_style"])
+        pick = self._aifun_test_pick(s)
+        prompt = A.prompt_for(pick, s["aifun_style"])
         out = self._aifun_one(photo, prompt, pick, s, model, s["aifun_gemini_size"])
         out["model"] = model
         self.booth.aifun_error = out["error"]
@@ -1178,9 +1196,8 @@ class App:
             raise ValueError("Pick Google Gemini as the AI service first")
         photo, source = self._aifun_dark_check(self._aifun_sample(), s)
         self._aifun_ready_for_test(s, len(A.GEMINI_MODELS))
-        opts = A.options(s)
-        pick = {k: v[0] for k, v in opts.items()}
-        prompt = A.build_prompt(pick["scene"], pick["character"], pick["prop"], s["aifun_style"])
+        pick = self._aifun_test_pick(s)
+        prompt = A.prompt_for(pick, s["aifun_style"])
         results: list = [None] * len(A.GEMINI_MODELS)
 
         def one(i, m):
@@ -1328,7 +1345,7 @@ ADMIN_POST = {
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
 KIOSK_POST = ("start", "mode", "template", "people", "capture", "retake", "background", "pframe", "reframe", "print", "copy", "end", "ping",
-              "ai_pick", "ai_back", "ai_agree", "ai_retry", "ai_plain", "pay_qr", "pay_continue", "pay_cancel",
+              "ai_pick", "ai_idea", "ai_back", "ai_agree", "ai_retry", "ai_plain", "pay_qr", "pay_continue", "pay_cancel",
               "video_problem", "look", "look_retry")
 
 

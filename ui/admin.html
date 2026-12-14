@@ -302,7 +302,7 @@ const GROUPS = [
   ["event", "Event", [["pictures", "Online or offline"], ["strips", "Event strips"], ["backgrounds", "Backgrounds"], ["cutout", "Cut-out and blending"],
     ["frames", "Frames"], ["covers", "Magazine covers"], ["video", "Video Guestbook"]]],
   ["online", "Online AI", [["roast", "Smart roast"], ["balance", "Roast balance"], ["aifun", "AI Photo Fun"],
-    ["aichoices", "AI choices"], ["aiholds", "Things per character"], ["aitest", "AI notice and test"]]],
+    ["ailooks", "Ready-made looks"], ["aichoices", "AI choices"], ["aiholds", "Things per character"], ["aitest", "AI notice and test"]]],
   ["money", "Payment", [["coin", "Price and coins"], ["qr", "QR payment"]]],
   ["output", "Print and copy", [["printer", "Printer"], ["copy", "Digital copy"]]],
   ["system", "System", [["storage", "Storage"], ["security", "Counters and PIN"], ["watchdog", "Watchdog"]]]];
@@ -314,7 +314,7 @@ const TAB_VIEWS = {
   pictures: () => picturesView(), credit: () => creditView(),
   strips: () => stripsView(), backgrounds: () => backgroundsView(), cutout: () => cutoutView(), frames: () => framesView(),
   covers: () => coversView(), video: () => videoView(),
-  roast: () => smartRoastView(), balance: () => meterView(), aifun: () => aifunView("service"), aichoices: () => aifunView("choices"), aiholds: () => aifunView("holds"),
+  roast: () => smartRoastView(), balance: () => meterView(), aifun: () => aifunView("service"), ailooks: () => aifunView("looks"), aichoices: () => aifunView("choices"), aiholds: () => aifunView("holds"),
   aitest: () => aifunView("test"),
   coin: () => coinView(), qr: () => qrView(), printer: () => printerView(), copy: () => copyView(),
   storage: () => storageView(), security: () => securityView(), watchdog: () => watchdogView(),
@@ -1086,15 +1086,22 @@ function boothView() {
 }
 function privacyView() {
   const s = A.settings;
-  const privOn = fChk("Show a privacy notice after Tap to start (the customer must agree to continue)", s.privacy_notice);
+  const privOn = fChk("Show a privacy notice after the customer picks what they want (they must agree to continue)", s.privacy_notice);
   const privDefault = (A.privacy_default || []).join("\n");
   const privBox = h("textarea", {rows: 10, maxlength: 1500, "aria-label": "Privacy notice text", style: "width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px"});
   privBox.value = s.privacy_text || privDefault;
   const el = card("Privacy notice", privOn.el,
     h("label", {class: "f"}, "What customers read (one paragraph per line). The built-in text follows your settings (digital copy, online jokes); if you write your own, keep it true for how your booth works."),
     privBox,
+    h("p", {class: "hint"}, "The customer sees only the part for the booth type they picked, so it is short to read, and it scrolls on any screen. In your own text, start a line with Friendship Receipt:, Receipt jokes:, Photo strip:, AI Photo Fun: or Video Guestbook: to show it only for that type; other lines show for everyone."),
     h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { privBox.value = privDefault; markDirty(); }}, "Use the built-in text")));
-  return {el, save: () => saveSettings({privacy_notice: privOn.get(), privacy_text: privBox.value.trim() === privDefault.trim() ? "" : privBox.value})};
+  const MODE_NAME = {friendship: "Friendship Receipt", event: "Photo Strip", aifun: "AI Photo Fun", video: "Video Guestbook"};
+  const by = A.privacy_by_mode || {};
+  const preview = card("What each customer reads (as saved)",
+    h("p", {class: "hint"}, "Save first to see your changes here."),
+    ...Object.keys(by).map(m => h("details", {}, h("summary", {}, (MODE_NAME[m] || m) + " (" + by[m].length + " lines)"),
+      h("ul", {}, by[m].map(t => h("li", {}, t))))));
+  return {el: h("div", {}, el, preview), save: () => saveSettings({privacy_notice: privOn.get(), privacy_text: privBox.value.trim() === privDefault.trim() ? "" : privBox.value})};
 }
 
 /* ---------- Receipt: look, fonts and preview ---------- */
@@ -1580,6 +1587,11 @@ function aifunView(part) {
     Object.keys(cpEdits).forEach(k => { if (names.includes(ck(k))) out[k] = cpEdits[k]; });
     return out;
   };
+  const pickHow = fSel("How the customer picks", st.aifun_pick || "looks", [
+    ["looks", "Ready-made looks: one tap gives the costume, the things to hold and the place (recommended)"],
+    ["parts", "One by one: a scene, then a character, then something to hold (the AI choices tab)"]]);
+  const ownIdea = fChk("Also let customers type their own idea (family-safe words only)", st.aifun_own_idea !== false);
+  const looksBox = aiArea(st.aifun_looks, d.looks, 14, 20000);
   const style = aiArea(st.aifun_style, d.style, 4, 400);
   const consent = fChk("Ask the customer to agree before the photo is sent (recommended)", st.aifun_consent);
   const cdef = (v.consent_default || []).join("\n");
@@ -1593,6 +1605,7 @@ function aifunView(part) {
     if (key.get().trim() && prov.get() !== "mock") { A = await api("/api/admin/aifun/key", {key: key.get().trim(), provider: prov.get()}); }
     A = await api("/api/admin/settings", {aifun_enabled: on.get(), aifun_offline: offline.get(), aifun_provider: prov.get(),
       aifun_model: pickedModel(), aifun_gemini_size: gemSize.get(), aifun_usd_php: Number(rate.get()), aifun_quality: quality.get(), aifun_timeout: wait.get(), aifun_daily_limit: limit.get(), aifun_min_brightness: minBright.get(), aifun_min_detail: minDetail.get(),
+      aifun_pick: pickHow.get(), aifun_own_idea: ownIdea.get(), aifun_looks: same(looksBox, d.looks),
       aifun_scenes: same(scenes, d.scenes), aifun_characters: same(chars, d.characters), aifun_props: same(props, d.props), aifun_char_props: cpSave(),
       aifun_style: same(style, d.style), aifun_consent: consent.get(), aifun_consent_text: same(ctext, cdef)});
     show();
@@ -1628,8 +1641,23 @@ function aifunView(part) {
     A = await api("/api/admin/state");
   })}, "Save and test (one picture)");
   let el;
-  if (part === "choices") el = h("div", {},
+  const lookCount = () => looksBox.value.split("\n").filter(x => x.trim()).length;
+  const lookNote = h("p", {class: "hint"});
+  const lookNoteSet = () => { lookNote.textContent = lookCount() + " looks in the list (2 to 80). The booth shows 12 per page."; };
+  looksBox.addEventListener("input", lookNoteSet); lookNoteSet();
+  if (part === "looks") el = h("div", {},
+    card("How the customer picks",
+      pickHow.el,
+      ownIdea.el,
+      h("p", {class: "hint"}, "Own idea: the booth shows its own on-screen keyboard. The typed words are checked before anything is sent: swear words (English and Filipino), body words, weapons, religion, politics, famous characters and tries to change the AI's rules are refused, and the fixed picture rules always come last. A typed idea is never printed on the receipt; the recent AI pictures list on the AI notice and test tab shows it so you can see what was asked.")),
+    card("Ready-made looks",
+      h("p", {class: "hint"}, "One look per line: the name on the button, then =, then the costume; the things to hold; the place. Example: Mars explorer = a white astronaut suit; a small flag with a star; the red ground of Mars with a pink sky"),
+      h("p", {class: "hint"}, "Famous movie, cartoon and game characters belong to their owners and are refused, so the built-in looks are original ones that feel like them (for example Cosmic warlord on Titan)."),
+      lookNote, looksBox,
+      h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { looksBox.value = d.looks || ""; lookNoteSet(); markDirty(); }}, "Use the built-in looks"))));
+  else if (part === "choices") el = h("div", {},
     card("Choices the customer sees",
+      h("p", {class: "hint"}, "Used only when How the customer picks (Ready-made looks tab) is set to One by one."),
       h("p", {class: "hint"}, listHint),
       h("label", {class: "f"}, "Scenes"), scenes,
       h("label", {class: "f"}, "Characters"), chars,
@@ -1656,7 +1684,7 @@ function aifunView(part) {
       (v.log && v.log.length) ? h("ul", {}, v.log.map(e => h("li", {}, `${e.at} | ${e.ok ? "worked" : "FAILED"} | ${e.seconds}s | ${e.picks}` + (e.photo ? " | photo " + e.photo : "") + (e.ok ? "" : " | " + e.error)))) : h("p", {class: "hint"}, "No AI pictures yet.")));
   else el = h("div", {},
     card("AI Photo Fun",
-      h("p", {class: "hint"}, "OFF by default. When it is on, the first screen shows three choices: Friendship Receipt, Photo Strip and AI Photo Fun. The customer picks a scene, a character and something to hold, takes one photo, and the booth sends the photo with those choices to the AI service. The AI picture comes back in about 10 to 60 seconds and prints in one frame, or the customer scans a QR to get it on the phone."),
+      h("p", {class: "hint"}, "OFF by default. When it is on, the first screen shows three choices: Friendship Receipt, Photo Strip and AI Photo Fun. The customer taps one ready-made look (or types an own idea, or picks a scene, a character and something to hold, as set on the Ready-made looks tab), takes one photo, and the booth sends the photo with that choice to the AI service. The AI picture comes back in about 10 to 60 seconds and prints in one frame, or the customer scans a QR to get it on the phone."),
       h("p", {class: "hint"}, "Each AI picture is billed to the owner of the key. The photo and the AI picture are kept in memory only and wiped when the turn ends; the AI service may keep the photo under its own terms. The other two booth types never need the internet."),
       h("div", {class: "stat"}, h("b", {}, v.online ? "Ready" : (st.aifun_enabled ? "Not reachable" : "Off")), "AI service now"),
       h("div", {class: "stat"}, h("b", {}, String(v.calls_today || 0)), "AI pictures today"),

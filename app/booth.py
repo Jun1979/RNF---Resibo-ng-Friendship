@@ -56,7 +56,7 @@ PAID_SHOW = 4                   # QR payment: "Paid!" stays this many seconds, t
 EXPIRED_SHOW = 20               # QR payment: the "code expired" screen goes back to the start screen after this
 MAKING_MAX = 40                 # QR payment: a QR code that is still being made after this long is given up
 MAX_ZOOM = 3.0                  # review screen: how far the customer can zoom a picture in
-AI_STATES = ("ai_scene", "ai_char", "ai_prop", "ai_consent", "ai_wait", "ai_fail")
+AI_STATES = ("ai_look", "ai_idea", "ai_scene", "ai_char", "ai_prop", "ai_consent", "ai_wait", "ai_fail")
 AI_FAIL_IDLE = 120          # the "AI did not work" screen waits at least this long for the customer to choose
 VIDEO_STATES = ("video", "video_save")
 ACTIVE_STATES = ("mode", "template", "people", "shoot", "review", "look_wait") + AI_STATES + VIDEO_STATES   # coin credit is given back if the turn ends here
@@ -350,6 +350,75 @@ class Booth(onlinelook.OnlineLook):
         out.append("Children should ask a parent or guardian before using the booth.")
         return out
 
+    # Words that start a line meant for one booth type only. The built-in notice uses them, and an owner's own
+    # notice can use them too: a line that starts with another type's words is left out for this customer.
+    PRIVACY_LEADS = {"friendship": ("friendship receipt", "receipt jokes"), "event": ("photo strip",),
+                     "aifun": ("ai photo fun",), "video": ("video guestbook",)}
+
+    def privacy_for(self, mode, s=None) -> list:
+        """The notice for the booth type the customer picked: only what that type collects and where it goes,
+        so it stays short. The owner's own text is filtered by the words each line starts with."""
+        s = s or self.settings.get()
+        if mode not in self.PRIVACY_LEADS:
+            return self.privacy_paragraphs(s)
+        if s["privacy_text"]:
+            others = {w for m, ws in self.PRIVACY_LEADS.items() if m != mode for w in ws}
+            mine = set(self.PRIVACY_LEADS[mode])
+            out = []
+            for line in s["privacy_text"].split("\n"):
+                lead = line.split(":", 1)[0].strip().casefold() if ":" in line else ""
+                if lead in others and lead not in mine:
+                    continue
+                out.append(line)
+            return out or self.privacy_paragraphs(s)
+        names = {"friendship": "Friendship Receipt photo and receipt", "event": "photo strip",
+                 "aifun": "AI picture", "video": "video"}
+        saved = (f"Saved? Yes. This booth keeps a copy of your {names[mode]} on its own computer {self.keep_words(s)}. "
+                 "It is not uploaded to the internet.") if mode in self.saver.active_modes(s) else ""
+        copy = (f"Digital copy: only if you choose it, your photo is kept for {s['copy_seconds']} seconds so you can "
+                "pick a filter and download it with the QR code, then it is deleted.") if s["copy_enabled"] else ""
+        out = []
+        if mode == "video":
+            out.append(f"Video Guestbook: the camera and microphone record only after you tap Start recording, "
+                       f"for up to {s['video_seconds']} seconds, and no receipt is printed. Your video stays in this "
+                       f"booth's memory for {s['video_qr_seconds']} seconds so you can save it with the QR code, then it "
+                       "is deleted from the screen. It is not sent over the internet.")
+            out.append(saved or "Saved? No. This booth does not keep your video after your turn.")
+        elif mode == "event":
+            out.append("What we collect: the photos for your strip, taken when the booth counts down. "
+                       "The live camera view is not recorded. Nothing is collected before you tap Start.")
+            out.append("How it is used: your photos are printed on your photo strip.")
+            out.append(saved or "Saved? No. This booth does not keep your photos. They are wiped when your turn ends.")
+            if copy:
+                out.append(copy)
+            out.append(self.look_privacy(s) or "Photo strip: your photos stay on this booth and are not sent over the internet.")
+        elif mode == "aifun":
+            label = aifun_mod.PROVIDER_LABEL.get(s["aifun_provider"], "an AI service")
+            out.append("What we collect: one photo of you, taken when you press Snap. The live camera view is not recorded.")
+            out.append(f"AI Photo Fun: your photo is sent over the internet to {label} to make your AI picture, which is "
+                       "printed or shown as a QR code. The service handles it under its own terms.")
+            out.append(saved or "Saved? No. This booth does not keep your photo or the AI picture. Both are wiped when your turn ends.")
+            if copy:
+                out.append(copy)
+        else:
+            out.append("What we collect: one photo of you, taken when you press Snap. The live camera view is not recorded.")
+            out.append("How it is used: it is printed on your receipt. Nothing is collected before you tap Start.")
+            out.append(saved or "Saved? No. This booth does not keep your photo. It is wiped when your turn ends.")
+            if copy:
+                out.append(copy)
+            if self.ai_online(s):
+                label = vision_mod.PROVIDER_LABEL.get(s["vision_provider"], "an AI service")
+                out.append(f"Receipt jokes: your photo is sent over the internet to {label} so it can write jokes about it. "
+                           f"The service handles it under its own terms.")
+            else:
+                out.append("Friendship Receipt: your photo stays on this booth and is not sent over the internet."
+                           + (" The online jokes are off right now, so your receipt uses the booth's own jokes."
+                              if self._vision_ready(s) else ""))
+        if s["robot_idle"]:
+            out.append("The robot on the start screen uses the camera only to notice movement. Nothing is recorded, saved or sent.")
+        out.append("Children should ask a parent or guardian before using the booth.")
+        return out
+
     def saved_paragraph(self, s=None) -> str:
         """The "Saved?" line of the notice when the owner keeps copies on the booth's own drive."""
         s = s or self.settings.get()
@@ -477,6 +546,7 @@ class Booth(onlinelook.OnlineLook):
                 "sticker_max": s["sticker_max"],
                 "privacy_on": bool(s["privacy_notice"]),
                 "privacy": self.privacy_paragraphs(s) if s["privacy_notice"] else [],
+                "privacy_by_mode": {m: self.privacy_for(m, s) for m in self.modes(s)} if s["privacy_notice"] else {},
                 "camera_error": self.preview.error,
                 "camera_fixing": self.preview.fixing,
                 "rotate": s["rotate"],
@@ -531,8 +601,13 @@ class Booth(onlinelook.OnlineLook):
                 out["stickers_on"] = False
                 out["smart_roast"] = False
                 out["ai"] = {
-                    "options": {k: [o["label"] for o in v] for k, v in opts.items()},
+                    "options": {**{k: [o["label"] for o in v] for k, v in opts.items()},
+                                "look": [lk["label"] for lk in aifun_mod.looks(s)]},
                     "pick": {k: v["label"] for k, v in self.ai_pick.items()},
+                    "pick_name": aifun_mod.pick_name(self.ai_pick) if self.ai_pick else "",
+                    "how": s["aifun_pick"],
+                    "own_idea": bool(s["aifun_own_idea"]),
+                    "idea_max": aifun_mod.IDEA_MAX,
                     "consent": self.ai_consent_paragraphs(s) if self.state == "ai_consent" else [],
                     "error": self.ai_error,
                     "waited": int(self.clock() - self.ai_started) if self.ai_started is not None and self.state == "ai_wait" else 0,
@@ -604,7 +679,7 @@ class Booth(onlinelook.OnlineLook):
                 self.mode, self.state = "friendship", "mode"
             else:
                 self.mode = modes[0]
-                self.state = {"event": "template", "aifun": "ai_scene"}.get(self.mode, "people")
+                self.state = {"event": "template", "aifun": self._ai_first(s)}.get(self.mode, "people")
             self.error = ""
             self._touch()
 
@@ -628,7 +703,7 @@ class Booth(onlinelook.OnlineLook):
                     self.coin.give_back(paid - price)
                 self.paid = price
             self.mode = mode
-            self.state = {"event": "template", "aifun": "ai_scene", "video": "video"}.get(mode, "people")
+            self.state = {"event": "template", "aifun": self._ai_first(s), "video": "video"}.get(mode, "people")
             if mode == "video":
                 self.preview.pause()        # the touch screen records the video; one program at a time can hold the webcam
                 self.error = ""
@@ -694,10 +769,26 @@ class Booth(onlinelook.OnlineLook):
         self._note("video_fail", f"Video Guestbook: {msg}")
 
     # -- AI Photo Fun -------------------------------------------------------
+    @staticmethod
+    def _ai_first(s) -> str:
+        """The first AI Photo Fun screen: the ready-made looks, or the scene of scene + character + prop."""
+        return "ai_look" if s["aifun_pick"] == "looks" else "ai_scene"
+
+    def _ai_after_pick(self, s) -> None:
+        self.state = "ai_consent" if s["aifun_consent"] else "shoot"
+
     def ai_choose(self, index):
-        """The customer tapped one word on the scene, character or prop screen."""
+        """The customer tapped a ready-made look, or one word on the scene, character or prop screen."""
         s = self.settings.get()
         with self.lock:
+            if self.mode == "aifun" and self.state == "ai_look":
+                lks = aifun_mod.looks(s)
+                if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(lks):
+                    raise BoothError("Pick one")
+                self.ai_pick = {"look": dict(lks[index])}
+                self._ai_after_pick(s)
+                self._touch()
+                return
             if self.mode != "aifun" or self.state not in AI_NEXT:
                 raise BoothError("Not now")
             kind, nxt = AI_NEXT[self.state]
@@ -715,11 +806,38 @@ class Booth(onlinelook.OnlineLook):
         c = self.ai_pick.get("character")
         return c.get("label") if isinstance(c, dict) else None
 
+    def ai_idea(self, text=None):
+        """Ready-made looks screen: "Type your own idea" opens the keyboard screen (no text). On that screen the
+        typed text is checked (family-safe words only) and becomes the pick."""
+        s = self.settings.get()
+        with self.lock:
+            if self.mode != "aifun" or self.state not in ("ai_look", "ai_idea") or not s["aifun_own_idea"]:
+                raise BoothError("Not now")
+            if text is None:
+                self.state = "ai_idea"
+                self._touch()
+                return
+            try:
+                idea = aifun_mod.check_idea(text)
+            except ValueError as e:
+                self._touch()
+                raise BoothError(str(e)) from None
+            self.ai_pick = {"idea": {"label": aifun_mod.OWN_IDEA_LABEL, "desc": idea}}
+            self._ai_after_pick(s)
+            self._touch()
+
     def ai_back(self):
         with self.lock:
-            if self.mode != "aifun" or self.state not in AI_BACK:
+            if self.mode != "aifun":
                 raise BoothError("Not now")
-            self.state = AI_BACK[self.state]
+            if self.state == "ai_idea":
+                self.state = "ai_look"
+            elif self.state == "ai_consent" and ("look" in self.ai_pick or "idea" in self.ai_pick):
+                self.state = "ai_idea" if "idea" in self.ai_pick else "ai_look"
+            elif self.state in AI_BACK:
+                self.state = AI_BACK[self.state]
+            else:
+                raise BoothError("Not now")
             self._touch()
 
     def ai_agree(self):
@@ -747,14 +865,14 @@ class Booth(onlinelook.OnlineLook):
         self.state = "ai_wait"
         job = self._ai_job
         pick = {k: dict(v) for k, v in self.ai_pick.items()}
-        prompt = aifun_mod.build_prompt(pick["scene"], pick["character"], pick["prop"], s["aifun_style"])
+        prompt = aifun_mod.prompt_for(pick, s["aifun_style"])
         src = self.ai_source.copy()
         self._ai_sent_size = f"{src.width}x{src.height}"         # shown in the admin log, so the owner can see a photo went
         prov = s["aifun_provider"]
         model = aifun_mod.pick_openai_model(s["aifun_model"], self.aifun_openai_models) if prov == "openai" else s["aifun_model"]
         args = dict(provider=prov, key=self.aifun_key.get(prov) if prov != "mock" else "", model=model,
                     timeout=float(s["aifun_timeout"]), base_url=self.aifun_base_url, quality=s["aifun_quality"], size=s["aifun_gemini_size"],
-                    labels=(pick["character"]["label"], pick["scene"]["label"], pick["prop"]["label"]))
+                    labels=aifun_mod.mock_labels(pick))
 
         def work():
             try:
@@ -813,7 +931,7 @@ class Booth(onlinelook.OnlineLook):
         try:
             self.aifun_log.appendleft({"at": dt.datetime.now().strftime("%d %b %H:%M:%S"), "ok": res.image is not None and current,
                                        "seconds": res.seconds, "error": err[:200],
-                                       "picks": " / ".join(pick[k]["label"] for k in ("scene", "character", "prop") if k in pick),
+                                       "picks": self._ai_log_words(pick),
                                        "photo": getattr(self, "_ai_sent_size", "")})
             self.counters.bump("aifun_ok" if res.image is not None else "aifun_fail")
         except Exception:      # noqa: BLE001 - a full disk must not leave the customer waiting
@@ -950,7 +1068,7 @@ class Booth(onlinelook.OnlineLook):
                                   "The camera is still not giving a picture. Please tell the owner.")
                     self.aifun_log.appendleft({"at": dt.datetime.now().strftime("%d %b %H:%M:%S"), "ok": False, "seconds": 0,
                                                "error": f"camera photo {why}: AI not asked, nothing charged, customer asked to retake",
-                                               "picks": " / ".join(self.ai_pick[k]["label"] for k in ("scene", "character", "prop") if k in self.ai_pick),
+                                               "picks": self._ai_log_words(self.ai_pick),
                                                "photo": f"{src.width}x{src.height}"})
                     self.aifun_error = f"camera photo {why}, so no AI picture was asked for"
                     self._touch()
@@ -1586,9 +1704,19 @@ class Booth(onlinelook.OnlineLook):
             self._touch()
             return True
 
+    @staticmethod
+    def _ai_log_words(pick) -> str:
+        """The pick in the owner's log (memory only). A typed idea is shown so the owner can see what was asked."""
+        if "idea" in pick:
+            return ("Own idea: " + pick["idea"]["desc"])[:80]
+        return aifun_mod.pick_name(pick)
+
     def _ai_tagline(self) -> str:
-        """Printed under the AI picture, e.g. "Astronaut with a Hammer, Outer space"."""
+        """Printed under the AI picture: the look's name, or e.g. "Astronaut with a Hammer, Outer space".
+        A typed idea is never printed (only "AI Photo Fun")."""
         p = self.ai_pick
+        if not self.ai_plain and "look" in p:
+            return p["look"]["label"][:60]
         if self.ai_plain or not all(k in p for k in ("scene", "character", "prop")):
             return "AI Photo Fun"
         return f'{p["character"]["label"]} with {p["prop"]["label"]}, {p["scene"]["label"]}'[:60]

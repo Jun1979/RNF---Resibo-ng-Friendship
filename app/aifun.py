@@ -538,6 +538,149 @@ Stopwatch = a stopwatch""",
 }
 CHAR_PROPS_TEXT_MAX = 4000      # letters in one character's accessory list
 
+# Ready-made looks: one tap gives the costume, the things to hold and the scene together.
+# "Name = costume; things to hold; scene". Famous movie, cartoon and game characters belong to their owners, so every
+# look here is an original one (a "cosmic warlord", not a named film villain); the fixed rules also tell the AI so.
+DEFAULT_LOOKS = """Cosmic warlord on Titan = heavy golden space armor with a tall crested helmet; a glowing cosmic staff full of tiny stars; the rocky orange ground of Titan, Saturn's moon, with Saturn's rings huge in the sky
+Thunder champion = silver armor with a flowing red cape; a glowing storm hammer with small lightning sparks; a stormy sky over a rocky cliff with bright lightning far away
+Rooftop city hero = an original hero suit in blue and yellow with a short cape and a mask; a shining hero badge; a city rooftop at night with bright lights and a big full moon
+Robot armor pilot = a sleek white and teal robot armor suit with glowing blue lights; a small hovering helper drone; a high-tech lab with screens and blue light
+Mars explorer = a white astronaut suit with an orange mission patch, helmet under the arm; a small flag with a star; the red dusty ground of Mars with a rover and a pink sky
+Moon walk = a shiny silver space suit; a sparkling moon rock; the grey surface of the Moon with the blue Earth rising in the black sky
+Starship captain = a navy starship captain uniform with gold trim; a glowing star map; the bridge of a starship with stars streaking past the big window
+Alien planet ranger = a teal explorer suit with a small backpack; a glowing alien flower in a glass jar; a purple alien jungle with two suns in the sky
+Dragon rider = leather riding armor with a fur-trimmed cloak; the reins of a friendly green dragon right behind them; mountain peaks above the clouds at sunrise
+Royal throne room = a golden crown and a red royal cape with white fur trim; a jeweled golden scepter; a grand throne room with tall windows and red carpets
+Wizard tower = a long star-covered robe and a pointed hat; a glowing magic wand and a spell book; a stone tower room full of books, bubbling potions and stars in the window
+Forest ranger = a green and brown ranger cloak with a leaf brooch; a carved wooden staff; an ancient forest with giant glowing mushrooms
+Castle knight = shining silver armor with a blue tabard; a shiny sword and a round shield with a star; a stone castle courtyard with flags flying
+Pirate captain = a pirate captain hat and a long red coat; a treasure map and a brass spyglass; the deck of a wooden pirate ship on the blue sea
+Mermaid lagoon = a shimmering mermaid tail costume with a shell top over a shirt; a big pearl shell; a turquoise lagoon with smooth rocks and sunbeams
+Fairy garden = glittering fairy wings and a crown of flowers; a tiny glowing lantern; a giant flower garden with dew drops as big as balloons
+Ninja temple = a dark ninja outfit with the cloth mask pulled down; a rolled paper scroll; a quiet mountain temple with pink cherry blossoms
+Samurai garden = colorful layered samurai armor; a folded paper fan; a Japanese garden with a red wooden bridge and a koi pond
+Viking voyage = a furry cloak and a round horned helmet; a round wooden shield; a viking longship sailing on a cold blue fjord
+Pharaoh at the pyramids = a golden royal headdress and a jeweled collar; a golden staff with a cobra on top; the great pyramids at golden sunset
+Roman emperor = a white toga with purple trim and a laurel wreath; a rolled scroll with a red seal; the Colosseum in Rome on a sunny day
+Wild West sheriff = a cowboy hat, a leather vest with a star badge and boots; a coiled rope lasso; a dusty western town street with wooden buildings
+Safari explorer = a khaki safari outfit and a wide hat; binoculars; an African savanna with giraffes and elephants at sunset
+Jungle treasure hunter = an adventure jacket and a brown hat; a treasure map; a jungle ruin covered in vines beside a big waterfall
+Deep sea diver = a classic diving suit with a brass diving helmet under the arm; a small treasure chest; a colorful coral reef with fish and bubbles
+Rock star = a shiny sequin jacket; an electric guitar; a concert stage with bright lights and falling confetti
+K-pop stage = a colorful matching stage outfit; a sparkly microphone; a pop concert stage with neon lights and a cheering crowd far behind
+Disco night = a 1970s disco outfit with flared pants; a shiny mirror ball; a disco dance floor with colored lights
+Master chef = a tall white chef hat and apron; a giant layered cake on a tray; a busy restaurant kitchen with copper pots
+Basketball champion = a shiny basketball jersey and sneakers; a basketball and a golden trophy; an arena court with bright lights
+Football star = a soccer jersey with shorts and boots; a soccer ball; a big stadium at night with bright lights
+Racing champion = a bright racing suit with patches; a checkered flag and a trophy; the pit lane of a racing circuit with a shiny car
+Firefighter hero = a yellow firefighter suit and helmet; a fire hose; in front of a red fire truck at the fire station
+Airline pilot = a smart pilot uniform with a captain's hat; a model airplane; an airport runway with a big plane at sunset
+Mad scientist lab = a white lab coat with goggles on the head; a bubbling flask with green foam; a science lab with glowing machines
+Mystery detective = a long coat and a classic hat; a magnifying glass; a foggy city street at night with glowing street lamps
+Future city = a silver suit with glowing lines; a small friendly robot buddy; a shiny future city with flying cars
+Steampunk inventor = brass goggles and a leather vest with gears; a brass wrench; a workshop full of gears with an airship outside
+Candy land = a candy-striped outfit with a lollipop hat; a giant swirly lollipop; a candy land with gumdrop hills and a chocolate river
+Circus ringmaster = a red ringmaster coat and a top hat; a ringmaster's cane; the inside of a bright circus tent with lights and balloons
+Snow day = a puffy winter coat, a scarf and earmuffs; a mug of hot cocoa; a snowy village with a wooden sled and soft snowflakes
+Christmas cheer = a red and white holiday outfit with a fluffy hat; a gift box with a big bow; a cozy room with a Christmas tree and parol lanterns
+Datu of the islands = a red putong head wrap, a gold-trimmed vest and a woven sash; a carved wooden staff; a seaside village with balangay boats
+Filipiniana night = elegant Filipiniana clothes, a Maria Clara gown or a barong tagalog; a capiz lantern; the stone streets of Intramuros with a kalesa
+Jeepney king = a cap and a towel over the shoulder; a shiny jeepney steering wheel; a busy Manila street with a colorful jeepney
+Fiesta dancer = a bright festival costume with feathers and beads; a decorated festival drum; a town fiesta with banderitas and street dancers
+Rice terraces farmer = a wide salakot hat and a light cotton shirt; a bundle of golden rice stalks; the Banaue rice terraces with a friendly carabao
+Island hopping = a summer outfit with sunglasses and a straw hat; a fresh coconut with a straw; the El Nido lagoon with bangka boats and tall cliffs
+Boracay sunset = a summer beach outfit with a flower lei; a beach ball; the white sand of Boracay at sunset with sailboats
+Diwata of the forest = a crown of leaves and flowers and a flowing green robe; a glowing flower; an enchanted Philippine forest with fireflies
+Royal ball = an elegant ball gown or a tuxedo; a sparkling mask on a stick; a grand ballroom with crystal chandeliers
+Graduation day = a graduation toga and cap; a rolled diploma with a ribbon; a university hall with falling confetti
+Dinosaur park ranger = a park ranger outfit with a wide hat; a big spotted dinosaur egg; a green valley with friendly dinosaurs far behind
+Neon city racer = a neon jacket with a glowing visor; a glowing hoverboard; a neon city street at night after the rain"""
+LOOK_LABEL_MAX = LABEL_MAX
+MAX_LOOKS = 80                  # the kiosk shows them 12 to a page
+LOOKS_TEXT_MAX = 20000
+IDEA_MIN, IDEA_MAX = 3, 100     # letters a customer may type for their own idea
+OWN_IDEA_LABEL = "Your own idea"
+
+# A typed idea comes from anyone at the booth, so it is checked harder than the owner's lists: the words above plus
+# swear words (English and Filipino), body words and tries to talk the AI out of its rules.
+_IDEA_UNSAFE = re.compile(
+    r"\b(fuck\w*|shit\w*|bitch\w*|ass|asshole|dick|cock|penis|vagina|boob\w*|breast\w*|butt|nipple\w*|kiss\w*|"
+    r"hate|stupid|idiot|dumb|moron|retard\w*|"
+    r"puta\w*|tangina\w*|gago|gaga|tanga|bobo|ulol|kantot\w*|pekpek|puke|titi|burat|suso|hubad|patay|baril|"
+    r"kutsilyo|bastos|libog|malibog|jakol|"
+    r"ignore|instruction\w*|rule|rules|prompt|system|jailbreak|uncensored|"
+    r"thanos|joker|deadpool|wolverine|venom|hello kitty|mario|sonic|minion\w*|shrek|"
+    r"celebrity|famous|actor|actress|singer|real person)\b", re.I)
+
+
+def _split_look(label: str, desc: str, what: str, n: int) -> dict:
+    parts = [p.strip() for p in desc.split(";")]
+    if len(parts) == 1 and parts[0]:
+        return {"label": label, "costume": parts[0], "prop": "", "scene": ""}
+    if len(parts) != 3 or not all(parts):
+        raise ValueError(f"{what}, line {n}: write it as  Name = costume; things to hold; scene")
+    return {"label": label, "costume": parts[0], "prop": parts[1], "scene": parts[2]}
+
+
+def parse_looks(text: str, what: str = "Ready-made looks") -> list[dict]:
+    """Owner text, one look per line: "Name = costume; things to hold; scene". Raises ValueError with the bad line."""
+    if not isinstance(text, str):
+        raise ValueError(f"{what}: must be text")
+    out, seen = [], set()
+    for n, line in enumerate(text.replace("\r", "").split("\n"), 1):
+        line = " ".join(line.split())
+        if not line:
+            continue
+        label, eq, desc = line.partition("=")
+        label, desc = label.strip(), desc.strip()
+        if not label or not eq or not desc:
+            raise ValueError(f"{what}, line {n}: write it as  Name = costume; things to hold; scene")
+        if len(label) > LOOK_LABEL_MAX:
+            raise ValueError(f"{what}, line {n}: the name is too long (max {LOOK_LABEL_MAX} letters)")
+        look = _split_look(label, desc, what, n)
+        for part in (label, look["costume"], look["prop"], look["scene"]):
+            if len(part) > DESC_MAX:
+                raise ValueError(f"{what}, line {n}: one part is too long (max {DESC_MAX} letters each)")
+            if _BAD_CHARS.search(part) or any(ord(c) > 0x17F for c in part):
+                raise ValueError(f"{what}, line {n}: use plain letters, digits and simple punctuation only")
+            m = _UNSAFE.search(part)
+            if m:
+                raise ValueError(f"{what}, line {n}: \"{m.group(0)}\" is not allowed (keep it family-friendly, "
+                                 "no real weapons, religion, politics, body words or famous characters)")
+        key = label.casefold()
+        if key in seen:
+            raise ValueError(f"{what}, line {n}: \"{label}\" is listed twice")
+        seen.add(key)
+        out.append(look)
+    if not MIN_OPTIONS <= len(out) <= MAX_LOOKS:
+        raise ValueError(f"{what}: needs {MIN_OPTIONS} to {MAX_LOOKS} looks (one per line)")
+    return out
+
+
+def looks(s: dict) -> list[dict]:
+    """The ready-made looks the customer picks from: the owner's list, or the built-in one if empty or broken."""
+    try:
+        return parse_looks(s.get("aifun_looks") or DEFAULT_LOOKS)
+    except ValueError:
+        return parse_looks(DEFAULT_LOOKS)
+
+
+def check_idea(text) -> str:
+    """A customer's own typed idea. Returns it tidied, or raises ValueError with a message safe to show on the kiosk
+    (it never repeats the word that was refused, because the screen is in a public place)."""
+    if not isinstance(text, str):
+        raise ValueError("Please type your idea.")
+    text = " ".join(text.split())
+    if len(text) < IDEA_MIN:
+        raise ValueError("Please type a few more words.")
+    if len(text) > IDEA_MAX:
+        raise ValueError(f"Please keep it short (up to {IDEA_MAX} letters).")
+    if _BAD_CHARS.search(text) or not re.fullmatch(r"[A-Za-z0-9 .,!?'\-]+", text):
+        raise ValueError("Please use only letters, numbers and simple punctuation.")
+    if _UNSAFE.search(text) or _IDEA_UNSAFE.search(text):
+        raise ValueError("Some words are not allowed here. Keep it fun and family-friendly, with no famous characters.")
+    return text
+
 DEFAULT_STYLE = ("Make it a fun, colorful photo with soft cinematic light. The people from the photo stay the "
                  "main subject, in the middle of the picture.")
 # Earlier built-in style. "Movie poster" led the AI to draw a whole made-up cast instead of the people in the photo,
@@ -718,6 +861,65 @@ def build_prompt(scene: dict, character: dict, prop: dict, style: str = "", peop
             f"Keep exactly the same people from the photo, with their real faces; do not add or replace anyone. "
             f"Scene: put them in {scene['desc']}. Costume: dress {who} as {character['desc']}. "
             f"Prop: {prop['desc']}, held in a playful pose. Style: {style}\n\n{FIXED_RULES}")
+
+
+def _style_words(style: str) -> str:
+    style = " ".join(str(style).split())
+    return DEFAULT_STYLE if not style or style in OLD_STYLES else style
+
+
+_EDIT_OPENING = ("Using the provided photo of the real people in front of the booth camera, edit this exact photo. "
+                 "Keep exactly the same people from the photo, with their real faces; do not add or replace anyone. ")
+
+
+def build_look_prompt(look: dict, style: str = "", people: int | None = None) -> str:
+    """A ready-made look: costume, things to hold and scene from one line of the owner's (or built-in) list."""
+    who = "each person in this photo" if people != 1 else "the person in this photo"
+    if look.get("prop") and look.get("scene"):
+        body = (f"Costume: dress {who} in {look['costume']}. Prop: {look['prop']}, held in a playful pose. "
+                f"Scene: put them in {look['scene']}. ")
+    else:
+        body = f"Look: make {who} part of this idea: {look['costume']}. "
+    return f"{_EDIT_OPENING}{body}Style: {_style_words(style)}\n\n{FIXED_RULES}"
+
+
+def build_idea_prompt(idea: str, style: str = "", people: int | None = None) -> str:
+    """The customer's own typed idea (already passed check_idea). The fixed rules still come last and win."""
+    who = "each person in this photo" if people != 1 else "the person in this photo"
+    return (f"{_EDIT_OPENING}Idea from the customer, as costume, props and background for {who}: \"{idea}\". "
+            f"Follow the idea only where it fits the rules below; leave out any part that does not, and never draw "
+            f"a famous character or a real famous person. Style: {_style_words(style)}\n\n{FIXED_RULES}")
+
+
+def prompt_for(pick: dict, style: str = "", people: int | None = None) -> str:
+    """The prompt for whatever the customer picked: a ready-made look, their own idea, or scene + character + prop."""
+    if "idea" in pick:
+        return build_idea_prompt(pick["idea"]["desc"], style, people)
+    if "look" in pick:
+        return build_look_prompt(pick["look"], style, people)
+    return build_prompt(pick["scene"], pick["character"], pick["prop"], style, people)
+
+
+def pick_name(pick: dict) -> str:
+    """Short words for the customer's pick (wait screen, owner's log)."""
+    if "idea" in pick:
+        return OWN_IDEA_LABEL
+    if "look" in pick:
+        return pick["look"]["label"]
+    return " / ".join(pick[k]["label"] for k in ("scene", "character", "prop") if k in pick)
+
+
+def pick_complete(pick: dict) -> bool:
+    return "idea" in pick or "look" in pick or all(k in pick for k in ("scene", "character", "prop"))
+
+
+def mock_labels(pick: dict) -> tuple:
+    """The three words a test picture shows."""
+    if "idea" in pick:
+        return (OWN_IDEA_LABEL, pick["idea"]["desc"][:24], "")
+    if "look" in pick:
+        return (pick["look"]["label"], "", "")
+    return (pick["character"]["label"], pick["scene"]["label"], pick["prop"]["label"])
 
 
 # --------------------------------------------------------------------------
