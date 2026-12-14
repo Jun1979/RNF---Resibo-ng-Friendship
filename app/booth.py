@@ -776,7 +776,21 @@ class Booth(onlinelook.OnlineLook):
     @staticmethod
     def _ai_first(s) -> str:
         """The first AI Photo Fun screen: the ready-made looks, or the scene of scene + character + prop."""
-        return "ai_look" if s["aifun_pick"] == "looks" else "ai_scene"
+        return "ai_scene" if s["aifun_pick"] == "parts" else "ai_look"
+
+    def ai_how(self, how):
+        """Two tabs (owner setting "both"): the customer switches between the ready-made looks and mix and match
+        (scene, character, prop). Switching starts that way's picks again."""
+        s = self.settings.get()
+        with self.lock:
+            if self.mode != "aifun" or s["aifun_pick"] != "both" \
+                    or self.state not in ("ai_look", "ai_idea", "ai_scene", "ai_char", "ai_prop"):
+                raise BoothError("Not now")
+            if how not in ("looks", "parts"):
+                raise BoothError("Pick one")
+            self.ai_pick = {}
+            self.state = "ai_look" if how == "looks" else "ai_scene"
+            self._touch()
 
     def _ai_after_pick(self, s) -> None:
         self.state = "ai_consent" if s["aifun_consent"] else "shoot"
@@ -1492,25 +1506,43 @@ class Booth(onlinelook.OnlineLook):
         res = vision["result"]
         self.vision_error = res.error if not res.lines else getattr(res, "note", "")
         self.counters.bump("vision_ok" if res.lines else "vision_fail")
-        self.note_tokens(res)
-        self._log_vision(bool(res.lines), vision, list(res.lines), res.error or ("" if res.lines else "nothing came back"), res)
+        cost = self.note_tokens(res)
+        self._log_vision(bool(res.lines), vision, list(res.lines), res.error or ("" if res.lines else "nothing came back"), res, cost)
         return list(res.lines)
 
     @staticmethod
     def _mark(lines, s):
         return [("* " + t) for t in lines] if s.get("vision_mark") else list(lines)
 
-    def note_tokens(self, res) -> None:
+    def note_tokens(self, res) -> dict | None:
+        """Count one Smart roast answer: the balance meter, and the Real AI cost history (priced with the owner's
+        prices on the Roast balance tab, since Smart roast uses text models). Returns the cost entry, or None."""
         self.vision_tokens[0] += res.tokens_in
         self.vision_tokens[1] += res.tokens_out
-        self.vision_meter.add(self.settings.get()["vision_provider"], res.tokens_in, res.tokens_out)
+        provider = self.settings.get()["vision_provider"]
+        self.vision_meter.add(provider, res.tokens_in, res.tokens_out)
+        if provider == "mock" or (res.tokens_in <= 0 and res.tokens_out <= 0):
+            return None
+        try:
+            pin, pout = self.vision_meter.d["prices"].get(provider, [0.0, 0.0])
+            usd = (res.tokens_in * float(pin) + res.tokens_out * float(pout)) / 1_000_000
+            return self.ai_spend.add(what="roast", provider=provider, model=res.model or provider,
+                                     usage={"in_text": res.tokens_in, "out_text": res.tokens_out}, picture=False, usd=usd)
+        except Exception:       # noqa: BLE001 - a cost note must never stop a receipt
+            return None
 
-    def _log_vision(self, ok, vision, lines, error, res=None):
+    def _log_vision(self, ok, vision, lines, error, res=None, cost=None):
         """Owner-only record of the last online checks (kept in memory; no photo is kept)."""
         self.vision_log.appendleft({"at": dt.datetime.now().strftime("%d %b %H:%M:%S"), "ok": bool(ok),
                                     "seconds": round(time.monotonic() - vision["t0"], 1),
                                     "lines": [str(x) for x in lines][:3], "error": str(error or "")[:200],
-                                    "tin": getattr(res, "tokens_in", 0), "tout": getattr(res, "tokens_out", 0)})
+                                    "tin": getattr(res, "tokens_in", 0), "tout": getattr(res, "tokens_out", 0),
+                                    "php": self._cost_php(cost)})
+
+    def _cost_php(self, entry):
+        if not entry or entry.get("usd") is None:
+            return None
+        return round(entry["usd"] * float(self.settings.get()["aifun_usd_php"]), 2)
 
     def retake(self, index=None):
         """Go back to the live preview (counted when the next photo is taken). Event mode: retake one frame."""

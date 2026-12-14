@@ -996,11 +996,22 @@ function videoView() {
 /* ---------- Smart roast credit meter (like a prepaid load / electric bill) ---------- */
 function peso(x) { return "\u20b1" + (Math.round(x * 100) / 100).toLocaleString("en-PH", {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
 /* Real AI cost: counted from the token numbers the AI service sends back with each answer (aispend.py). */
+function roastCostLine() {
+  const sp = (A.aifun || {}).spend;
+  if (!sp || !sp.roast_month) return "";
+  const t = sp.roast_today, m = sp.roast_month;
+  const each = x => x.php_per_call == null ? "" : ", about " + peso(x.php_per_call) + " per check";
+  return h("p", {}, "Smart roast cost: " + peso(t.php) + " today (" + t.calls + " check(s)" + each(t) + "), " + peso(m.php) + " in " + sp.month_name + " (" + m.calls + " check(s)" + each(m) + "). Worked out from the tokens the AI service sends back and the prices on the Roast balance tab.");
+}
+
 function aiCostView() {
   const v = (A.aifun || {}).spend;
   if (!v) return card("Real AI cost", h("p", {class: "hint"}, "The cost history is not available on this booth."));
   const n = x => Number(x || 0).toLocaleString("en-US");
   const each = t => t.php_each == null ? "\u2014" : peso(t.php_each);
+  const noPic = v.no_picture_kinds || [];
+  const roastPart = t => t && t.calls ? " + " + t.calls + " Smart roast check(s)" : "";
+  const kindEach = (k, t) => noPic.includes(k) ? (t.php_per_call == null ? "\u2014" : peso(t.php_per_call) + " per check") : each(t);
   const kinds = v.kinds || {};
   const byKind = Object.entries(v.month_by_kind || {});
   const recent = v.recent || [];
@@ -1011,21 +1022,22 @@ function aiCostView() {
   }}, "Start the cost history again");
   return h("div", {},
     card("What the AI really cost",
-      h("p", {class: "hint"}, "Counted from the token numbers Google or OpenAI sends back with every answer, at their list prices (read " + v.rates_read_on + ") and your rate of " + v.usd_php + " pesos per US dollar (AI Photo Fun tab). Thinking tokens and the customer's photo are counted too: that is why a picture costs a bit more than the price list says. A call the service refused (for example 429, quota used up) is not billed and is not listed. An answer that came back without a picture is billed by Google, so it is listed."),
-      stat(peso(v.today.php), "today, " + v.today.pictures + " picture(s)"),
-      stat(peso(v.month.php), v.month_name + ", " + v.month.pictures + " picture(s)"),
+      h("p", {class: "hint"}, "Counted from the token numbers Google or OpenAI sends back with every answer, at their list prices (read " + v.rates_read_on + ") and your rate of " + v.usd_php + " pesos per US dollar (AI Photo Fun tab). Thinking tokens and the customer's photo are counted too: that is why a picture costs a bit more than the price list says. Smart roast (the receipt jokes) is a text answer, priced with the service prices on the Roast balance tab, and is left out of the average per picture. A call the service refused (for example 429, quota used up) is not billed and is not listed. An answer that came back without a picture is billed by Google, so it is listed."),
+      stat(peso(v.today.php), "today, " + v.today.pictures + " picture(s)" + roastPart(v.roast_today)),
+      stat(peso(v.month.php), v.month_name + ", " + v.month.pictures + " picture(s)" + roastPart(v.roast_month)),
       stat(each(v.month), "average per picture this month"),
+      v.roast_month && v.roast_month.calls ? stat(peso(v.roast_month.php), "Smart roast this month, " + v.roast_month.calls + " check(s)" + (v.roast_month.php_per_call == null ? "" : ", " + peso(v.roast_month.php_per_call) + " each")) : "",
       v.month.unpriced ? h("p", {class: "bad"}, v.month.unpriced + " call(s) this month used a model with no known price, so they are not in the pesos above (their tokens are).") : "",
       h("div", {class: "grp"}, "Tokens this month (to compare with Google AI Studio > Usage)"),
       h("p", {}, n(v.month.in_text + v.month.in_image) + " input tokens (photo and words), " + n(v.month.out_text + v.month.out_image) + " output tokens (" + n(v.month.out_image) + " picture + " + n(v.month.out_text) + " thinking/text), " + n(v.month.calls) + " paid calls."),
       h("p", {class: "hint"}, "Google AI Studio counts days in US Pacific time (16 hours behind the Philippines), so a day there can hold pictures from two days here. The bill can also differ a little for tax and your bank's own peso rate.")),
     card("This month by booth part",
-      byKind.length ? h("table", {class: "tbl"}, h("tr", {}, ...["Part", "Paid calls", "Pictures", "Cost", "Per picture"].map(t => h("th", {}, t))),
-        ...byKind.map(([k, t]) => h("tr", {}, h("td", {}, kinds[k] || k), h("td", {}, n(t.calls)), h("td", {}, n(t.pictures)), h("td", {}, peso(t.php)), h("td", {}, each(t)))))
+      byKind.length ? h("table", {class: "tbl"}, h("tr", {}, ...["Part", "Paid calls", "Pictures", "Cost", "Each"].map(t => h("th", {}, t))),
+        ...byKind.map(([k, t]) => h("tr", {}, h("td", {}, kinds[k] || k), h("td", {}, n(t.calls)), h("td", {}, n(t.pictures)), h("td", {}, peso(t.php)), h("td", {}, kindEach(k, t)))))
         : h("p", {class: "hint"}, "No paid AI calls this month yet.")),
     card("Last " + recent.length + " paid calls",
       recent.length ? h("table", {class: "tbl"}, h("tr", {}, ...["When", "Part", "Model", "In", "Thinking", "Picture", "Cost"].map(t => h("th", {}, t))),
-        ...recent.map(e => h("tr", {}, h("td", {}, e.at), h("td", {}, (kinds[e.what] || e.what) + (e.picture ? "" : " (no picture)")), h("td", {}, e.model),
+        ...recent.map(e => h("tr", {}, h("td", {}, e.at), h("td", {}, (kinds[e.what] || e.what) + (e.picture || noPic.includes(e.what) ? "" : " (no picture)")), h("td", {}, e.model),
           h("td", {}, n(e.in_text + e.in_image)), h("td", {}, n(e.out_text)), h("td", {}, n(e.out_image)),
           h("td", {}, e.php == null ? "price unknown" : peso(e.php)))))
         : h("p", {class: "hint"}, "No paid AI calls yet. The test picture service is free and is not listed."),
@@ -1493,9 +1505,10 @@ function smartRoastView() {
     h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { prompt.value = dflt; markDirty(); }}, "Use the built-in text"))),
     card("Test and recent checks",
     h("p", {class: "hint"}, "Online checks today: " + v.calls_today + " | Tokens used since the booth started: " + (v.tokens_in || 0) + " in, " + (v.tokens_out || 0) + " out"),
+    roastCostLine(),
     v.last_error ? h("p", {class: "bad"}, "Last problem: " + v.last_error) : "",
     h("div", {class: "grp"}, "Recent online checks (kept until the booth restarts; no photos)"),
-    (v.log && v.log.length) ? h("ul", {}, v.log.map(e => h("li", {}, `${e.at} | ${e.ok ? "worked" : "FAILED"} | ${e.seconds}s | ${e.tin || 0} in/${e.tout || 0} out | ` + (e.ok ? e.lines.join(" / ") : e.error)))) : h("p", {class: "hint"}, "No checks yet. After a customer prints, the result shows here."),
+    (v.log && v.log.length) ? h("ul", {}, v.log.map(e => h("li", {}, `${e.at} | ${e.ok ? "worked" : "FAILED"} | ${e.seconds}s | ${e.tin || 0} in/${e.tout || 0} out | ` + (e.php != null ? peso(e.php) + " | " : "") + (e.ok ? e.lines.join(" / ") : e.error)))) : h("p", {class: "hint"}, "No checks yet. After a customer prints, the result shows here."),
     h("div", {class: "ctrl"},
       h("button", {class: "ghost", onclick: () => run(async () => {
         await saveRoast(); dirty = false; bar();
@@ -1504,7 +1517,7 @@ function smartRoastView() {
         const r = await api("/api/admin/vision/test", {});
         out.replaceChildren(r.lines.length ? h("ul", {}, r.lines.map(t => h("li", {}, t))) : h("p", {class: "bad"}, "No lines: " + (r.error || "nothing came back")),
           r.note ? h("p", {class: "bad"}, "Note: " + r.note) : "",
-          h("p", {class: "hint"}, (r.model ? "Model: " + r.model + " | " : "") + "Tokens: " + (r.tokens_in || 0) + " in, " + (r.tokens_out || 0) + " out"));
+          h("p", {class: "hint"}, (r.model ? "Model: " + r.model + " | " : "") + "Tokens: " + (r.tokens_in || 0) + " in, " + (r.tokens_out || 0) + " out" + (r.php != null ? " | Cost: " + peso(r.php) : "")));
         A = await api("/api/admin/state");
       })}, "Save and test with the sample picture")),
     out));
@@ -1626,9 +1639,10 @@ function aifunView(part) {
     Object.keys(cpEdits).forEach(k => { if (names.includes(ck(k))) out[k] = cpEdits[k]; });
     return out;
   };
-  const pickHow = fSel("How the customer picks", st.aifun_pick || "looks", [
-    ["looks", "Ready-made looks: one tap gives the costume, the things to hold and the place (recommended)"],
-    ["parts", "One by one: a scene, then a character, then something to hold (the AI choices tab)"]]);
+  const pickHow = fSel("How the customer picks", st.aifun_pick || "both", [
+    ["both", "Both, as two tabs: Ready-made looks first, and Mix and match next to it (recommended)"],
+    ["looks", "Ready-made looks only: one tap gives the costume, the things to hold and the place"],
+    ["parts", "Mix and match only: a scene, then a character, then something to hold (the AI choices tab)"]]);
   const ownIdea = fChk("Also let customers type their own idea (family-safe words only)", st.aifun_own_idea !== false);
   const looksBox = aiArea(st.aifun_looks, d.looks, 14, 20000);
   const style = aiArea(st.aifun_style, d.style, 4, 400);
@@ -1696,7 +1710,7 @@ function aifunView(part) {
       h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { looksBox.value = d.looks || ""; lookNoteSet(); markDirty(); }}, "Use the built-in looks"))));
   else if (part === "choices") el = h("div", {},
     card("Choices the customer sees",
-      h("p", {class: "hint"}, "Used only when How the customer picks (Ready-made looks tab) is set to One by one."),
+      h("p", {class: "hint"}, "Customers see these on the Mix and match tab, when How the customer picks (Ready-made looks tab) is set to Both or Mix and match only."),
       h("p", {class: "hint"}, listHint),
       h("label", {class: "f"}, "Scenes"), scenes,
       h("label", {class: "f"}, "Characters"), chars,
@@ -1727,7 +1741,7 @@ function aifunView(part) {
       h("p", {class: "hint"}, "Each AI picture is billed to the owner of the key. The photo and the AI picture are kept in memory only and wiped when the turn ends; the AI service may keep the photo under its own terms. The other two booth types never need the internet."),
       h("div", {class: "stat"}, h("b", {}, v.online ? "Ready" : (st.aifun_enabled ? "Not reachable" : "Off")), "AI service now"),
       h("div", {class: "stat"}, h("b", {}, String(v.calls_today || 0)), "AI pictures today"),
-      v.spend ? h("div", {class: "stat"}, h("b", {}, peso(v.spend.today.php)), "AI cost today (Real AI cost tab)") : "",
+      v.spend ? h("div", {class: "stat"}, h("b", {}, peso(Math.max(0, v.spend.today.php - ((v.spend.roast_today || {}).php || 0)))), "AI picture cost today (Real AI cost tab)") : "",
       h("div", {class: "stat"}, h("b", {}, String((v.counts || {}).ok || 0) + " / " + String((v.counts || {}).fail || 0)), "worked / failed (all time)"),
       on.el, offline.el,
       v.last_error ? h("p", {class: "bad"}, "Last problem: " + v.last_error) : ""),

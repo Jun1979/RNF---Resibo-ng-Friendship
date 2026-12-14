@@ -35,6 +35,7 @@ _DEVICE_RE = re.compile(r"^/dev/(usb/lp\d{1,2}|ttyUSB\d{1,2}|ttyACM\d{1,2}|rfcom
 _CAMERA_RE = re.compile(r"^(fake|gphoto:auto|index:[0-9]|dev:/dev/video\d{1,2})$")
 _HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,60}[A-Za-z0-9])?$")
 
+AIFUN_PICKS = ("both", "looks", "parts")
 OLD_AIFUN_TIMEOUT = 60       # the earlier built-in AI wait; a saved 60 is read as the new built-in value
 DEFAULTS: dict = {
     "business_name": "",
@@ -106,7 +107,9 @@ DEFAULTS: dict = {
     "aifun_characters": "",
     "aifun_props": "",
     "aifun_char_props": {},       # {character name: its own accessory lines}; a character not here uses the built-in list
-    "aifun_pick": "looks",        # how the customer picks: looks = one tap on a ready-made look; parts = scene, character, prop
+    "aifun_pick": "both",         # how the customer picks: both = two tabs (ready-made looks first, then mix and match);
+                                  # looks = only one tap on a ready-made look; parts = only scene, character, prop
+    "aifun_pick_v": 2,            # 2 = saved after the "both" choice came; an older saved "looks" becomes "both"
     "aifun_looks": "",            # ready-made looks, one per line "Name = costume; things to hold; scene"; empty = built-in
     "aifun_own_idea": True,       # customers may also type their own idea (checked against a family-safe word list)
     "aifun_style": "",            # owner's style words for the picture; empty = built-in (safety rules are always added)
@@ -404,8 +407,12 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
                                            "aifun_props": "Props"}[key])     # raises ValueError with the bad line
             out[key] = text
         elif key == "aifun_pick":
-            if v not in ("looks", "parts"):
-                raise ValueError("aifun_pick: looks or parts")
+            if v not in AIFUN_PICKS:
+                raise ValueError("aifun_pick: both, looks or parts")
+            out[key] = v
+        elif key == "aifun_pick_v":
+            if v != 2:
+                raise ValueError("aifun_pick_v: 2")
             out[key] = v
         elif key == "aifun_looks":
             import aifun
@@ -681,6 +688,8 @@ class Settings:
                         data.update(validate_patch({k: v}, self.themes))
                     except ValueError:
                         pass
+                if isinstance(raw, dict) and raw.get("aifun_pick") == "looks" and raw.get("aifun_pick_v") != 2:
+                    data["aifun_pick"] = "both"         # saved before the two tabs came: show the mix-and-match tab too
                 if isinstance(raw, dict) and raw.get("aifun_timeout") == OLD_AIFUN_TIMEOUT:
                     data["aifun_timeout"] = DEFAULTS["aifun_timeout"]   # 60 was the old built-in wait: too short for newer models
             except (ValueError, OSError):

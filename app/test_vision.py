@@ -534,3 +534,26 @@ def test_token_cap_is_roomy_and_a_cutoff_is_named(fake):
     res = V.analyze(photo(), people=2, provider="deepseek", key=KEY, timeout=5, base_url=fake.url)
     assert "cut off at the token limit" in res.error
     assert fake.calls[-1]["body"]["max_tokens"] == V.MAX_OUT_TOKENS
+
+
+def test_smart_roast_cost_goes_to_the_real_ai_cost_history(bench):
+    """Every paid Smart roast check is kept with its tokens and its price from the Roast balance tab prices."""
+    b, st, fake, d, seen = bench
+    b.vision_key.set("sk-" + "o" * 30, "openai")
+    fake.reply = _chat_reply(["Ilaw na parang pang-teleserye", "Pose na may sariling theme song"], pt=1000, ct=200)
+    st.update({"smart_roast": True, "vision_provider": "openai", "vision_model": "", "aifun_usd_php": 60.0})
+    session(b)
+    pin, pout = b.vision_meter.d["prices"]["openai"]
+    usd = (1000 * pin + 200 * pout) / 1_000_000
+    sm = b.ai_spend.summary(60.0)
+    r = sm["roast_today"]
+    assert r["calls"] == 1 and r["pictures"] == 0 and r["usd"] == pytest.approx(usd)
+    assert r["php_per_call"] == round(usd * 60, 2) and sm["month_by_kind"]["roast"]["calls"] == 1
+    e = sm["recent"][0]
+    assert e["what"] == "roast" and e["model"] == "gpt-6.1-terra" and e["in_text"] == 1000 and e["out_text"] == 200
+    assert b.vision_log[0]["php"] == round(usd * 60, 2)
+    assert sm["today"]["php_each"] is None                  # no picture today: no per-picture average
+    # the mock service costs nothing and is not listed
+    st.update({"vision_provider": "mock"})
+    assert b.note_tokens(V.Result(["x"], "", 50, 10, 1, "mock")) is None
+    assert b.ai_spend.summary(60.0)["roast_today"]["calls"] == 1

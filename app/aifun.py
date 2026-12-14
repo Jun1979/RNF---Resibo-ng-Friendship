@@ -686,17 +686,21 @@ def check_idea(text) -> str:
         raise ValueError("Some words are not allowed here. Keep it fun and family-friendly, with no famous characters.")
     return text
 
-DEFAULT_STYLE = ("Make it a fun, colorful photo with soft cinematic light. The people from the photo stay the "
+DEFAULT_STYLE = ("Make it a bright, colorful photo with soft cinematic light. The people from the photo stay the "
                  "main subject, in the middle of the picture.")
-# Earlier built-in style. "Movie poster" led the AI to draw a whole made-up cast instead of the people in the photo,
-# so an owner who saved this exact text gets the new built-in style instead.
+# Earlier built-in styles. "Movie poster" led the AI to draw a whole made-up cast instead of the people in the photo,
+# and "fun photo" nudged it to add smiles to serious faces, so an owner who saved one of these exact texts gets the
+# new built-in style instead.
 OLD_STYLES = ("Make it look like a fun, colorful movie poster with soft cinematic light. The people stay the "
-              "main subject, in the middle of the picture.",)
+              "main subject, in the middle of the picture.",
+              "Make it a fun, colorful photo with soft cinematic light. The people from the photo stay the "
+              "main subject, in the middle of the picture.")
 
 # Always added after the owner's style, so editing the style can never remove these.
 FIXED_RULES = """Rules:
 - Edit the given photo. Use the real people in it: the same people, the same number of people, the same faces. Do not add, remove or replace anyone, and do not invent new people or extra characters. If the photo shows one person, the picture shows one person.
 - Keep each person recognizable as themselves: their own face, hair and features stay as they are. Only the costume, the props, the pose details and the background change.
+- Keep each person's own facial expression exactly as in the photo. A serious or neutral face stays serious: do not add a smile, do not open the mouth or show teeth, do not make anyone laugh. A smiling face keeps the same smile. A forced smile on a serious face looks creepy.
 - Do not change anyone's skin tone, body, age or gender. Do not make anyone thinner, older, younger or more attractive.
 - Family-friendly: no blood, no injuries, nobody is hurt or threatened, no scary, sexy or revealing content.
 - No text, letters, numbers, logos, watermarks, brand names or famous characters in the picture.
@@ -865,7 +869,7 @@ def build_prompt(scene: dict, character: dict, prop: dict, style: str = "", peop
     return (f"Using the provided photo of the real people in front of the booth camera, edit this exact photo. "
             f"Keep exactly the same people from the photo, with their real faces; do not add or replace anyone. "
             f"Scene: put them in {scene['desc']}. Costume: dress {who} as {character['desc']}. "
-            f"Prop: {prop['desc']}, held in a playful pose. Style: {style}\n\n{FIXED_RULES}")
+            f"Prop: {prop['desc']}, held naturally in a pose that fits the person's own expression. Style: {style}\n\n{FIXED_RULES}")
 
 
 def _style_words(style: str) -> str:
@@ -881,7 +885,7 @@ def build_look_prompt(look: dict, style: str = "", people: int | None = None) ->
     """A ready-made look: costume, things to hold and scene from one line of the owner's (or built-in) list."""
     who = "each person in this photo" if people != 1 else "the person in this photo"
     if look.get("prop") and look.get("scene"):
-        body = (f"Costume: dress {who} in {look['costume']}. Prop: {look['prop']}, held in a playful pose. "
+        body = (f"Costume: dress {who} in {look['costume']}. Prop: {look['prop']}, held naturally in a pose that fits the person's own expression. "
                 f"Scene: put them in {look['scene']}. ")
     else:
         body = f"Look: make {who} part of this idea: {look['costume']}. "

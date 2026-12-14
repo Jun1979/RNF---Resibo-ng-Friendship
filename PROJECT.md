@@ -671,3 +671,18 @@ Client request: the photo strip and magazine cover looked pasted, because a soft
 - **Admin > Online AI > Real AI cost** (new sub-tab): cost today and this month in pesos (rate from the AI Photo Fun tab), average per picture, token totals to compare with Google AI Studio > Usage, this month by booth part, the last 60 paid calls with in / thinking / picture tokens and pesos, and "Start the cost history again". The AI Photo Fun tab shows "AI cost today"; the test, compare and AI log lines show the real cost of each picture next to the price-list number.
 - **Limits**: history starts with this update (earlier pictures cannot be counted again). Google AI Studio counts days in US Pacific time. Google's bill can still differ a little for tax and the bank's peso rate. If Google changes its token prices, update `aispend.RATES`.
 - **Tests**: `app/test_aispend.py` 9 (rates reproduce Google's per-picture prices, every answer shape, thinking and photo tokens counted, refused calls free, no-picture answer billed, unknown model, day and month sums and limits, broken file, booth turn, admin view and clear, owner only).
+
+## Smart roast cost, Mix and match tab, faces keep their expression (Dec 14, 2026, client request)
+
+- Smart roast cost: every paid online check is added to the Real AI cost history as part "Smart roast", using the
+  token numbers the service sends back and the prices on the Roast balance tab (text models are not in the picture
+  price list). It is shown per check, kept out of the average per picture, and shown in the Smart roast tab and
+  its recent-checks log. The mock service is not counted.
+- Mix and match tab: `aifun_pick` now has three choices: `both` (new default: two tabs on the kiosk, Ready-made
+  looks first and Mix and match next to it), `looks` (looks only), `parts` (scene, character, prop only). Switching
+  tabs (`ai_how` action) starts the picks again. A settings file saved with "looks" before this version (no
+  `aifun_pick_v`) is read as "both" once; a choice saved after that stays.
+- Expression: both picture prompts (AI Photo Fun and the online strip looks) now tell the AI to keep each face's
+  own expression. A serious face is not given a smile, an open mouth or a laugh; a smiling face keeps its smile.
+  The built-in style no longer says "fun photo" and poses no longer say "playful" (an owner who saved the old style
+  text gets the new one).

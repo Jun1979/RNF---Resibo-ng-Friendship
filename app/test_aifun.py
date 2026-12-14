@@ -1160,3 +1160,16 @@ def test_black_photo_is_not_printed_in_the_receipt_booth(bench):
     with pytest.raises(B.BoothError) as e:
         b.capture()
     assert "black" in str(e.value) and b.state == "shoot" and restarted
+
+
+def test_prompts_keep_each_faces_own_expression():
+    """A serious face must not get a smile added (it looks creepy); a smiling face keeps its smile."""
+    import ailook
+    for rules in (A.FIXED_RULES, ailook.RULES):
+        low = rules.lower()
+        assert "expression exactly as in the photo" in low and "serious" in low
+        assert "do not add a smile" in low and "keeps the same smile" in low
+    o = A.options({})
+    p = A.build_prompt(o["scene"][1], o["character"][2], o["prop"][2]).lower()
+    assert "playful" not in p and "fun, colorful" not in p
+    assert "fun, colorful" not in A.build_prompt(o["scene"][1], o["character"][2], o["prop"][2], A.OLD_STYLES[1]).lower()

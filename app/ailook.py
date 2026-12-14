@@ -160,6 +160,7 @@ def start_look(s: dict, magazine: bool, rng=None) -> str:
 RULES = """Rules:
 - Use the real people in the photo: the same people, the same number of people, the same faces. Do not add, remove or replace anyone, and do not invent new people. If the photo shows one person, the picture shows one person.
 - Keep each person recognizable as themselves: their own face, hair, expression, clothes and pose stay as they are.
+- Keep each person's facial expression exactly as in the photo. A serious or neutral face stays serious: do not add a smile, do not open the mouth or show teeth, do not make anyone laugh. A smiling face keeps the same smile.
 - Do not change anyone's skin tone, body, age or gender. Do not make anyone thinner, older, younger or more attractive.
 - Make it look like one real photo taken in one place: the light, colour, sharpness and shadows on the people match the new surroundings. No pasted or cut-out look, no halo around the hair.
 - The photo comes from a small webcam and may be soft, grainy, dim or off in colour. Make the final picture look like it was taken with a professional camera: sharp focus on the faces and eyes, clean detail with no blur or grain, good exposure and true colours. This only fixes photo quality; the faces stay the same people.

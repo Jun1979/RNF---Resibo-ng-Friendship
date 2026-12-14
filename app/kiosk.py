@@ -448,6 +448,8 @@ class App:
             b.ai_choose(body.get("i"))
         elif name == "ai_idea":
             b.ai_idea(body.get("text"))
+        elif name == "ai_how":
+            b.ai_how(body.get("how"))
         elif name == "ai_back":
             b.ai_back()
         elif name == "ai_agree":
@@ -933,9 +935,9 @@ class App:
                         timeout=float(s["vision_timeout"]) + 4, base_url=self.booth.vision_base_url,
                         prompt=s["vision_prompt"])
         self.booth.vision_error = res.error if not res.lines else res.note
-        self.booth.note_tokens(res)
+        cost = self.booth.note_tokens(res)
         return {"lines": res.lines, "error": res.error, "tokens_in": res.tokens_in, "tokens_out": res.tokens_out,
-                "model": res.model, "note": res.note}
+                "model": res.model, "note": res.note, "php": self.booth._cost_php(cost)}
 
     def admin_vision_models(self, body: dict) -> dict:
         """Ask OpenAI which chat models the saved Smart roast key may use (free; no picture is sent)."""
@@ -1064,7 +1066,7 @@ class App:
     def _aifun_test_pick(s) -> dict:
         """The owner's test uses the first ready-made look, or the first scene, character and prop."""
         import aifun as A
-        if s["aifun_pick"] == "looks":
+        if s["aifun_pick"] != "parts":
             return {"look": A.looks(s)[0]}
         return {k: v[0] for k, v in A.options(s).items()}
 
@@ -1352,7 +1354,7 @@ ADMIN_POST = {
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
 KIOSK_POST = ("start", "mode", "template", "people", "capture", "retake", "background", "pframe", "reframe", "print", "copy", "end", "ping",
-              "ai_pick", "ai_idea", "ai_back", "ai_agree", "ai_retry", "ai_plain", "pay_qr", "pay_continue", "pay_cancel",
+              "ai_pick", "ai_idea", "ai_how", "ai_back", "ai_agree", "ai_retry", "ai_plain", "pay_qr", "pay_continue", "pay_cancel",
               "video_problem", "look", "look_retry")
 
 

@@ -379,6 +379,15 @@ body.portrait #payWait{justify-content:center}
 .aiBar i{display:block;height:100%;width:0;background:var(--blue);transition:width .6s linear}
 #aifail .row,#aiconsent .row,#aipick .row,#aiidea .row{display:flex;gap:2vmin;flex-wrap:wrap;justify-content:center}
 #aiIdeaBtn{background:var(--yellow);color:var(--ink)}
+.aiTabs{display:flex;gap:0;padding:.5vmin;border-radius:3vmin;background:var(--line);flex:0 0 auto}
+#aipick.tabbed{gap:1.4vmin}
+#aipick.tabbed h2{margin:0;font-size:clamp(20px,4.6vmin,44px)}
+#aipick.tabbed .aiSoFar:empty{display:none}
+#aipick.tabbed #aiWords:not(.looks) .btn{min-height:10.5vmin;font-size:clamp(16px,3.4vmin,30px)}
+.aiTabs[hidden]{display:none!important}
+.aiTab{border:0;border-radius:2.4vmin;padding:.8vmin 3.2vmin;min-height:6vmin;font:inherit;font-size:clamp(15px,3vmin,28px);font-weight:800;
+  background:transparent;color:var(--muted);cursor:pointer}
+.aiTab[aria-selected="true"]{background:var(--blue);color:#fff;box-shadow:0 .4vmin 1.2vmin rgba(0,0,0,.18)}
 #aiidea{gap:1.8vmin}
 #aiidea>*{flex:0 0 auto}
 #ideaText{width:min(140vmin,96%);min-height:8vmin;padding:1.4vmin 2vmin;border-radius:1.4vmin;background:var(--paper);
@@ -545,6 +554,7 @@ body.portrait #payWait{justify-content:center}
   </section>
 
   <section class="screen col hasSteps" id="aipick">
+    <div class="aiTabs" id="aiTabs" role="tablist" hidden><button class="aiTab" id="aiTabLooks" role="tab">Ready-made looks</button><button class="aiTab" id="aiTabMix" role="tab">Mix and match</button></div>
     <h2 id="aiPickTitle">Pick a scene</h2>
     <p class="aiSoFar" id="aiSoFar"></p>
     <div id="aiWords"></div>
@@ -793,7 +803,15 @@ function buildAiPick(){
   $("aiSoFar").textContent = aiSoFar();
   $("aiBack").textContent = aiFirst() ? "Cancel" : "Back";
   $("aiIdeaBtn").hidden = !(S.state === "ai_look" && S.ai.own_idea);
-  if (S.state === "ai_look") $("aiSoFar").textContent = "Costume, props and place in one tap";
+  const tabs = S.ai.how === "both";
+  $("aiTabs").hidden = !tabs;
+  $("aipick").classList.toggle("tabbed", tabs);
+  if (tabs){
+    const onLooks = S.state === "ai_look";
+    $("aiTabLooks").setAttribute("aria-selected", onLooks ? "true" : "false");
+    $("aiTabMix").setAttribute("aria-selected", onLooks ? "false" : "true");
+  }
+  if (S.state === "ai_look") $("aiSoFar").textContent = S.ai.how === "both" ? "" : "Costume, props and place in one tap";
   const words = (S.ai.options || {})[kind] || [];
   const listSig = S.state + "|" + JSON.stringify(words);
   if (aiPageFor !== listSig){ aiPageFor = listSig; aiPage = 0; }
@@ -819,6 +837,10 @@ function buildAiPick(){
 }
 function aiTurnPage(d){ aiPage += d; act2ping(); buildAiPick(); }
 function aiFirst(){ return S && (S.state === "ai_look" || (S.state === "ai_scene" && S.ai && S.ai.how !== "looks")); }
+function aiTab(how){
+  const now = S && S.state === "ai_look" ? "looks" : "parts";
+  if (how !== now) act("ai_how", {how});
+}
 
 /* ---- AI Photo Fun: the customer's own idea, typed on the booth's own keyboard (no system keyboard needed) ---- */
 let ideaTxt = "", ideaPing = 0;
@@ -1881,6 +1903,8 @@ $("aiPrev").onclick = () => aiTurnPage(-1);
 $("aiNext").onclick = () => aiTurnPage(1);
 $("aiBack").onclick = () => aiFirst() ? act("end") : act("ai_back");
 $("aiIdeaBtn").onclick = () => act("ai_idea");
+$("aiTabLooks").onclick = () => aiTab("looks");
+$("aiTabMix").onclick = () => aiTab("parts");
 $("ideaBack").onclick = () => act("ai_back");
 $("ideaGo").onclick = () => act("ai_idea", {text: ideaTxt});
 $("aiAgree").onclick = () => act("ai_agree");

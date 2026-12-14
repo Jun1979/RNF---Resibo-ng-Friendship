@@ -83,13 +83,13 @@ def test_owner_looks_parsing_and_refusals():
 def test_settings_for_looks(tmp_path):
     st = Settings(tmp_path)
     g = st.get()
-    assert g["aifun_pick"] == "looks" and g["aifun_looks"] == "" and g["aifun_own_idea"] is True
+    assert g["aifun_pick"] == "both" and g["aifun_looks"] == "" and g["aifun_own_idea"] is True
     st.update({"aifun_pick": "parts", "aifun_own_idea": False,
                "aifun_looks": "  Space chef = a chef suit;  a pan; a space kitchen \n\n Sea king = a crown; a shell; the sea "})
     g = st.get()
     assert g["aifun_pick"] == "parts" and g["aifun_own_idea"] is False
     assert g["aifun_looks"] == "Space chef = a chef suit; a pan; a space kitchen\nSea king = a crown; a shell; the sea"
-    for bad in ({"aifun_pick": "both"}, {"aifun_own_idea": "yes"}, {"aifun_looks": "A = x; y"},
+    for bad in ({"aifun_pick": "mixed"}, {"aifun_pick_v": 1}, {"aifun_own_idea": "yes"}, {"aifun_looks": "A = x; y"},
                 {"aifun_looks": "x" * (A.LOOKS_TEXT_MAX + 1)}):
         with pytest.raises(ValueError):
             st.update(bad)
@@ -124,7 +124,7 @@ def test_looks_are_the_first_ai_screen(bench, monkeypatch):
     b.start()
     b.set_mode("aifun")
     ps = b.public_state()
-    assert ps["state"] == "ai_look" and ps["ai"]["how"] == "looks" and ps["ai"]["own_idea"] is True
+    assert ps["state"] == "ai_look" and ps["ai"]["how"] == "both" and ps["ai"]["own_idea"] is True
     assert len(ps["ai"]["options"]["look"]) >= 40
     b.ai_choose(0)
     ps = b.public_state()
@@ -303,3 +303,59 @@ def test_notice_off_sends_nothing(bench):
     st.update({"privacy_notice": False})
     ps = b.public_state()
     assert ps["privacy_by_mode"] == {} and ps["privacy"] == []
+
+
+def test_older_saved_looks_choice_gets_the_mix_and_match_tab(tmp_path):
+    """A booth saved with "looks" before the two tabs came now shows both; a choice saved after that stays."""
+    import json
+    (tmp_path / "settings.json").write_text(json.dumps({"aifun_pick": "looks"}))
+    st = Settings(tmp_path)
+    assert st.get()["aifun_pick"] == "both"
+    st.update({"aifun_pick": "looks"})
+    assert json.loads((tmp_path / "settings.json").read_text())["aifun_pick_v"] == 2
+    assert Settings(tmp_path).get()["aifun_pick"] == "looks"
+    (tmp_path / "settings.json").write_text(json.dumps({"aifun_pick": "parts"}))
+    assert Settings(tmp_path).get()["aifun_pick"] == "parts"
+
+
+def test_two_tabs_switch_between_looks_and_mix_and_match(bench):
+    b, st, _ = bench
+    st.update({"aifun_enabled": True, "aifun_provider": "mock", "aifun_pick": "both", "aifun_consent": True})
+    b.start()
+    b.set_mode("aifun")
+    ps = b.public_state()
+    assert ps["state"] == "ai_look" and ps["ai"]["how"] == "both"
+    b.ai_how("parts")
+    assert b.state == "ai_scene"
+    b.ai_choose(1)
+    b.ai_choose(2)
+    assert b.state == "ai_prop" and set(b.ai_pick) == {"scene", "character"}
+    b.ai_how("looks")                                     # switching starts the picks again
+    assert b.state == "ai_look" and b.ai_pick == {}
+    b.ai_idea()
+    assert b.state == "ai_idea"
+    b.ai_how("parts")
+    assert b.state == "ai_scene"
+    b.ai_how("parts")                                     # the same tab again is harmless
+    assert b.state == "ai_scene"
+    for bad in ("evil", None, 1):
+        with pytest.raises(B.BoothError):
+            b.ai_how(bad)
+    b.ai_choose(0); b.ai_choose(0); b.ai_choose(0)
+    assert b.state == "ai_consent"
+    with pytest.raises(B.BoothError):                     # not after the picks are done
+        b.ai_how("looks")
+    b.ai_back()
+    assert b.state == "ai_prop"
+
+
+def test_tabs_only_when_the_owner_chose_both(bench):
+    b, st, _ = bench
+    for how, first in (("looks", "ai_look"), ("parts", "ai_scene")):
+        st.update({"aifun_enabled": True, "aifun_provider": "mock", "aifun_pick": how})
+        b.start()
+        b.set_mode("aifun")
+        assert b.state == first and b.public_state()["ai"]["how"] == how
+        with pytest.raises(B.BoothError):
+            b.ai_how("parts" if how == "looks" else "looks")
+        b.end()

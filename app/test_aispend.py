@@ -175,3 +175,20 @@ def test_admin_shows_and_clears_the_cost(tmp_path, fake):
         assert code == 200 and st["aifun"]["spend"]["month"]["calls"] == 0
     finally:
         close(c)
+
+
+def test_roast_checks_stay_out_of_the_per_picture_average(tmp_path):
+    s = S.Spend(tmp_path / "s.json")
+    now = dt.datetime(2026, 12, 14, 10)
+    s.add(what="aifun", provider="gemini", model="gemini-3.1-flash-image", usage={"out_image": 1000}, picture=True, now=now)
+    s.add(what="roast", provider="openai", model="gpt-6.1-terra", usage={"in_text": 1000, "out_text": 200},
+          picture=False, now=now, usd=0.002)
+    for bad in (True, "x", -1, 5000):                        # a bad price falls back to the list (none for text models)
+        assert s.add(what="roast", provider="openai", model="gpt-6.1-terra", usage={"in_text": 5}, picture=False,
+                     now=now, usd=bad)["usd"] is None
+    sm = s.summary(50.0, today=now.date())
+    assert sm["today"]["usd"] == pytest.approx(0.06 + 0.002)
+    assert sm["today"]["php_each"] == round(0.06 * 50, 2)    # the roast check is not a picture
+    assert sm["roast_today"]["calls"] == 5 and sm["roast_today"]["php_per_call"] == round(0.002 * 50 / 5, 2)
+    assert sm["month_by_kind"]["roast"]["pictures"] == 0 and "roast" in sm["no_picture_kinds"]
+    assert sm["recent"][0]["what"] == "roast" and sm["kinds"]["roast"] == "Smart roast"

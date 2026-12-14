@@ -33,7 +33,9 @@ RATES = {
     "gpt-image-2.6-sunburst": (5.0, 8.0, 30.0, 30.0),
     "gpt-image-2.6-flare": (5.0, 8.0, 30.0, 30.0),
 }
-KINDS = {"aifun": "AI Photo Fun", "look": "Online strip look", "test": "Owner test", "art": "Art maker"}
+KINDS = {"aifun": "AI Photo Fun", "look": "Online strip look", "test": "Owner test", "art": "Art maker",
+         "roast": "Smart roast"}
+NO_PICTURE_KINDS = ("roast",)       # text-only answers: shown per check, kept out of the per-picture average
 TOKEN_KEYS = ("in_text", "in_image", "out_text", "out_image")
 KEEP_DAYS = 400
 KEEP_RECENT = 60
@@ -147,9 +149,14 @@ class Spend:
                 pass
             raise
 
-    def add(self, *, what: str, provider: str, model: str, usage: dict, picture: bool, now=None) -> dict:
+    def add(self, *, what: str, provider: str, model: str, usage: dict, picture: bool, now=None, usd=None) -> dict:
+        """usd: the price worked out by the caller (Smart roast uses the owner's prices on the Roast balance tab);
+        when not given it comes from the list prices above."""
         now = now or dt.datetime.now()
-        usd = cost_usd(model, usage)
+        if isinstance(usd, bool) or not isinstance(usd, (int, float)) or not 0 <= usd < 1000:
+            usd = cost_usd(model, usage)
+        else:
+            usd = round(float(usd), 6)
         entry = {"at": now.strftime("%Y-%m-%d %H:%M:%S"), "what": what if what in KINDS else "aifun",
                  "provider": provider, "model": str(model)[:60], "picture": bool(picture),
                  **{k: _num(usage.get(k)) for k in TOKEN_KEYS}, "usd": usd}
@@ -197,17 +204,22 @@ class Spend:
         with self.lock:
             month_days = [d for d in self.d["days"] if d.startswith(today.strftime("%Y-%m"))]
 
-            def php(t):
+            def php(t, days=None):
                 out = dict(t)
                 out["php"] = round(t["usd"] * rate, 2)
-                out["php_each"] = round(t["usd"] * rate / t["pictures"], 2) if t["pictures"] else None
+                # the average per picture leaves out the text-only calls (Smart roast), which make no picture
+                usd_pics = t["usd"] - (sum(self._sum(days, k)["usd"] for k in NO_PICTURE_KINDS) if days is not None else 0)
+                out["php_each"] = round(max(0.0, usd_pics) * rate / t["pictures"], 2) if t["pictures"] else None
+                out["php_per_call"] = round(t["usd"] * rate / t["calls"], 2) if t["calls"] else None
                 return out
             by_kind = {k: php(self._sum(month_days, k)) for k in KINDS}
             recent = [dict(e, php=None if e["usd"] is None else round(e["usd"] * rate, 2)) for e in self.d["recent"]]
-            return {"today": php(self._sum([today.isoformat()])), "month": php(self._sum(month_days)),
+            today_days = [today.isoformat()]
+            return {"today": php(self._sum(today_days), today_days), "month": php(self._sum(month_days), month_days),
+                    "roast_today": php(self._sum(today_days, "roast")), "roast_month": php(self._sum(month_days, "roast")),
                     "month_name": today.strftime("%B %Y"),
                     "month_by_kind": {k: v for k, v in by_kind.items() if v["calls"]},
-                    "recent": recent, "kinds": KINDS, "rates_read_on": RATES_READ_ON, "usd_php": rate}
+                    "recent": recent, "kinds": KINDS, "no_picture_kinds": list(NO_PICTURE_KINDS), "rates_read_on": RATES_READ_ON, "usd_php": rate}
 
 
 def words(entry, usd_php) -> str:
