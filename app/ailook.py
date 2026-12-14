@@ -37,7 +37,7 @@ import urllib.request
 import zlib
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 import aifun as A
 import artmaker
@@ -162,6 +162,7 @@ RULES = """Rules:
 - Keep each person recognizable as themselves: their own face, hair, expression, clothes and pose stay as they are.
 - Do not change anyone's skin tone, body, age or gender. Do not make anyone thinner, older, younger or more attractive.
 - Make it look like one real photo taken in one place: the light, colour, sharpness and shadows on the people match the new surroundings. No pasted or cut-out look, no halo around the hair.
+- The photo comes from a small webcam and may be soft, grainy, dim or off in colour. Make the final picture look like it was taken with a professional camera: sharp focus on the faces and eyes, clean detail with no blur or grain, good exposure and true colours. This only fixes photo quality; the faces stay the same people.
 - Family-friendly: nothing scary, sexy, violent or revealing.
 - Return one picture only."""
 NO_TEXT = "- No text, letters, numbers, logos, watermarks, brand names or famous characters in the picture."
@@ -181,7 +182,7 @@ def build_prompt(look: dict, s: dict, people: int | None = None, aspect: float =
     """The whole prompt comes from the look (the owner's words) and fixed rules. Nothing about the people's looks."""
     desc = desc_of(look, s)
     who = "the person" if people == 1 else "the people"
-    shape = shape_word(aspect)
+    shape = f"{shape_word(aspect)}, shaped {A.gemini_ratio(aspect)} (width:height)"
     head = ("Using the provided photo of the real people in front of the photo booth camera, make a high quality "
             "photo-booth picture. Keep exactly the same people from the photo with their real faces. ")
     if look["kind"] == "background":
@@ -192,13 +193,15 @@ def build_prompt(look: dict, s: dict, people: int | None = None, aspect: float =
     elif look["kind"] == "frame":
         body = (f"Make it a cheerful themed event photo: {desc}. Put the decorations around the edges and a matching "
                 f"soft backdrop behind {who}, all in the same light as {who}, never covering any face. Keep {who} "
-                f"as the main subject in the middle. The picture is {shape}.")
+                f"as the main subject in the middle. Every decoration stays fully inside the picture. The picture is {shape}.")
         rules = RULES + "\n" + NO_TEXT
     else:
         body = (f"Make it a premium glossy magazine cover with {who} as the cover star: {desc}. Studio light on {who} "
                 f"against one plain studio colour that suits the cover, the head may stand in front of the bottom of the "
                 f"magazine name, the cover lines along the sides never cover a face. Portrait cover, sharp print "
-                f"quality like a real newsstand magazine.")
+                f"quality like a real newsstand magazine. The picture is {shape}. Show the whole cover with a clear margin on "
+                f"every side: the full magazine name from its first to its last letter and every cover line fit inside "
+                f"the picture, nothing cut off at any edge.")
         rules = RULES + "\n" + COVER_TEXT
     return (head + body + "\n\n" + rules)[:MAX_PROMPT]
 
@@ -378,6 +381,44 @@ class Result:
     credits: int | None = None
 
 
+CROP_MAX = 0.04         # a cover or frame picture loses at most 4 % of its width or height to fit; the rest is padded
+
+
+def fit_aspect(img: Image.Image, aspect: float, kind: str) -> Image.Image:
+    """The AI picture in exactly the frame's shape, so the strip shows all of it.
+    A background may be trimmed (its edges hold nothing that matters). A cover or a themed frame keeps its edges
+    (magazine name, cover lines, decorations): it is trimmed by at most CROP_MAX, and any shape still missing is
+    filled with a soft, blurred copy of the picture's own edges instead of cutting text off."""
+    img = img.convert("RGB")
+    w, h = img.size
+    try:
+        aspect = float(aspect)
+    except (TypeError, ValueError):
+        return img
+    if not (0.2 < aspect < 5) or w < 8 or h < 8:
+        return img
+    have = w / h
+    if abs(have / aspect - 1) < 0.005:
+        return img
+    if kind == "background":
+        return ImageOps.fit(img, (round(h * aspect), h) if have > aspect else (w, round(w / aspect)),
+                            Image.LANCZOS, centering=(0.5, 0.45))
+    if have > aspect:                                     # too wide: trim the sides a little, then pad top and bottom
+        cw = max(round(w * (1 - CROP_MAX)), round(h * aspect))
+        img = img.crop(((w - cw) // 2, 0, (w - cw) // 2 + cw, h))
+        W, H = img.width, max(h, round(img.width / aspect))
+    else:                                                 # too tall: trim top and bottom a little, then pad the sides
+        ch = max(round(h * (1 - CROP_MAX)), round(w / aspect))
+        img = img.crop((0, (h - ch) // 2, w, (h - ch) // 2 + ch))
+        W, H = max(w, round(img.height * aspect)), img.height
+    if (W, H) == img.size:
+        return img
+    back = ImageOps.fit(img, (W, H), Image.LANCZOS).filter(ImageFilter.GaussianBlur(max(W, H) / 30))
+    back = ImageEnhance.Brightness(back).enhance(0.9)
+    back.paste(img, ((W - img.width) // 2, (H - img.height) // 2))
+    return back
+
+
 def make(photo: Image.Image, prompt: str, *, kind: str, aspect: float, pay: str, timeout: float,
          provider: str = "gemini", key: str = "", model: str = "", quality: str = "medium", size: str = "",
          base_url: str | None = None, relay_url: str = "", token: str = "", label: str = "") -> Result:
@@ -388,10 +429,10 @@ def make(photo: Image.Image, prompt: str, *, kind: str, aspect: float, pay: str,
             if not relay_url or not token:
                 raise LookError("the credit server address or this booth's code is not set")
             data, left = relay_picture(jpeg, prompt, kind, aspect, relay_url, token, timeout)
-            return Result(A.load_picture(data), "", round(time.monotonic() - t0, 1), left)
+            return Result(fit_aspect(A.load_picture(data), aspect, kind), "", round(time.monotonic() - t0, 1), left)
         res = A.generate(photo, prompt, provider=provider, key=key, model=model, timeout=timeout, base_url=base_url,
-                         quality=quality, labels=(label, "online look", ""), size=size)
-        return Result(res.image, res.error, res.seconds, None)
+                         quality=quality, labels=(label, "online look", ""), size=size, aspect=aspect)
+        return Result(fit_aspect(res.image, aspect, kind) if res.image is not None else None, res.error, res.seconds, None)
     except (LookError, A.AiFunError) as e:
         return Result(None, A.redact(str(e)), round(time.monotonic() - t0, 1))
     except Exception as e:      # noqa: BLE001 - the booth must keep going

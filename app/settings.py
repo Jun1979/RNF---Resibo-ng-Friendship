@@ -131,6 +131,8 @@ DEFAULTS: dict = {
     "privacy_text": "",           # owner's own notice (one paragraph per line); empty = the built-in text
     "camera_auto_fix": True,      # restart the webcam by itself when its picture goes black or stops (no Detect + Save needed)
     "camera_black_seconds": 4,    # seconds of a black, flat picture before the webcam is restarted (2-60)
+    "photo_enhance": True,        # make every webcam photo sharper, cleaner and better lit before it is used (on the PC)
+    "photo_enhance_strength": 70, # how strong (10-100)
     "camera_keep_on": True,
     "camera_orientation": "none", # turn the camera picture: none, rot180 (upside down), flipv, rot90, rot270       # keep the webcam open all the time (more stable on Windows; uses a little more power)
     "robot_idle": False,          # idle screen: robot face that looks at people walking by and greets them (webcam, offline)
@@ -491,7 +493,9 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             out[key] = v
         elif key == "camera_black_seconds":
             out[key] = _int(v, key, 2, 60)
-        elif key in ("mirror", "mirror_output", "camera_keep_on", "camera_auto_fix", "require_coin", "copy_enabled",
+        elif key == "photo_enhance_strength":
+            out[key] = _int(v, key, 10, 100)
+        elif key in ("mirror", "mirror_output", "camera_keep_on", "camera_auto_fix", "photo_enhance", "require_coin", "copy_enabled",
                      "copy_photo", "copy_gif", "copy_receipt", "copy_receipt_gif", "copy_wifi_qr"):
             out[key] = _bool(v, key)
         elif key == "rotate":

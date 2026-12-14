@@ -279,6 +279,7 @@ class OnlineLook:
                         self.frames_ai[i] = r.image
                         self.frames_full[i] = r.image
                         self.frames_alpha[i] = None
+                        self.frames_view[i] = (1.0, 0.5, 0.5)     # the AI picture already has the frame's shape: show all of it
                         self.frames[i] = self._view(i)
                     self.strip_cache = None
                     self.state = "review"

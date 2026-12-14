@@ -1247,6 +1247,8 @@ function cameraView() {
   const keepOn = fChk("Keep the camera on all the time (more stable; fixes the picture sometimes going black after a pause)", A.settings.camera_keep_on);
   const autoFix = fChk("Fix the camera by itself when its picture goes black or stops (recommended; no need to press Look for cameras again and Save)", A.settings.camera_auto_fix);
   const blackSecs = fNum("Seconds of a black picture before the camera is restarted (2-60)", A.settings.camera_black_seconds, 2, 60);
+  const enh = fChk("Make every photo sharper, cleaner and better lit before it is used (recommended: the webcam picture then blends with the backgrounds, frames, covers and stickers, and the AI gets a better photo)", A.settings.photo_enhance);
+  const enhStr = fNum("How strong the photo fix is (10-100; 70 suits most webcams, lower it if faces look too sharp)", A.settings.photo_enhance_strength, 10, 100);
   const mirrorOut = fChk("Also mirror the photo itself (the review picture, the print and the digital copy). Leave OFF so signs and shirts print readable.", A.settings.mirror_output);
   const box = h("div", {id: "camBox"});
   const snap = async () => {
@@ -1263,8 +1265,8 @@ function cameraView() {
       onclick: async () => { if (await saveSettings({camera_orientation: v}, "Picture direction saved")) snap(); }}, t))),
     h("p", {class: "hint"}, "If the live picture shows people upside down or on their side, tap the button that makes the snapshot below right side up. It turns the live view, the photo, the print and the digital copy. Some webcams send their picture upside down to the booth even when the Windows Camera app shows it right."));
   setTimeout(snap, 0);
-  const save = () => saveSettings({camera: {source: sel.get()}, mirror: mirror.get(), mirror_output: mirrorOut.get(), camera_keep_on: keepOn.get(), camera_auto_fix: autoFix.get(), camera_black_seconds: blackSecs.get()});
-  const el = h("div", {}, card("Camera", sel.el, orientRow, mirror.el, mirrorOut.el,
+  const save = () => saveSettings({camera: {source: sel.get()}, mirror: mirror.get(), mirror_output: mirrorOut.get(), camera_keep_on: keepOn.get(), camera_auto_fix: autoFix.get(), camera_black_seconds: blackSecs.get(), photo_enhance: enh.get(), photo_enhance_strength: enhStr.get()});
+  const el = h("div", {}, card("Camera", sel.el, orientRow, mirror.el, mirrorOut.el, enh.el, enhStr.el,
     h("div", {class: "ctrl"},
       h("button", {class: "ghost", onclick: snap}, "Take a snapshot"),
       h("button", {class: "ghost", onclick: async () => { if (await saveIfDirty() && await run(async () => { A = await api("/api/admin/camera/rescan", {}); })) show(); }}, "Look for cameras again")),
