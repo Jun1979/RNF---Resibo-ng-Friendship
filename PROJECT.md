@@ -40,7 +40,7 @@ Status: BUILT and tested in simulation (see Tests). Not run on real hardware yet
 - Architecture: Python backend `app/kiosk.py` on 127.0.0.1:8765 (stdlib http.server, no web framework) serving `ui/kiosk.html` (customer) and `ui/admin.html` (hidden admin). Chromium in kiosk mode inside `cage` shows it; systemd units in `deploy/`.
 - Modules: `booth.py` (session, photo in RAM only, receipt counter), `camera.py` (OpenCV webcam, test-pattern camera, MJPEG preview), `printer.py` (ESC/POS raster GS v 0; device file, TCP, simulator), `coin.py` (ESP32 serial `COIN <pesos>` lines), `receipt.py` + `humor.py` + `humor_api.py` (receipt and humor), `qr.py` (own QR encoder, verified against reportlab and OpenCV), `copy_share.py` (optional colored copy), `settings.py` (validated settings, logo, admin PIN).
 - Privacy: customer photos are never written to disk. The photo exists in RAM during a session and is dropped at the end, after idle, or about 2 minutes after printing. Exception the owner can turn on: Admin > Storage "Save to this PC" (OFF by default, see "Saving to this PC").
-- Admin: small Admin button on the idle screen (touch only, no keyboard shortcut), then on-screen number pad for the PIN. PIN of 6-12 digits (created on first use, PBKDF2-salted, 5 wrong tries lock for 60 s). Sections: Business (name, logo Browse picker, promo text and QR link, layout, theme, countdown, retakes, idle, screen rotation 0/90/180/270), Humor, Printer (detected-device dropdown, paper width, test page), Camera, Coin, Digital copy and Wi-Fi, Security (counters, change PIN). No typed file paths anywhere.
+- Admin: small Admin button on the idle screen (touch only, no keyboard shortcut), then on-screen number pad for the PIN. PIN of 6-12 digits (created on first use, PBKDF2-salted, 5 wrong tries lock for 60 s). Settings are in 8 groups with short sub-tabs and one Save bar per tab; see "Admin layout (2026-12-14)" below for where every setting is now. No typed file paths anywhere.
 - Still open: read-only or overlay root so a power cut cannot corrupt the system (not set up).
 
 ## Receipt design (approved sample)
@@ -613,3 +613,22 @@ Client request: allow saving the booth's outputs on the PC's own drive, with a l
 - **Privacy notice:** when saving is on, the built-in notice says "Saved? Yes. This booth keeps a copy of your ... on its own computer for up to N days / until the space set aside for it is full. It is not uploaded." The AI consent text and the Smart roast line on the photo screens say so too. An owner's own notice text is not changed: the owner must update it.
 - **Tests:** `app/test_storage.py`: settings validation; naming; off / 0% saves nothing; limit reached deletes oldest whole turns of that type only; turn bigger than its share; nearly full drive pauses without deleting and resumes; keep-days expiry and Never; owner's files, links and files outside the day folders never deleted; power-cut `.part` clean-up; status numbers and warnings; reserve rule; folder checks; chooser; real booth turns of all four types; unplugged folder does not break the turn; admin API.
 - **Not verified on the real booth:** real Windows drive letters and permissions in the chooser, speed with tens of thousands of saved files, a USB drive unplugged while saving.
+
+## Admin layout (2026-12-14)
+
+Client request: the admin had too many settings on too few tabs (the old Business tab was about 8,200 px tall at 1024x600 with 4 Save buttons, Camera had 5), so settings were hard to find.
+
+- **Layout**: a row of 8 groups, a row of short sub-tabs under it, and one Save bar at the bottom of the screen for the open tab. Typing, ticking or picking anything turns the bar yellow ("You have changes that are not saved yet") with Save and Undo changes. Leaving a tab with unsaved changes asks: Save and continue, Leave without saving, or Stay. Action buttons (tests, uploads, rescans) save unsaved changes first. Old per-card Save buttons are gone.
+- **Where things are now** (old place in brackets):
+  - Shop: Shop details (name, header, logo, promo QR) | Booth (booth type, countdown, retakes, idle reset, screen rotation, Windows kiosk) | Privacy notice. [Business]
+  - Receipt: Receipt look (layout, photo size, margin, one-line items, theme, sticker cut line) | Fonts and preview | Humor lines. [Business, Humor]
+  - Photo: Camera (incl. Picture direction, Take a snapshot) | Photo tone | Stickers | Robot greeter. [Camera, Business]
+  - Event: Event strips | Backgrounds | Cut-out and blending | Frames | Magazine covers | Video Guestbook. [Business]
+  - Online AI: Smart roast | Roast balance (meter) | AI Photo Fun (on/off, service, key, limits) | AI choices (scenes, characters, things, style) | Things per character | AI notice and test. [Camera, Business, AI Photo Fun]
+  - Payment: Price and coins | QR payment (the key is saved with the tab's Save). [Coin and QR]
+  - Print and copy: Printer (with test prints) | Digital copy. [Printer, Digital copy]
+  - System: Storage | Counters and PIN | Watchdog. [Storage, Security]
+  - Hidden Maintenance group (Ctrl+Shift+Alt+S, or hold System 3 s): Art maker, Robot face, Windows Firewall, QR payment test.
+- **No setting was removed.** `snap_mode` was saved by the old Business tab but never shown; it is no longer sent (its saved value stays).
+- Only `ui/admin.html` changed; server and settings are unchanged. Older notes above still name the old tabs; use the list here.
+

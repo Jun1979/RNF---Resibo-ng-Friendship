@@ -26,7 +26,19 @@
                      font: inherit; font-weight: 600; cursor: pointer; transition: background-color .12s, color .12s; }
   #sections button:active { background: var(--chip); }
   #sections button[aria-selected="true"] { background: var(--ink); color: #fff; }
+  #subtabs { display: flex; gap: 4px; flex-wrap: wrap; padding: 6px 16px; background: var(--card); border-bottom: 1px solid var(--line); }
+  #subtabs:empty { display: none; }
+  #subtabs button { padding: 6px 12px; border-radius: 9px; border: 0; background: transparent; color: var(--muted);
+                    font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  #subtabs button[aria-selected="true"] { background: var(--chip-on); color: var(--accent-d); }
   #view { flex: 1; min-height: 0; overflow: hidden; position: relative; }
+  #saveBar { flex: 0 0 auto; display: flex; gap: 10px; align-items: center; justify-content: flex-end; flex-wrap: wrap;
+             padding: 8px 16px; background: var(--card); border-top: 1px solid var(--line); }
+  #saveBar[hidden] { display: none; }
+  #saveBar .msg { flex: 1; color: var(--muted); font-size: 14px; min-width: 160px; }
+  #saveBar.dirty { background: var(--warn-bg); border-top-color: var(--warn-line); }
+  #saveBar.dirty .msg { color: var(--ink); font-weight: 600; }
+  #saveBar button.primary { min-width: 120px; }
   .single { max-width: 780px; margin: 0 auto; padding: 14px; height: 100%; overflow-y: auto; }
   .humor { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
            gap: 14px; padding: 14px; height: 100%; }
@@ -128,8 +140,10 @@
   <button class="ghost" id="btnExit">Back to booth</button>
   <button class="ghost" id="btnOut" hidden>Log out</button>
 </header>
+<nav id="subtabs" aria-label="Settings in this group"></nav>
 <div id="restartBar" role="alert" hidden>The booth files were updated. Close the booth and open it again so the update is used.</div>
 <div id="view"></div>
+<div id="saveBar" hidden><span class="msg" id="saveMsg"></span><span id="saveBtns" class="ctrl" style="margin:0"></span></div>
 <div id="kb" aria-label="On-screen keyboard"></div>
 <div id="toast" role="status"></div>
 </div>
@@ -141,7 +155,6 @@ let TOKEN = "";
 try { TOKEN = sessionStorage.getItem("rnf_t") || ""; } catch (e) { /* storage blocked */ }
 let A = null;                 // admin state
 let HS = null;                // humor state
-let section = "business";
 
 // --- layout: wide or tall follows the real screen shape; "rotate" (admin setting) turns the whole page
 let ROT = 0;
@@ -273,43 +286,126 @@ function loginView(hasPin) {
     hasPin ? "" : h("p", {class: "hint"}, "6 to 12 digits. Keep it secret: it protects the settings of this booth."),
     pin, hasPin ? "" : h("div", {style: "margin-top:8px"}, pin2), pad,
     h("div", {style: "margin-top:12px"}, h("button", {class: "primary", onclick: go}, hasPin ? "Open admin" : "Save PIN")))));
-  $("sections").replaceChildren(); $("btnOut").hidden = true;
+  $("sections").replaceChildren(); $("subtabs").replaceChildren(); $("btnOut").hidden = true;
+  curSave = null; dirty = false; leaving = null; bar();
   pin.focus();
 }
 
-/* ---------- section switcher ---------- */
-const SECTIONS = [["business", "Business"], ["humor", "Humor"], ["printer", "Printer"], ["camera", "Camera"],
-                  ["coin", "Coin and QR"], ["copy", "Digital copy"], ["aifun", "AI Photo Fun"], ["storage", "Storage"], ["security", "Security"]];
+/* ---------- tabs: groups on top, short tabs under them, one Save bar per tab ----------
+   Each tab builder returns {el, save} (or just an element when the tab has nothing to save).
+   Settings in a tab are saved together with the Save bar at the bottom of the screen. */
+const GROUPS = [
+  ["shop", "Shop", [["details", "Shop details"], ["booth", "Booth"], ["privacy", "Privacy notice"]]],
+  ["receipt", "Receipt", [["look", "Receipt look"], ["fonts", "Fonts and preview"], ["humor", "Humor lines"]]],
+  ["photo", "Photo", [["camera", "Camera"], ["tone", "Photo tone"], ["stickers", "Stickers"], ["robot", "Robot greeter"]]],
+  ["event", "Event", [["strips", "Event strips"], ["backgrounds", "Backgrounds"], ["cutout", "Cut-out and blending"],
+    ["frames", "Frames"], ["covers", "Magazine covers"], ["video", "Video Guestbook"]]],
+  ["online", "Online AI", [["roast", "Smart roast"], ["balance", "Roast balance"], ["aifun", "AI Photo Fun"],
+    ["aichoices", "AI choices"], ["aiholds", "Things per character"], ["aitest", "AI notice and test"]]],
+  ["money", "Payment", [["coin", "Price and coins"], ["qr", "QR payment"]]],
+  ["output", "Print and copy", [["printer", "Printer"], ["copy", "Digital copy"]]],
+  ["system", "System", [["storage", "Storage"], ["security", "Counters and PIN"], ["watchdog", "Watchdog"]]]];
+const HIDDEN_GROUP = ["maint", "Maintenance", [["art", "Art maker"], ["robotface", "Robot face"], ["firewall", "Windows Firewall"], ["qrtest", "QR payment test"]]];
+const TAB_VIEWS = {
+  details: () => detailsView(), booth: () => boothView(), privacy: () => privacyView(),
+  look: () => receiptLookView(), fonts: () => fontsView(),
+  camera: () => cameraView(), tone: () => photoToneView(), stickers: () => stickersView(), robot: () => robotView(),
+  strips: () => stripsView(), backgrounds: () => backgroundsView(), cutout: () => cutoutView(), frames: () => framesView(),
+  covers: () => coversView(), video: () => videoView(),
+  roast: () => smartRoastView(), balance: () => meterView(), aifun: () => aifunView("service"), aichoices: () => aifunView("choices"), aiholds: () => aifunView("holds"),
+  aitest: () => aifunView("test"),
+  coin: () => coinView(), qr: () => qrView(), printer: () => printerView(), copy: () => copyView(),
+  storage: () => storageView(), security: () => securityView(), watchdog: () => watchdogView(),
+  robotface: () => robotToolsCard(), firewall: () => firewallView(), qrtest: () => qrTestView()};
+let group = "shop";
+const subOf = {};                       // last open tab of each group
+let curSave = null, dirty = false, leaving = null;
+function groups() { return GROUPS.concat(artOpen ? [HIDDEN_GROUP] : []); }
+function tabsOf(g) {
+  const G = groups().find(x => x[0] === g) || GROUPS[0];
+  return G[2];
+}
+function curTab() { const list = tabsOf(group); const id = subOf[group]; return list.some(t => t[0] === id) ? id : list[0][0]; }
+function dropDrafts() { stDraft = null; stBrowse = null; }   // unsaved Storage numbers and its folder browser
+function go(g, t) {
+  if (dirty) { leaving = () => go(g, t); bar(); return; }
+  group = g; if (t) subOf[g] = t;
+  dropDrafts();
+  const id = curTab();
+  if (id === "humor") loadHumor(); else if (id === "art") { ART = null; show(); } else show();
+}
 function nav() {
-  const list = artOpen ? [...SECTIONS, ["art", "Art maker"], ["qrtest", "QR payment test"]] : SECTIONS;
-  $("sections").replaceChildren(...list.map(([k, t]) => {
-    const b = h("button", {"aria-selected": String(section === k),
-      onclick: () => { if (artHeld) { artHeld = false; return; } section = k; bizDraft = null; stDraft = null; stBrowse = null; if (k === "humor") loadHumor(); else show(); }}, t);
-    if (k === "security") holdToOpen(b);        // hidden way in on a touch screen: hold the Security tab 3 seconds
+  $("sections").replaceChildren(...groups().map(([k, label]) => {
+    const b = h("button", {"aria-selected": String(group === k),
+      onclick: () => { if (artHeld) { artHeld = false; return; } go(k); }}, label);
+    if (k === "system") holdToOpen(b);        // hidden way in on a touch screen: hold the System tab 3 seconds
     return b;
   }));
+  const cur = curTab();
+  $("subtabs").replaceChildren(...tabsOf(group).map(([k, label]) => h("button", {"aria-selected": String(cur === k),
+    onclick: () => go(group, k)}, label)));
   $("btnOut").hidden = false;
 }
+/* the Save bar: shows only on tabs that have settings; turns yellow when something was changed and not saved */
+function markDirty() { if (curSave && !dirty) { dirty = true; bar(); } }
+function bar() {
+  const b = $("saveBar"), msg = $("saveMsg"), btns = $("saveBtns");
+  if (leaving) {
+    b.hidden = false; b.className = "dirty";
+    msg.textContent = "You changed settings on this tab. Save them before you leave?";
+    btns.replaceChildren(
+      h("button", {class: "primary", onclick: async () => { const next = leaving; leaving = null; if (await saveTab()) next(); else bar(); }}, "Save and continue"),
+      h("button", {class: "ghost", onclick: () => { const next = leaving; leaving = null; dirty = false; next(); }}, "Leave without saving"),
+      h("button", {class: "ghost", onclick: () => { leaving = null; bar(); }}, "Stay"));
+    return;
+  }
+  b.hidden = !curSave;
+  b.className = dirty ? "dirty" : "";
+  msg.textContent = dirty ? "You have changes that are not saved yet." : "Changes on this tab are saved with this button.";
+  btns.replaceChildren(
+    dirty ? h("button", {class: "ghost", onclick: () => { dirty = false; dropDrafts(); show(); }}, "Undo changes") : "",
+    h("button", {class: "primary", id: "btnSave", onclick: saveTab}, "Save"));
+}
+async function saveTab() {
+  if (!curSave) return true;
+  const ok = await curSave();
+  if (ok) { dirty = false; bar(); }
+  return !!ok;
+}
+async function saveIfDirty() { return dirty ? await saveTab() : true; }
+// typing, ticking or picking anything on a tab with a Save bar marks the tab as changed (except boxes marked data-nodirty)
+["input", "change"].forEach(ev => $("view").addEventListener(ev, e => {
+  const t = e.target;
+  if (!t || !t.matches || !t.matches("input,select,textarea") || t.closest("[data-nodirty]")) return;
+  if (t.type === "file") return;
+  markDirty();
+}));
 function show() {
   if (A) setRot(A.settings.rotate);
+  const keepScroll = (() => { const v = $("view").firstChild; return v && v.dataset && v.dataset.tab === group + "/" + curTab() ? v.scrollTop : 0; })();
   nav();
-  const v = $("view");
-  if (section === "humor") { renderHumor(); return; }
-  if (section === "art") { renderArt(); return; }
-  if (section === "qrtest") { v.replaceChildren(h("div", {class: "single"}, qrTestView())); return; }
-  const body = {business: bizView, printer: printerView, camera: cameraView, coin: coinView,
-                copy: copyView, aifun: aifunView, storage: storageView, security: securityView}[section]();
-  v.replaceChildren(h("div", {class: "single"}, body));
+  dirty = false; leaving = null; curSave = null;
+  const id = curTab();
+  if (id === "humor") { bar(); renderHumor(); return; }
+  if (id === "art") { bar(); renderArt(); return; }
+  const r = TAB_VIEWS[id]();
+  const out = r instanceof Node ? {el: r} : (r || {el: h("div", {})});
+  curSave = out.save || null;
+  if (curSave && out.dirty) dirty = true;
+  const box = h("div", {class: "single", "data-tab": group + "/" + id}, out.el);
+  $("view").replaceChildren(box);
+  box.scrollTop = keepScroll;
+  bar();
 }
 async function refresh() { A = await api("/api/admin/state"); }
 
-/* ---------- Art maker (hidden screen: Ctrl+Shift+Alt+S, or hold the Security tab for 3 seconds) ----------
+/* ---------- Art maker (hidden screen: Ctrl+Shift+Alt+S, or hold the System tab for 3 seconds) ----------
    Makes backgrounds, event frames, stickers and companions with the AI service saved in AI Photo Fun.
    Nothing is spent before the confirm button, and nothing is saved before Keep. */
 let ART = null, artOpen = false, artHeld = false, artKind = "background", artConfirm = false, artTimer = null, artSig = "";
 const artPick = new Set(), artEdits = {}, artNames = {}, artThumbs = new Map();
 const artKey = it => it.kind + ":" + it.name;
-function openArt() { if (!A) return; artOpen = true; section = "art"; ART = null; artConfirm = false; show(); }
+function openArt() { if (!A) return; artOpen = true; artConfirm = false; go("maint", "art"); }
 document.addEventListener("keydown", e => {
   if (e.ctrlKey && e.shiftKey && e.altKey && (e.code === "KeyS" || String(e.key).toLowerCase() === "s")) { e.preventDefault(); openArt(); }
 });
@@ -333,8 +429,8 @@ function renderArt() {
   const head = card("Art maker",
     h("p", {class: "hint"}, "Makes backgrounds, event frames, stickers and companions with your AI service (" + ART.provider_label +
       (mock ? "" : ", model " + ART.model) + "). Pick the ideas, check the cost, then confirm. Each picture waits below until you press Keep (saved on this booth, works with no internet) or Discard."),
-    !ART.has_key ? h("div", {class: "warn"}, "No API key is saved for " + ART.provider_label + ". Save it in AI Photo Fun first.") : "",
-    mock ? h("div", {class: "warn"}, "The test service is picked in AI Photo Fun, so you get free TEST pictures, not real art. Pick Gemini or GPT Image there for real art.") : "",
+    !ART.has_key ? h("div", {class: "warn"}, "No API key is saved for " + ART.provider_label + ". Save it in Online AI > AI Photo Fun first.") : "",
+    mock ? h("div", {class: "warn"}, "The test service is picked in Online AI > AI Photo Fun, so you get free TEST pictures, not real art. Pick Gemini or GPT Image there for real art.") : "",
     h("p", {class: "hint"}, "Frames and stickers are asked for on a plain green (or blue) background, and the booth's green-screen cut makes it see-through. A frame that would cover the photo is refused."));
   const count = kind => ideas.filter(it => it.kind === kind && artPick.has(artKey(it))).length;
   const tabs = h("nav", {class: "sub", role: "tablist", style: "display:flex;flex-wrap:wrap;gap:6px;margin:6px 0"},
@@ -395,7 +491,7 @@ function renderArt() {
   const live = h("div", {});
   artSig = "";
   fillArtLive(live);
-  $("view").replaceChildren(h("div", {class: "single"}, head, list, cost, live, robotToolsCard(), firewallCard()));
+  $("view").replaceChildren(h("div", {class: "single"}, head, list, cost, live));
   artPoll(live);
 }
 function fillArtLive(live) {
@@ -433,9 +529,9 @@ function fillArtLive(live) {
 }
 function artPoll(live) {
   clearTimeout(artTimer);
-  if (section !== "art" || !ART || !ART.status.busy) return;
+  if (curTab() !== "art" || !ART || !ART.status.busy) return;
   artTimer = setTimeout(async () => {
-    if (section !== "art" || !live.isConnected) return;
+    if (curTab() !== "art" || !live.isConnected) return;
     try { ART.status = await api("/api/admin/art/status", {}); }
     catch (e) { if (e instanceof AuthError) { setToken(""); boot(); return; } }
     fillArtLive(live);
@@ -456,6 +552,7 @@ async function importMany(files, kind) {
   const isFrame = kind === "pframe" || kind === "cover";
   const list = [...files].filter(f => (isFrame ? /\.(png|webp)$/i : /\.(png|jpe?g|webp)$/i).test(f.name)).slice(0, 40);
   if (!list.length) return toast(isFrame ? "No PNG frames found there" : "No pictures found there", "bad");
+  if (!(await saveIfDirty())) return;            // the list is redrawn after adding: keep the other changes on this tab
   let ok = 0; const bad = [];
   toast("Adding " + list.length + " picture" + (list.length === 1 ? "" : "s") + "...");
   for (const f of list) {
@@ -469,10 +566,11 @@ async function importMany(files, kind) {
       bad.push(name + ": " + e.message);
     }
   }
-  bizDraft = null; show();
+  show();
   toast(ok + " added" + (bad.length ? ". Skipped " + bad.length + ": " + bad.slice(0, 2).join("; ") : ""), bad.length ? "bad" : "ok");
 }
 function importButtons(kind, nameBox, maxW, maxH) {
+  nameBox.el.setAttribute("data-nodirty", "1");   // the name of a new picture is not a setting
   const accept = kind === "pframe" || kind === "cover" ? "image/png,image/webp" : "image/png,image/jpeg,image/webp";
   const one = h("input", {type: "file", accept, hidden: true});
   const many = h("input", {type: "file", accept, multiple: true, hidden: true});
@@ -481,7 +579,8 @@ function importButtons(kind, nameBox, maxW, maxH) {
     const f = one.files[0]; one.value = ""; if (!f) return;
     const name = nameBox.get().trim() || nameFromFile(f.name);
     let b64; try { b64 = await pictureB64(f, maxW, maxH); } catch (e) { return toast(e.message, "bad"); }
-    run(async () => { A = await api("/api/admin/" + kind + "/add", {name, data_b64: b64}); bizDraft = null; show(); }, "Added");
+    if (!(await saveIfDirty())) return;
+    run(async () => { A = await api("/api/admin/" + kind + "/add", {name, data_b64: b64}); show(); }, "Added");
   });
   many.addEventListener("change", () => { const fs = [...many.files]; many.value = ""; importMany(fs, kind); });
   folder.addEventListener("change", () => { const fs = [...folder.files]; folder.value = ""; importMany(fs, kind); });
@@ -501,7 +600,7 @@ function pickTiles(groups, offList, thumbUrl, removePath) {
     return h("label", {style: "display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border:1px solid var(--line);border-radius:10px;width:112px;font-size:12px;text-align:center;cursor:pointer;position:relative"},
       img, h("span", {}, name), box,
       own ? h("button", {class: "x", type: "button", title: "Remove", style: "position:absolute;top:0;right:0",
-        onclick: ev => { ev.preventDefault(); run(async () => { A = await api(removePath, {name}); bizDraft = null; show(); }, "Removed"); }}, "×") : "");
+        onclick: async ev => { ev.preventDefault(); if (!(await saveIfDirty())) return; run(async () => { A = await api(removePath, {name}); show(); }, "Removed"); }}, "×") : "");
   };
   const el = h("div", {}, ...groups.filter(g => g.names.length).map(g => h("div", {},
     h("div", {class: "grp"}, g.title),
@@ -543,6 +642,9 @@ function firewallCard() {
   fill();
   return card("Windows Firewall (digital copy on phones)", body);
 }
+function firewallView() {
+  return firewallCard() || card("Windows Firewall", h("p", {class: "hint"}, "This is only needed on a Windows booth. Nothing to do on this computer."));
+}
 function robotToolsCard() {
   return card("Robot face",
     h("p", {class: "hint"}, "Maintenance for the robot greeter on the start screen."),
@@ -561,7 +663,7 @@ function fRange(label, value, min, max, hint) {
   return {el: h("div", {}, h("label", {class: "f"}, label, " ", out), i, hint ? h("p", {class: "hint"}, hint) : ""), get: () => Number(i.value), input: i};
 }
 
-function bgControls(st) {
+function bgControls(st, part) {
   const bg = A.backgrounds || {available: false, own: [], builtin: [], groups: {}};
   const on = fChk("Let the customer change the background (the person is cut out of the camera picture)", st.event_bg);
   const cut = fSel("How the person is cut out", st.event_cut, [["ai", "Cut-out program (no cloth needed, any plain wall)"],
@@ -594,7 +696,8 @@ function bgControls(st) {
   };
   [tol.input, soft.input, spill.input, col, pvBg.sel].forEach(x => x.addEventListener("input", refreshPv));
   pvBg.sel.addEventListener("change", refreshPv);
-  pvTimer = setInterval(refreshPv, 1500);
+  if (part === "cutout") pvTimer = setInterval(refreshPv, 1500);
+  pvBg.el.setAttribute("data-nodirty", "1");        // only picks what the preview shows
   const calib = h("button", {class: "primary", onclick: () => run(async () => {
     const r = await api("/api/admin/chroma/calibrate", {});
     A = await api("/api/admin/settings", {event_cut: "green", chroma_color: r.color, chroma_tolerance: r.tolerance});
@@ -619,13 +722,14 @@ function bgControls(st) {
   const bShadow = fRange("Soft shadow", st.blend_shadow, 0, 100, "A soft shadow behind the person on plain backgrounds (studio colour, plain wall), and a small shadow under stickers. 0 = off.");
   const bBg = fSel("Test on", "studio", [["studio", "Red studio colour (like a magazine cover)"]]
     .concat(bg.builtin.map(n => ["g:" + n, n]), bg.own.slice(0, 12).map(n => ["o:" + n, n + " (yours)"])));
+  bBg.el.setAttribute("data-nodirty", "1");
   const bImg = h("img", {alt: "Blending test: left the old way, right with these settings", style: "width:100%;max-width:820px;border-radius:10px;background:#dfe6f0;display:none"});
   const bMsg = h("p", {class: "hint"}, "");
   const bTest = h("button", {class: "ghost", onclick: async () => {
     bMsg.textContent = "Taking a picture and blending it\u2026";
     const q = "q=" + quality.get() + "&c=" + bCol.get() + "&w=" + bWrap.get() + "&s=" + bShadow.get() + "&bg=" + encodeURIComponent(bBg.get());
     try { const u = await loadBlob("/api/admin/blend.jpg?" + q); if (bImg.src) URL.revokeObjectURL(bImg.src); bImg.src = u; bImg.style.display = "block";
-      bMsg.textContent = "Left: the old plain cut-out. Right: with these settings. Not saved yet: press Save to keep them."; }
+      bMsg.textContent = "Left: the old plain cut-out. Right: with these settings. Press Save at the bottom to keep them."; }
     catch (e) { bMsg.textContent = "No test picture right now: the camera is not ready, or the cut-out program is missing on this PC."; }
   }}, "Test the blending now (stand in front of the camera)");
   const blendBox = h("div", {class: "note"},
@@ -634,23 +738,33 @@ function bgControls(st) {
       + "A plain wall and even light behind the people still give the best result."),
     quality.el, bCol.el, bWrap.el, bShadow.el, bBg.el, h("div", {class: "ctrl"}, bTest), bImg, bMsg);
   const nameBox = fText("Name of your own background (empty = the file's name)", "", {max: 24, ph: "e.g. Event tarpaulin"});
-  const el = h("div", {},
-    h("div", {class: "grp"}, "Background changer"),
-    on.el, cut.el, aiWarn, green, blendBox, start.el,
-    h("p", {class: "hint"}, "The customer taps Background, picks one (your pictures, or a plain color), and sees it live. Nothing is saved. Check = customers can pick it. "
-      + (bg.own.length ? "" : "No pictures of yours yet: add some below, or make them with the Art maker (hidden screen, Ctrl+Shift+Alt+S).")),
-    tiles.el, nameBox.el,
-    importButtons("background", nameBox, 1280, 960),
-    h("p", {class: "hint"}, "Browse a folder adds every PNG / JPG in it (up to 40), named after each file."));
   sync();
-  return {el, on, off: tiles.off, patch: () => {
-    const c = rgbOf(col.value);
-    const p = {event_bg: on.get(), event_bg_off: tiles.off(), event_cut: cut.get(), event_bg_default: start.get(),
-      chroma_tolerance: tol.get(), chroma_softness: soft.get(), chroma_spill: spill.get(),
-      cut_quality: quality.get(), blend_colour: bCol.get(), blend_wrap: bWrap.get(), blend_shadow: bShadow.get()};
-    if (c && (c[0] !== st.chroma_color[0] || c[1] !== st.chroma_color[1] || c[2] !== st.chroma_color[2])) p.chroma_color = c;
-    return p;
-  }};
+  if (part === "cutout") {
+    const el = h("div", {},
+      card("How the person is cut out",
+        h("p", {class: "hint"}, "Used by the background changer and the magazine cover studio look (Event type)."),
+        cut.el, aiWarn, green),
+      card("Natural blending", blendBox));
+    return {el, patch: () => {
+      const c = rgbOf(col.value);
+      const p = {event_cut: cut.get(), chroma_tolerance: tol.get(), chroma_softness: soft.get(), chroma_spill: spill.get(),
+        cut_quality: quality.get(), blend_colour: bCol.get(), blend_wrap: bWrap.get(), blend_shadow: bShadow.get()};
+      if (c && (c[0] !== st.chroma_color[0] || c[1] !== st.chroma_color[1] || c[2] !== st.chroma_color[2])) p.chroma_color = c;
+      return p;
+    }};
+  }
+  const el = h("div", {},
+    card("Background changer (Event type)",
+      on.el, start.el,
+      !bg.available && st.event_cut !== "green" ? h("p", {class: "hint", style: "color:var(--bad)"}, "The cut-out program is not available on this PC. Pick Green screen in Event > Cut-out and blending, or customers will not see the Background button.") : "",
+      h("p", {class: "hint"}, "How the person is cut out (cut-out program or green screen) is set in the Cut-out and blending tab.")),
+    card("Backgrounds the customer can pick",
+      h("p", {class: "hint"}, "The customer taps Background, picks one (your pictures, or a plain color), and sees it live. Nothing is saved. Check = customers can pick it. "
+        + (bg.own.length ? "" : "No pictures of yours yet: add some below, or make them with the Art maker (hidden screen, Ctrl+Shift+Alt+S).")),
+      tiles.el, nameBox.el,
+      importButtons("background", nameBox, 1280, 960),
+      h("p", {class: "hint"}, "Browse a folder adds every PNG / JPG in it (up to 40), named after each file.")));
+  return {el, patch: () => ({event_bg: on.get(), event_bg_off: tiles.off(), event_bg_default: start.get()})};
 }
 
 function frameControls(st) {
@@ -698,43 +812,45 @@ function coverControls(st) {
   return {el, patch: () => ({event_cover_off: tiles.off(), event_cover_studio: studio.get()})};
 }
 
-function eventCard() {
-  const st = A.settings;
+function backgroundsView() { const r = bgControls(A.settings, "backgrounds"); return {el: r.el, save: () => saveSettings(r.patch())}; }
+function cutoutView() { const r = bgControls(A.settings, "cutout"); return {el: r.el, save: () => saveSettings(r.patch())}; }
+function framesView() { const r = frameControls(A.settings); return {el: card("Event frames", r.el), save: () => saveSettings(r.patch())}; }
+function coversView() { const r = coverControls(A.settings); return {el: card("Magazine covers", r.el), save: () => saveSettings(r.patch())}; }
+
+/* the booth type: Friendship Receipt, Event (photo strip) or both */
+function editionField(st) {
   const lockNames = {friendship: "Friendship Receipt only", event: "Event type only", both: "Both types"};
-  const ed = A.edition_locked ? {el: h("p", {class: "hint"}, "This copy was installed as: " + lockNames[A.edition_locked] + ". The type is fixed by the installer."), get: () => A.edition_locked}
+  return A.edition_locked ? {el: h("p", {class: "hint"}, "This copy was installed as: " + lockNames[A.edition_locked] + ". The type is fixed by the installer."), get: () => A.edition_locked}
     : fSel("What does this booth offer?", st.edition, [["friendship", "Friendship Receipt only (joke receipt with a photo)"],
     ["event", "Event type only (photo strip with several frames)"], ["both", "Both: the customer chooses"]]);
+}
+function stripsView() {
+  const st = A.settings;
   const nm = fText("Event name (printed on the strip; empty = business name)", st.event_name, {max: 40, ph: "e.g. Wedding reception"});
   const tg = fText("Small line under the title (empty = the layout's own wording)", st.event_tagline, {max: 40, ph: ""});
   const ft = fText("Thank-you line at the bottom", st.event_footer, {max: 40, ph: "e.g. Salamat sa pagdalo!"});
   const off = new Set(st.event_templates_off || []);
-  const bgSection = bgControls(st);
-  const pfSection = frameControls(st);
-  const cvSection = coverControls(st);
   const tpls = (A.event_templates || []).map(t => ({t, c: fChk(t.name + " (" + t.frames + (t.frames === 1 ? " photo)" : " photos)"), !off.has(t.id))}));
-  return card("Booth type and event strips",
-    ed.el,
-    h("p", {class: "hint"}, "Event type: the customer picks a layout, and the booth takes one photo per frame, each with its own countdown. Each strip prints the event name, date, your logo and promo QR. No jokes in this type. If the digital copy is on (Digital copy tab), the customer can get a colored animated GIF of their photos on their phone. Pictures are not saved unless saving is on in the Storage tab."),
-    nm.el, tg.el, ft.el,
-    h("div", {class: "grp"}, "Layouts the customer can choose"),
-    ...tpls.map(x => x.c.el),
-    bgSection.el,
-    pfSection.el,
-    cvSection.el,
-    h("div", {class: "ctrl"}, h("button", {class: "primary", onclick: () => {
-      const offNow = tpls.filter(x => !x.c.get()).map(x => x.t.id);
-      if (offNow.length >= tpls.length) { toast("Keep at least one layout on", "bad"); return; }
-      saveSettings({edition: ed.get(), event_name: nm.get(), event_tagline: tg.get(), event_footer: ft.get(), event_templates_off: offNow,
-        ...bgSection.patch(), ...pfSection.patch(), ...cvSection.patch()});
-    }}, "Save")));
+  const el = h("div", {},
+    st.edition === "friendship" ? h("div", {class: "warn"}, "This booth offers the Friendship Receipt only, so customers do not see these strips. Change it in Shop > Booth.") : "",
+    card("Event strip text",
+      h("p", {class: "hint"}, "Event type: the customer picks a layout, and the booth takes one photo per frame, each with its own countdown. Each strip prints the event name, date, your logo and promo QR. No jokes in this type. If the digital copy is on (Print and copy > Digital copy), the customer can get a colored animated GIF of their photos on their phone. Pictures are not saved unless saving is on in System > Storage."),
+      nm.el, tg.el, ft.el),
+    card("Layouts the customer can choose", ...tpls.map(x => x.c.el)));
+  const save = () => {
+    const offNow = tpls.filter(x => !x.c.get()).map(x => x.t.id);
+    if (tpls.length && offNow.length >= tpls.length) { toast("Keep at least one layout on", "bad"); return false; }
+    return saveSettings({event_name: nm.get(), event_tagline: tg.get(), event_footer: ft.get(), event_templates_off: offNow});
+  };
+  return {el, save};
 }
 
 /* ---------- Video Guestbook: a session type with no receipt, the guest records a short video greeting ---------- */
-function videoCard() {
+function videoView() {
   const st = A.settings, v = A.video || {};
   const on = fChk("Offer Video Guestbook on the start screen (no receipt: the guest records a short video greeting and gets it on their phone with a QR code)", st.video_enabled);
   const priceKind = st.video_price < 0 ? "same" : st.video_price === 0 ? "free" : "own";
-  const pk = fSel("Price of one video", priceKind, [["same", "Same as the photo price (Coin and QR tab)"], ["free", "Free"], ["own", "Its own price"]]);
+  const pk = fSel("Price of one video", priceKind, [["same", "Same as the photo price (Payment > Price and coins)"], ["free", "Free"], ["own", "Its own price"]]);
   const own = fNum("Video price (pesos, 1 to 1000)", st.video_price > 0 ? st.video_price : st.price_pesos, 1, 1000);
   const showOwn = () => { own.el.style.display = pk.get() === "own" ? "" : "none"; };
   pk.sel.addEventListener("change", showOwn); showOwn();
@@ -744,31 +860,32 @@ function videoCard() {
   const conv = v.convert ? "Videos are turned into MP4 (H.264 + AAC), which every iPhone and Android phone can play and save."
     : v.ffmpeg ? "ffmpeg is installed, but this PC has no memory folder for it, so videos are shared as recorded (some iPhones cannot play those). The Linux booth has one."
     : "ffmpeg is not installed, so videos are shared as recorded (Chromium's WebM: Android plays it, some iPhones cannot). On the Linux booth, the installer adds ffmpeg.";
-  return card("Video Guestbook",
+  const el = card("Video Guestbook",
     on.el,
     h("p", {class: "hint"}, "How it works: the guest picks Video Guestbook, taps Start recording, talks to the camera, and taps Done (or it stops by itself at the time limit). The next screen shows a QR code. The phone joins the booth Wi-Fi and opens a page where the guest can watch and save the video. No internet and no account are needed."),
-    h("p", {class: "hint"}, "Privacy: nothing is recorded before Start recording. The video stays only in the booth's memory (never on the disk), behind a long random link, and is deleted when the QR screen closes or the guest taps Done. The download limit and the Wi-Fi name and password are the ones in the Digital copy tab (" + (st.hotspot_ssid || "booth Wi-Fi") + ")."),
+    h("p", {class: "hint"}, "Privacy: nothing is recorded before Start recording. The video stays only in the booth's memory (never on the disk), behind a long random link, and is deleted when the QR screen closes or the guest taps Done. The download limit and the Wi-Fi name and password are the ones in Print and copy > Digital copy (" + (st.hotspot_ssid || "booth Wi-Fi") + ")."),
     pk.el, own.el, secs.el, qrs.el, prompt.el,
     h("p", {class: "hint"}, conv),
     v.last_error ? h("p", {class: "hint", style: "color:var(--bad)"}, "Last problem: " + v.last_error) : "",
-    h("p", {class: "hint"}, "Videos made so far: " + (v.made || 0) + ". On the booth, the camera and microphone are used by the touch screen while the guest records; the photo camera comes back by itself afterwards."),
-    h("div", {class: "ctrl"}, h("button", {class: "primary", onclick: () => {
-      const kind = pk.get();
-      const price = kind === "same" ? -1 : kind === "free" ? 0 : own.get();
-      saveSettings({video_enabled: on.get(), video_price: price, video_seconds: secs.get(), video_qr_seconds: qrs.get(), video_prompt: prompt.get()});
-    }}, "Save")));
+    h("p", {class: "hint"}, "Videos made so far: " + (v.made || 0) + ". On the booth, the camera and microphone are used by the touch screen while the guest records; the photo camera comes back by itself afterwards."));
+  const save = () => {
+    const kind = pk.get();
+    const price = kind === "same" ? -1 : kind === "free" ? 0 : own.get();
+    return saveSettings({video_enabled: on.get(), video_price: price, video_seconds: secs.get(), video_qr_seconds: qrs.get(), video_prompt: prompt.get()});
+  };
+  return {el, save};
 }
 
-/* ---------- Smart roast credit meter (shown first, like a prepaid load / electric bill) ---------- */
+/* ---------- Smart roast credit meter (like a prepaid load / electric bill) ---------- */
 function peso(x) { return "\u20b1" + (Math.round(x * 100) / 100).toLocaleString("en-PH", {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
-function meterCard() {
+function meterView() {
   const v = A.vision || {}, m = v.meter;
-  if (!m) return "";
+  if (!m) return card("Smart roast balance (estimate)", h("p", {class: "hint"}, "The balance meter is not available on this booth."));
   const labels = Object.fromEntries((v.providers || []).map(p => [p[0], p[1]]));
   const pct = m.set ? Math.max(0, Math.min(100, Math.round(m.left_php / m.topup_php * 100))) : 0;
   const low = m.set && pct <= 20, empty = m.set && m.left_php <= 0;
   const colour = empty || low ? "var(--bad)" : "var(--ok)";
-  const amt = h("input", {type: "text", inputmode: "decimal", placeholder: "e.g. 100", style: "max-width:140px"});
+  const amt = h("input", {type: "text", inputmode: "decimal", placeholder: "e.g. 100", style: "max-width:140px", "data-nodirty": "1", "aria-label": "Credit loaded in pesos"});
   const rate = h("input", {type: "text", inputmode: "decimal", value: String(m.usd_php), style: "max-width:100px"});
   const priceInputs = {};
   const rows = ["anthropic", "openai", "deepseek"].map(p => {
@@ -779,7 +896,10 @@ function meterCard() {
     return h("tr", {}, h("td", {}, labels[p] || p), h("td", {}, t[0] + " in / " + t[1] + " out"), h("td", {}, a), h("td", {}, b));
   });
   const num = (el, what) => { const x = parseFloat(String(el.value).replace(",", ".")); if (!(x >= 0)) throw new Error(what + ": type a number"); return x; };
-  return card("Smart roast balance (estimate)",
+  const save = () => run(async () => {
+    const prices = {}; for (const p in priceInputs) prices[p] = [num(priceInputs[p][0], "Price"), num(priceInputs[p][1], "Price")];
+    A = await api("/api/admin/vision/meter", {usd_php: num(rate, "Exchange rate"), prices}); show(); }, "Saved");
+  const el = card("Smart roast balance (estimate)",
     h("div", {style: "text-align:center;padding:6px 0"},
       h("div", {class: "hint"}, m.set ? "Remaining credit for the online jokes" : "No credit loaded yet"),
       h("div", {style: "font-size:44px;font-weight:800;color:" + colour}, m.set ? peso(Math.max(0, m.left_php)) : "\u2014"),
@@ -792,27 +912,92 @@ function meterCard() {
     h("div", {class: "ctrl"}, amt, h("button", {class: "primary", onclick: () => run(async () => {
         A = await api("/api/admin/vision/meter", {topup_php: num(amt, "Amount")}); show(); }, "Credit loaded; the counter starts again from zero")}, "Load credit (new bill)")),
     h("p", {class: "hint"}, "This is only an estimate from token counts and the prices below. The AI service's own dashboard is the real balance. Loading credit here does not charge anything; it only restarts this counter."),
-    h("details", {}, h("summary", {}, "Prices and exchange rate (edit when the service changes its prices)"),
+    h("details", {}, h("summary", {}, "Prices and exchange rate (edit when the service changes its prices, then press Save)"),
       h("div", {class: "ctrl"}, h("label", {}, "Pesos per US dollar "), rate),
       h("table", {style: "width:100%;font-size:14px"}, h("tr", {}, h("th", {}, "Service"), h("th", {}, "Tokens used"), h("th", {}, "USD / 1M in"), h("th", {}, "USD / 1M out")), ...rows),
-      h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => run(async () => {
-        const prices = {}; for (const p in priceInputs) prices[p] = [num(priceInputs[p][0], "Price"), num(priceInputs[p][1], "Price")];
-        A = await api("/api/admin/vision/meter", {usd_php: num(rate, "Exchange rate"), prices}); show(); }, "Saved")}, "Save prices")),
       h("p", {class: "hint"}, "Starting prices (checked Dec 2026, USD per 1M tokens): Claude Haiku 5.5 0.10 in / 0.50 out; GPT-6.1 Terra 1.00 / 5.00 (GPT-5 mini was shut down by OpenAI on Dec 11, 2026); DeepSeek Flash 0.44 / 1.32 at peak hours (half off-peak). The exchange rate is a placeholder: set today's rate.")));
+  return {el, save};
 }
 
-/* ---------- Business ---------- */
-let bizDraft = null;       // unsaved text kept while the logo changes
-function bizView() {
-  const s = {...A.settings, ...(bizDraft || {})};
+/* ---------- Shop: details, booth, privacy notice ---------- */
+function detailsView() {
+  const s = A.settings;
   const name = fText("Business name (printed on the receipt)", s.business_name, {max: 32, ph: "e.g. Tindahan ni Mang"});
   const mode = fSel("Receipt header", s.header_mode, [["auto", "Business name if set, otherwise a random store name"],
     ["business", "Always the business name"], ["random", "Always a random store name (fun mode)"]]);
   const promoT = fText("Promo text under the QR", s.promo_text, {max: 48, ph: "e.g. Follow us sa FB"});
   const promoU = fText("Promo link (becomes a QR code on the receipt)", s.promo_url, {max: 120, ph: "https://..."});
-  const layout = fSel("Receipt layout", s.layout, [["short", "Short (saves paper)"], ["full", "Full (more lines)"]]);
+  const collect = () => ({business_name: name.get(), header_mode: mode.get(), promo_text: promoT.get(), promo_url: promoU.get()});
+  const file = h("input", {type: "file", accept: "image/png,image/jpeg,image/gif,image/webp", hidden: true});
+  file.addEventListener("change", async () => {
+    const f = file.files[0]; file.value = ""; if (!f) return;
+    let b64; try { b64 = await pictureB64(f, 720, 280); } catch (e) { return toast(e.message, "bad"); }
+    run(async () => { A = await api("/api/admin/settings", collect()); A = await api("/api/admin/logo", {data_b64: b64}); show(); }, "Logo and settings saved");
+  });
+  const logoImg = h("img", {alt: "Logo", hidden: !A.has_logo});
+  if (A.has_logo) loadBlob("/api/admin/logo.png").then(u => logoImg.src = u).catch(() => {});
+  const el = h("div", {},
+    card("Shop details", name.el, mode.el),
+    card("Logo",
+      h("p", {class: "hint"}, "Printed at the top of every receipt."),
+      h("div", {class: "logoBox"}, logoImg, h("button", {class: "ghost", onclick: () => file.click()}, "Browse for logo…"),
+        h("button", {class: "ghost", hidden: !A.has_logo, onclick: () => run(async () => { A = await api("/api/admin/settings", collect()); A = await api("/api/admin/logo/clear", {}); show(); }, "Logo removed")}, "Remove"), file),
+      h("p", {class: "hint"}, "Any picture works. It is turned into black and white dots for the thermal printer, so simple bold logos look best.")),
+    card("Promo QR on the receipt", promoT.el, promoU.el));
+  return {el, save: () => saveSettings(collect())};
+}
+function boothView() {
+  const s = A.settings;
+  const ed = editionField(s);
+  const count = fNum("Countdown seconds after Snap (0 = take the photo at once)", s.countdown, 0, 10);
+  const retakes = fNum("Retakes allowed", s.retakes, 0, 3);
+  const idle = fNum("Seconds of no touch before the booth resets", s.idle_seconds, 15, 300);
+  const rot = fSel("Screen rotation (turn the whole booth screen)", s.rotate, [[0, "Normal"], [90, "Rotate 90° clockwise"], [180, "Upside down (180°)"], [270, "Rotate 270° (90° counter-clockwise)"]]);
+  const win = A.platform === "win32";
+  const winFs = fChk("Open the booth full screen (leave with Alt+F4)", s.win_fullscreen);
+  const winAuto = fChk("Start the booth automatically when Windows starts", s.win_autostart);
+  const el = h("div", {},
+    card("Booth type", ed.el,
+      h("p", {class: "hint"}, "Event strips, backgrounds, frames and magazine covers are set in the Event group.")),
+    card("Booth behavior", count.el, retakes.el, idle.el),
+    card("Screen", rot.el, h("p", {class: "hint"}, "The layout switches to tall or wide by itself, depending on how the screen is mounted. Use this only if the picture is sideways or upside down.")),
+    win ? card("Windows kiosk", winFs.el, winAuto.el,
+      h("p", {class: "hint"}, "Full screen applies the next time the booth starts. Turn these on only when the test is done and the PC is dedicated to the booth.")) : "");
+  const save = () => saveSettings({edition: ed.get(), countdown: count.get(), retakes: retakes.get(), idle_seconds: idle.get(), rotate: Number(rot.get()),
+    ...(win ? {win_fullscreen: winFs.get(), win_autostart: winAuto.get()} : {})});
+  return {el, save};
+}
+function privacyView() {
+  const s = A.settings;
+  const privOn = fChk("Show a privacy notice after Tap to start (the customer must agree to continue)", s.privacy_notice);
+  const privDefault = (A.privacy_default || []).join("\n");
+  const privBox = h("textarea", {rows: 10, maxlength: 1500, "aria-label": "Privacy notice text", style: "width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px"});
+  privBox.value = s.privacy_text || privDefault;
+  const el = card("Privacy notice", privOn.el,
+    h("label", {class: "f"}, "What customers read (one paragraph per line). The built-in text follows your settings (digital copy, online jokes); if you write your own, keep it true for how your booth works."),
+    privBox,
+    h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { privBox.value = privDefault; markDirty(); }}, "Use the built-in text")));
+  return {el, save: () => saveSettings({privacy_notice: privOn.get(), privacy_text: privBox.value.trim() === privDefault.trim() ? "" : privBox.value})};
+}
+
+/* ---------- Receipt: look, fonts and preview ---------- */
+function receiptLookView() {
+  const s = A.settings;
+  const lay = fSel("Receipt layout", s.layout, [["short", "Short (saves paper)"], ["full", "Full (more lines)"]]);
   const photoSize = fSel("Photo size", s.photo_size, [["small", "Small"], ["medium", "Medium"], ["large", "Large (fills the space between the margins)"]]);
   const margin = fNum("Side margin (blank space left and right, 8 to 96)", s.receipt_margin, 8, 96);
+  const oneLine = fChk("Each item on one line with its price (a long name wraps to 2-3 lines in the same text size)", s.item_one_line);
+  const theme = fSel("Occasion theme", s.theme, [["", "None"], ...A.themes.map(t => [t, t])]);
+  const cutLine = fChk("Sticker sheets: print a dotted cut line around each sticker (turn off for pre-cut sticker paper)", s.sticker_cut_line !== false);
+  const el = h("div", {},
+    card("Receipt look", lay.el, photoSize.el, margin.el, oneLine.el, theme.el,
+      h("p", {class: "hint"}, "\"Full\" layout looks most like a store receipt (subtotal, barcode). See the result in Fonts and preview, or print it from Print and copy > Printer > Print sample receipt.")),
+    card("Sticker sheets (Event type)", cutLine.el));
+  return {el, save: () => saveSettings({layout: lay.get(), photo_size: photoSize.get(), receipt_margin: margin.get(), item_one_line: oneLine.get(),
+    theme: theme.get(), sticker_cut_line: cutLine.get()})};
+}
+function fontsView() {
+  const s = A.settings;
   const rfont = fSel("Text size", s.receipt_font, [["small", "Small (looks like a real receipt)"], ["normal", "Normal"], ["large", "Large"]]);
   const rface = fSel("Font", s.receipt_face || "dejavu", [["dejavu", "DejaVu Sans Mono (clear, modern)"], ["liberation", "Liberation Mono (typewriter look)"]]);
   const tfont = fSel("Title font (business name and event titles)", s.title_font || "mono", [["mono", "Receipt font (default)"],
@@ -820,15 +1005,16 @@ function bizView() {
     ["courgette", "Courgette (friendly script)"], ["kalam", "Kalam (handwritten notes)"], ["handlee", "Handlee (journal handwriting)"],
     ["patrickhand", "Patrick Hand (marker, casual)"]]);
   const tplPrev = fSel("Preview as", "", [["", "Regular receipt"], ...(A.event_templates || []).map(t => [t.id, "Event: " + t.name])]);
+  tplPrev.el.setAttribute("data-nodirty", "1");          // only picks what the preview shows
   const rscaleIn = h("input", {type: "range", min: "70", max: "150", step: "5", value: String(s.receipt_scale || 100), "aria-label": "Fine text size"});
   const rscaleVal = h("span", {class: "hint", style: "margin-left:8px"}, (s.receipt_scale || 100) + "%");
   const rscale = {el: h("div", {}, h("label", {class: "f"}, "Fine-tune text size (on top of Text size above)"), h("div", {class: "ctrl"}, rscaleIn, rscaleVal)), get: () => Number(rscaleIn.value)};
-  const fontPrevImg = h("img", {alt: "Receipt preview with the chosen font", style: "max-width:100%;background:#fff;border:1px solid #ccc"});
-  const fontPrevErr = h("div", {class: "hint"});
+  const fontPrevImg = h("img", {alt: "Receipt font preview", style: "max-width:100%;box-shadow:0 2px 10px rgba(15,36,64,.22);background:#fff"});
+  const fontPrevErr = h("p", {class: "bad"});
   let fpTimer = 0, fpTok = 0;
   const fontPreview = async () => {
     const tok = ++fpTok;
-    const q = new URLSearchParams({layout: layout.get(), face: rface.get(), pct: String(rscale.get()), font: rfont.get(), tfont: tfont.get(), tpl: tplPrev.get(),
+    const q = new URLSearchParams({layout: s.layout, face: rface.get(), pct: String(rscale.get()), font: rfont.get(), tfont: tfont.get(), tpl: tplPrev.get(),
       width: String(s.paper_width || 576), t: Date.now()});
     try {
       const r = await raw("/api/admin/humor/preview.png?" + q);
@@ -841,39 +1027,31 @@ function bizView() {
   };
   const schedFont = () => { clearTimeout(fpTimer); fpTimer = setTimeout(fontPreview, 200); };
   rscaleIn.addEventListener("input", () => { rscaleVal.textContent = rscaleIn.value + "%"; schedFont(); });
-  for (const f of [rface, rfont, layout, tfont, tplPrev]) f.sel.addEventListener("change", schedFont);
+  for (const f of [rface, rfont, tfont, tplPrev]) f.sel.addEventListener("change", schedFont);
   setTimeout(fontPreview, 0);
-  const fontCard = h("div", {}, h("label", {class: "f"}, "Preview (not saved yet; sample photo and random lines)"), fontPrevImg, fontPrevErr,
-    h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: fontPreview}, "New sample")));
-  const cutLine = fChk("Sticker sheets: print a dotted cut line around each sticker (turn off for pre-cut sticker paper)", s.sticker_cut_line !== false);
-  const oneLine = fChk("Each item on one line with its price (a long name wraps to 2-3 lines in the same text size)", s.item_one_line);
-  const theme = fSel("Occasion theme", s.theme, [["", "None"], ...A.themes.map(t => [t, t])]);
-  const snap = fSel("How the photo is taken", s.snap_mode, [["tap", "Customer taps Snap (time to place stickers)"], ["auto", "Countdown starts by itself"]]);
-  const count = fNum("Countdown seconds after Snap (0 = take the photo at once)", s.countdown, 0, 10);
-  const retakes = fNum("Retakes allowed", s.retakes, 0, 3);
-  const idle = fNum("Seconds of no touch before the booth resets", s.idle_seconds, 15, 300);
-  const rot = fSel("Screen rotation (turn the whole booth screen)", s.rotate, [[0, "Normal"], [90, "Rotate 90\u00b0 clockwise"], [180, "Upside down (180\u00b0)"], [270, "Rotate 270\u00b0 (90\u00b0 counter-clockwise)"]]);
+  const el = h("div", {},
+    card("Fonts", rfont.el, rface.el, rscale.el, tfont.el,
+      h("p", {class: "hint"}, "The preview below shows your choices before you save them.")),
+    card("Preview", tplPrev.el, fontPrevImg, fontPrevErr,
+      h("div", {class: "ctrl", style: "margin-top:8px"}, h("button", {class: "ghost", onclick: fontPreview}, "New sample")),
+      h("p", {class: "hint"}, "Sample photo and random lines.")));
+  return {el, save: () => saveSettings({receipt_font: rfont.get(), receipt_face: rface.get(), title_font: tfont.get(), receipt_scale: rscale.get()})};
+}
 
-  const file = h("input", {type: "file", accept: "image/png,image/jpeg,image/gif,image/webp", hidden: true});
-  file.addEventListener("change", async () => {
-    const f = file.files[0]; file.value = ""; if (!f) return;
-    
-    let b64; try { b64 = await pictureB64(f, 720, 280); } catch (e) { return toast(e.message, "bad"); }
-    run(async () => { A = await api("/api/admin/settings", collect()); A = await api("/api/admin/logo", {data_b64: b64}); bizDraft = null; show(); }, "Logo and settings saved");
-  });
-  const logoImg = h("img", {alt: "Logo", hidden: !A.has_logo});
-  if (A.has_logo) loadBlob("/api/admin/logo.png").then(u => logoImg.src = u).catch(() => {});
-
-  const collect = () => ({business_name: name.get(), header_mode: mode.get(), promo_text: promoT.get(),
-    promo_url: promoU.get(), layout: layout.get(), photo_size: photoSize.get(), receipt_margin: margin.get(), receipt_font: rfont.get(), receipt_face: rface.get(), title_font: tfont.get(), sticker_cut_line: cutLine.get(), receipt_scale: rscale.get(), item_one_line: oneLine.get(), privacy_notice: privOn.get(), privacy_text: privBox.value.trim() === privDefault.trim() ? "" : privBox.value, stickers_enabled: soloComp.get(), sticker_max: stkMax.get(), sticker_off: stickerOff(), sticker_dress: stickerDress(), print_sticker_names: stkNames.get(), sticker_look: stkLook.get(), theme: theme.get(), snap_mode: snap.get(), countdown: count.get(), retakes: retakes.get(),
-    idle_seconds: idle.get(), rotate: Number(rot.get()),
-    ...(A.platform === "win32" ? {win_fullscreen: winFs.get(), win_autostart: winAuto.get()} : {})});
-  const soloComp = fChk("Floating stickers: customers place them on the live picture and swipe away the ones they do not want", A.settings.stickers_enabled);
+/* ---------- Photo > Stickers ---------- */
+function stickersView() {
+  const s = A.settings;
+  const soloComp = fChk("Floating stickers: customers place them on the live picture and swipe away the ones they do not want", s.stickers_enabled);
   const stkMax = fNum("How many stickers float at the start (0 = none, customers add their own)", s.sticker_max, 0, 6);
-  const offSet = new Set(A.settings.sticker_off || []);
-  const tiles = [], dressSet = new Set(A.settings.sticker_dress || []), dressBoxes = [];
+  const offSet = new Set(s.sticker_off || []);
+  const tiles = [], dressSet = new Set(s.sticker_dress || []), dressBoxes = [];
   const stickerDress = () => dressBoxes.filter(t => t.box.checked).map(t => t.name);
   const stickerOff = () => tiles.filter(t => !t.box.checked).map(t => t.name);
+  const stkLook = fSel("How stickers sit on the photo", s.sticker_look, [["blend", "Blended: no outline, they take on the photo's light, with a soft shadow (looks part of the photo)"],
+    ["outline", "Sticker look: a white outline like a real sticker, with a soft shadow"]]);
+  const stkNames = fChk("Print a \"Featuring: ...\" line with the sticker names under the photo (off = stickers show on the photo only)", s.print_sticker_names);
+  const collect = () => ({stickers_enabled: soloComp.get(), sticker_max: stkMax.get(), sticker_off: stickerOff(), sticker_dress: stickerDress(),
+    print_sticker_names: stkNames.get(), sticker_look: stkLook.get()});
   const tile = (id, name, own) => {
     const box = h("input", {type: "checkbox", class: "sw", checked: !offSet.has(name), "aria-label": name});
     const img = h("img", {alt: name, style: "width:64px;height:90px;object-fit:contain;background:#eef2f7;border-radius:8px"});
@@ -887,47 +1065,19 @@ function bizView() {
     }
     return h("label", {style: "display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px;border:1px solid var(--line);border-radius:10px;width:96px;font-size:12px;text-align:center;cursor:pointer;position:relative"},
       img, h("span", {}, name), box, dress,
-      own ? h("button", {class: "x", type: "button", title: "Remove", onclick: ev => { ev.preventDefault(); run(async () => { A = await api("/api/admin/settings", collect()); A = await api("/api/admin/companion/remove", {name}); bizDraft = null; show(); }, "Removed"); }}, "\u00d7") : "");
+      own ? h("button", {class: "x", type: "button", title: "Remove", onclick: ev => { ev.preventDefault(); run(async () => { A = await api("/api/admin/settings", collect()); A = await api("/api/admin/companion/remove", {name}); show(); }, "Removed"); }}, "×") : "");
   };
   const grid = h("div", {style: "display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px"}, ...A.companions.own.map(n => tile("o:" + n, n, true)));
-  const stkLook = fSel("How stickers sit on the photo", A.settings.sticker_look, [["blend", "Blended: no outline, they take on the photo's light, with a soft shadow (looks part of the photo)"],
-    ["outline", "Sticker look: a white outline like a real sticker, with a soft shadow"]]);
-  const stkNames = fChk("Print a \"Featuring: ...\" line with the sticker names under the photo (off = stickers show on the photo only)", A.settings.print_sticker_names);
   const compName = fText("Name of your own sticker (shown on the receipt)", "", {max: 24, ph: "e.g. Mascot ng Tindahan"});
-  const privOn = fChk("Show a privacy notice after Tap to start (the customer must agree to continue)", s.privacy_notice);
-  const privDefault = (A.privacy_default || []).join("\n");
-  const privBox = h("textarea", {rows: 8, maxlength: 1500, style: "width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px"});
-  privBox.value = s.privacy_text || privDefault;
-  const winFs = fChk("Open the booth full screen (leave with Alt+F4)", A.settings.win_fullscreen);
-  const winAuto = fChk("Start the booth automatically when Windows starts", A.settings.win_autostart);
-  const save = async () => { if (await saveSettings(collect())) bizDraft = null; };
-  return h("div", {},
-    meterCard(),
-    eventCard(),
-    videoCard(),
-    card("Shop details", name.el, mode.el,
-      h("label", {class: "f"}, "Logo (printed at the top of every receipt)"),
-      h("div", {class: "logoBox"}, logoImg, h("button", {class: "ghost", onclick: () => file.click()}, "Browse for logo…"),
-        h("button", {class: "ghost", hidden: !A.has_logo, onclick: () => run(async () => { A = await api("/api/admin/settings", collect()); A = await api("/api/admin/logo/clear", {}); bizDraft = null; show(); }, "Logo removed")}, "Remove"), file),
-      h("p", {class: "hint"}, "Any picture works. It is turned into black and white dots for the thermal printer, so simple bold logos look best."),
-      promoT.el, promoU.el),
-    card("Receipt look", layout.el, photoSize.el, margin.el, rfont.el, rface.el, tfont.el, rscale.el, tplPrev.el, fontCard, cutLine.el, oneLine.el, theme.el,
-      h("p", {class: "hint"}, "Save, then tap Print sample receipt in the Printer tab to see the change. \"Full\" layout looks most like a store receipt (subtotal, barcode).")),
-    card("Booth behavior", count.el, retakes.el, idle.el),
-    card("Privacy notice", privOn.el,
-      h("label", {class: "f"}, "What customers read (one paragraph per line). The built-in text follows your settings (digital copy, online jokes); if you write your own, keep it true for how your booth works."),
-      privBox,
-      h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { privBox.value = privDefault; }}, "Use the built-in text"))),
-    card("Stickers", soloComp.el, stkMax.el, stkLook.el, stkNames.el,
+  const el = h("div", {},
+    card("Stickers", soloComp.el, stkMax.el, stkLook.el, stkNames.el),
+    card("Your stickers",
       h("p", {class: "hint"}, "Stickers are your own pictures: your artwork or mascot, pictures you have the right to use, or art made with the Art maker (hidden screen, Ctrl+Shift+Alt+S). Best: PNG with a see-through background; a plain background is removed. Photos of celebrities or cartoon characters you do not own can cause trouble when you sell or advertise the booth."),
       A.companions.own.length ? h("label", {class: "f"}, "Available stickers (check = customers can get it)")
         : h("p", {class: "hint"}, "No stickers yet, so customers do not see the Sticker button. Add some below."), grid,
       compName.el, importButtons("companion", compName, 480, 720),
-      h("p", {class: "hint"}, "Browse a folder adds every PNG / JPG in it (up to 40), named after each file.")),
-    A.platform === "win32" ? card("Windows kiosk", winFs.el, winAuto.el,
-      h("p", {class: "hint"}, "Full screen applies the next time the booth starts. Turn these on only when the test is done and the PC is dedicated to the booth.")) : "",
-    card("Screen", rot.el, h("p", {class: "hint"}, "The layout switches to tall or wide by itself, depending on how the screen is mounted. Use this only if the picture is sideways or upside down.")),
-    h("button", {class: "primary", onclick: save}, "Save"));
+      h("p", {class: "hint"}, "Browse a folder adds every PNG / JPG in it (up to 40), named after each file.")));
+  return {el, save: () => saveSettings(collect())};
 }
 async function loadBlob(path) { const r = await raw(path); if (!r.ok) throw new Error("x"); return URL.createObjectURL(await r.blob()); }
 
@@ -959,15 +1109,15 @@ function printerView() {
   kind.sel.addEventListener("change", () => { sync(); hideRoll(); }); sync(); hideRoll();
   const save = () => saveSettings({paper_width: Number(width.get()), printer: {kind: kind.get(),
     device: kind.get() === "device" ? dev.get() : (kind.get() === "winspool" || kind.get() === "winpage") ? wdev.get() : kind.get() === "photo" ? pdev.get() : "", host: host.get(), port: port.get(), cut: cut.get(), paper: paper.get(), twin: twin.get()}});
-  const test = path => run(async () => { await api(path, {}); }, "Sent to printer");
-  return h("div", {},
+  const test = async path => { if (await saveIfDirty()) run(async () => { await api(path, {}); }, "Sent to printer"); };
+  const el = h("div", {},
     card("Printer", kind.el, box, width.el, cut.el,
       h("div", {class: "note"}, "Receipts are sent as plain ESC/POS pictures. Xprinter and most ESC/POS printers work. A Star printer must be set to ESC/POS emulation mode."),
-      h("div", {class: "ctrl"}, h("button", {class: "primary", onclick: save}, "Save"),
-        h("button", {class: "ghost", onclick: async () => { if (await run(refresh)) show(); }}, "Look for printers again"))),
-    card("Test", h("p", {class: "hint"}, "Save first, then print. The test page shows edges, black density and a grey ramp."),
+      h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: async () => { if (await run(refresh)) show(); }}, "Look for printers again"))),
+    card("Test print", h("p", {class: "hint"}, "Unsaved changes are saved first. The test page shows edges, black density and a grey ramp. The sample receipt shows your receipt look and fonts."),
       h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => test("/api/admin/printer/test")}, "Print test page"),
         h("button", {class: "ghost", onclick: () => test("/api/admin/printer/receipt")}, "Print sample receipt"))));
+  return {el, save};
 }
 
 /* ---------- Camera ---------- */
@@ -995,22 +1145,26 @@ function cameraView() {
     h("div", {class: "seg", id: "segOrient", style: "flex-wrap:wrap"}, ...ORIENT.map(([v, t]) => h("button", {"aria-pressed": String(v === curOrient), "data-v": v,
       onclick: async () => { if (await saveSettings({camera_orientation: v}, "Picture direction saved")) snap(); }}, t))),
     h("p", {class: "hint"}, "If the live picture shows people upside down or on their side, tap the button that makes the snapshot below right side up. It turns the live view, the photo, the print and the digital copy. Some webcams send their picture upside down to the booth even when the Windows Camera app shows it right."));
-  return h("div", {}, card("Camera", sel.el, orientRow, mirror.el, mirrorOut.el, keepOn.el, autoFix.el, blackSecs.el,
+  setTimeout(snap, 0);
+  const save = () => saveSettings({camera: {source: sel.get()}, mirror: mirror.get(), mirror_output: mirrorOut.get(), camera_keep_on: keepOn.get(), camera_auto_fix: autoFix.get(), camera_black_seconds: blackSecs.get()});
+  const el = h("div", {}, card("Camera", sel.el, orientRow, mirror.el, mirrorOut.el,
+    h("div", {class: "ctrl"},
+      h("button", {class: "ghost", onclick: snap}, "Take a snapshot"),
+      h("button", {class: "ghost", onclick: async () => { if (await saveIfDirty() && await run(async () => { A = await api("/api/admin/camera/rescan", {}); })) show(); }}, "Look for cameras again")),
+    box),
+    card("When the camera acts up", keepOn.el, autoFix.el, blackSecs.el,
     h("p", {class: "hint"}, "Each time the camera is fixed by itself, it is written in the Watchdog list. If that happens often, Windows may be switching the USB port off to save power, or the cable or port is loose."),
     A.camera_fixing ? h("p", {class: "bad"}, "The camera is restarting now...") : "",
     A.camera_fixes ? h("p", {class: "hint"}, "Fixed by itself " + A.camera_fixes + " time(s) since the booth started.") : "",
     A.camera_error ? h("p", {class: "bad"}, "Last error: " + A.camera_error) : "",
     A.camera_black_restarts ? h("p", {class: "hint"}, "The camera was restarted " + A.camera_black_restarts + " time(s) because its picture went black. If this keeps growing, try another USB port or a shorter cable (use a USB 2.0 port, not a hub)." ) : "",
-    A.camera_note ? h("p", {class: "hint"}, "Note: " + A.camera_note) : "",
-    h("div", {class: "ctrl"},
-      h("button", {class: "primary", onclick: async () => { if (await saveSettings({camera: {source: sel.get()}, mirror: mirror.get(), mirror_output: mirrorOut.get(), camera_keep_on: keepOn.get(), camera_auto_fix: autoFix.get(), camera_black_seconds: blackSecs.get()})) snap(); }}, "Save and test"),
-      h("button", {class: "ghost", onclick: async () => { if (await run(async () => { A = await api("/api/admin/camera/rescan", {}); })) show(); }}, "Look for cameras again")),
-    box), robotCard(), photoToneCard(), smartRoastCard());
+    A.camera_note ? h("p", {class: "hint"}, "Note: " + A.camera_note) : ""));
+  return {el, save};
 }
 
 /* ---------- Robot greeter (idle screen face + solo buddy). Works offline; the camera only notices movement. ---------- */
 let robotTimer = null;
-function robotCard() {
+function robotView() {
   const st = A.settings, R = A.robot || {greet: [], buddy: [], themes: ["blue"], max_lines: 40, max_len: 90};
   const idle = fChk("Show the robot face on the start screen. It looks at people walking by and greets them.", st.robot_idle);
   const buddy = fChk("Let solo customers bring the robot buddy into their photo (it is printed on the receipt too)", st.robot_buddy);
@@ -1050,21 +1204,22 @@ function robotCard() {
   const same = (ta, dflt) => JSON.stringify(clean(ta)) === JSON.stringify(dflt);
   const save = () => { stop(); return saveSettings({robot_idle: idle.get(), robot_buddy: buddy.get(), robot_theme: theme.get(), robot_style: look.get(), robot_sensitivity: sens.get(),
     robot_lines: same(lines, R.greet) ? "" : clean(lines).join("\n"), robot_buddy_lines: same(blines, R.buddy) ? "" : clean(blines).join("\n")}); };
-  return card("Robot greeter",
+  const el = h("div", {}, card("Robot greeter",
     h("p", {class: "hint"}, "A friendly robot face on the start screen. It uses the booth's own camera only to notice movement (a tiny grey picture in memory). Nothing is recorded, saved or sent, and no faces are recognised. Works with no internet."),
     idle.el, buddy.el, look.el, theme.el, sens.el,
-    h("div", {class: "ctrl"}, pvBtn), meter, pv,
+    h("div", {class: "ctrl"}, pvBtn), meter, pv),
+    card("What the robot says",
     h("label", {class: "f"}, "What the robot says when someone walks up (one line each, up to " + R.max_lines + " lines, " + R.max_len + " letters each)"), lines,
     st.robot_buddy ? h("p", {class: "hint"}, "With the robot buddy on, two lines inviting solo customers are added to the built-in list.") : "",
     h("label", {class: "f"}, "What the robot buddy says during the countdown of a solo photo"), blines,
     h("div", {class: "ctrl"},
-      h("button", {class: "primary", onclick: save}, "Save"),
-      h("button", {class: "ghost", onclick: () => { stop(); saveSettings({robot_lines: "", robot_buddy_lines: ""}, "Back to the built-in lines"); }}, "Back to the built-in lines")),
-    h("p", {class: "hint"}, "To see the face without waiting for a customer: hidden screen (Ctrl+Shift+Alt+S) > Robot face."));
+      h("button", {class: "ghost", onclick: () => { lines.value = R.greet.join("\n"); blines.value = R.buddy.join("\n"); markDirty(); }}, "Back to the built-in lines")),
+    h("p", {class: "hint"}, "To see the face without waiting for a customer: hidden screen (Ctrl+Shift+Alt+S) > Robot face."))); 
+  return {el, save};
 }
 
 /* ---------- Photo tone (contrast, dithering) ---------- */
-function photoToneCard() {
+function photoToneView() {
   const s = A.settings;
   const bri = fNum("Brightness (-50 darker, 20 recommended, 50 brighter)", s.photo_brightness, -50, 50);
   const con = fNum("Contrast (-50 flatter, -10 recommended, 50 stronger)", s.photo_contrast, -50, 50);
@@ -1085,14 +1240,18 @@ function photoToneCard() {
     out.replaceChildren(h("img", {src: "data:image/png;base64," + r.png_b64, alt: "Photo preview", style: "max-width:100%;image-rendering:pixelated;border:1px solid var(--line)"}),
       h("p", {class: "hint"}, r.source === "camera" ? "Preview uses the live camera. Stand in front of it for a real test." : "No camera picture, so the sample picture is shown."));
   });
-  return card("Photo tone (contrast and dithering)",
+  const normal = () => {
+    const set = (f, v) => { const i = f.el.querySelector("input,select"); if (i.type === "checkbox") i.checked = v; else i.value = String(v); };
+    set(bri, 20); set(con, -10); set(loc, 100); set(shp, 70); set(lift, true); set(dith, "floyd"); markDirty();
+  };
+  const el = card("Photo tone (contrast and dithering)",
     h("p", {class: "hint"}, "Controls how the photo is turned into black dots on the receipt. Press Preview to see the result before you save. The recommended values were tested on the real printer."),
     bri.el, con.el, loc.el, shp.el, lift.el, dith.el,
     h("div", {class: "ctrl"},
       h("button", {class: "ghost", onclick: preview}, "Preview"),
-      h("button", {class: "primary", onclick: () => saveSettings(all())}, "Save"),
-      h("button", {class: "ghost", onclick: () => saveSettings({photo_brightness: 20, photo_contrast: -10, photo_local: 100, photo_sharpen: 70, photo_lift: true, photo_dither: "floyd"})}, "Back to normal")),
+      h("button", {class: "ghost", onclick: normal}, "Back to recommended values")),
     out);
+  return {el, save: () => saveSettings(all())};
 }
 
 /* a plain line under each API key box: is a key saved, and which one (last 4 characters only) */
@@ -1106,7 +1265,7 @@ function keyLine(el, label, saved, ends, backup) {
 }
 
 /* ---------- Smart roast (online photo jokes) ---------- */
-function smartRoastCard() {
+function smartRoastView() {
   const st = A.settings, v = A.vision || {has_key: false, calls_today: 0, last_error: ""};
   const on = fChk("Smart roast: add jokes about what the camera sees (needs internet)", st.smart_roast);
   const provs = (v.providers || [["anthropic", "Claude (Anthropic)", "claude-haiku-5-5"]]);
@@ -1159,23 +1318,24 @@ function smartRoastCard() {
     show();
   };
   syncProv();
-  return card("Smart roast (online)",
-    h("p", {class: "hint"}, "OFF by default. When it is on, each customer photo is shrunk and sent over the internet to the AI service you choose below (Claude, GPT or DeepSeek) while the customer checks the picture. The booth itself saves nothing unless saving is on in the Storage tab. Every check is billed to the owner of the key. If the internet or the key fails, the receipt still prints with the normal items. A short notice is shown to customers on the photo screens."),
+  const el = h("div", {}, card("Smart roast (online)",
+    h("p", {class: "hint"}, "OFF by default. When it is on, each customer photo is shrunk and sent over the internet to the AI service you choose below (Claude, GPT or DeepSeek) while the customer checks the picture. The booth itself saves nothing unless saving is on in System > Storage. Every check is billed to the owner of the key. If the internet or the key fails, the receipt still prints with the normal items. A short notice is shown to customers on the photo screens."),
     h("p", {class: "hint"}, "Do not use it where children may be photographed unless their parents agree."),
     on.el, prov.el, key.el, keyNote, model.el,
     h("div", {class: "ctrl"}, rmBtn, modelsBtn), modelsOut,
-    wait.el, limit.el, mark.el,
+    wait.el, limit.el, mark.el),
+    card("What the AI is asked to do",
     h("label", {class: "f"}, "What the AI is asked to do (your own words; max 1500 letters). Rules about not judging looks, age, race, religion and so on are always added and cannot be removed."),
     prompt,
-    h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { prompt.value = dflt; }}, "Use the built-in text")),
+    h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { prompt.value = dflt; markDirty(); }}, "Use the built-in text"))),
+    card("Test and recent checks",
     h("p", {class: "hint"}, "Online checks today: " + v.calls_today + " | Tokens used since the booth started: " + (v.tokens_in || 0) + " in, " + (v.tokens_out || 0) + " out"),
     v.last_error ? h("p", {class: "bad"}, "Last problem: " + v.last_error) : "",
     h("div", {class: "grp"}, "Recent online checks (kept until the booth restarts; no photos)"),
     (v.log && v.log.length) ? h("ul", {}, v.log.map(e => h("li", {}, `${e.at} | ${e.ok ? "worked" : "FAILED"} | ${e.seconds}s | ${e.tin || 0} in/${e.tout || 0} out | ` + (e.ok ? e.lines.join(" / ") : e.error)))) : h("p", {class: "hint"}, "No checks yet. After a customer prints, the result shows here."),
     h("div", {class: "ctrl"},
-      h("button", {class: "primary", onclick: () => run(saveRoast, "Saved")}, "Save"),
       h("button", {class: "ghost", onclick: () => run(async () => {
-        await saveRoast();
+        await saveRoast(); dirty = false; bar();
         const out = $("roastOut");                  // the tab was redrawn by the save
         out.replaceChildren(h("p", {class: "hint"}, "Asking the online service..."));
         const r = await api("/api/admin/vision/test", {});
@@ -1184,7 +1344,8 @@ function smartRoastCard() {
           h("p", {class: "hint"}, (r.model ? "Model: " + r.model + " | " : "") + "Tokens: " + (r.tokens_in || 0) + " in, " + (r.tokens_out || 0) + " out"));
         A = await api("/api/admin/state");
       })}, "Save and test with the sample picture")),
-    out);
+    out));
+  return {el, save: () => run(saveRoast, "Saved")};
 }
 
 /* ---------- AI Photo Fun (third booth type, needs internet) ---------- */
@@ -1193,7 +1354,7 @@ function aiArea(value, dflt, rows, max) {
   t.value = value || dflt;
   return t;
 }
-function aifunView() {
+function aifunView(part) {
   const st = A.settings, v = A.aifun || {has_keys: {}, providers: [], log: [], defaults: {}, counts: {}};
   const d = v.defaults || {};
   const on = fChk("Show AI Photo Fun as a choice on the first screen (needs internet)", st.aifun_enabled);
@@ -1266,7 +1427,7 @@ function aifunView() {
   const findIn = (obj, name) => { const k = Object.keys(obj || {}).find(x => ck(x) === ck(name)); return k === undefined ? null : obj[k]; };
   const cpEdits = Object.assign({}, st.aifun_char_props || {});
   const cpNames = () => chars.value.split("\n").map(x => x.split("=")[0].trim()).filter(Boolean).slice(0, 40);
-  const cpSel = h("select", {"aria-label": "Character"});
+  const cpSel = h("select", {"aria-label": "Character", "data-nodirty": "1"});   // only picks which list is shown
   const cpText = aiArea("", "", 10, 4000);
   const cpNote = h("p", {class: "hint"});
   let cpCur = null;
@@ -1295,7 +1456,7 @@ function aifunView() {
   cpSel.addEventListener("change", () => { cpKeep(); cpLoad(); });
   chars.addEventListener("change", () => { cpKeep(); cpFill(); });
   cpFill(); cpLoad();
-  const cpReset = h("button", {class: "ghost", onclick: () => { if (cpCur) { cpDrop(cpCur); cpLoad(); } }}, "Use the built-in list for this character");
+  const cpReset = h("button", {class: "ghost", onclick: () => { if (cpCur) { cpDrop(cpCur); cpLoad(); markDirty(); } }}, "Use the built-in list for this character");
   const cpSave = () => {                         // only characters still in the list are sent
     cpKeep();
     const names = cpNames().map(ck), out = {};
@@ -1323,7 +1484,7 @@ function aifunView() {
     const real = prov.get() !== "mock";
     if (real && !confirm("This makes 3 pictures, one with each Gemini model, about " + peso(compareCost()) + " in total, billed to your Google key. Continue?")) return;
     run(async () => {
-      await save();
+      await save(); dirty = false; bar();
       const o = $("aifunOut");
       o.replaceChildren(h("p", {class: "hint"}, "Asking all 3 models with the same photo and picks. This can take up to a minute..."));
       const r = await api("/api/admin/aifun/compare", {});
@@ -1338,49 +1499,57 @@ function aifunView() {
   }}, "Compare all 3 Gemini models");
   syncProv();
   const listHint = "One choice per line: the word on the button, then = and what the AI should draw. 2 to 40 lines (the booth shows 12 per page). Example: Astronaut = a white space suit with a helmet under the arm";
-  return h("div", {},
+  const testBtn = h("button", {class: "ghost", onclick: () => run(async () => {
+    await save(); dirty = false; bar();
+    const o = $("aifunOut");
+    o.replaceChildren(h("p", {class: "hint"}, "Asking the AI service (live camera, or the sample picture if there is no camera)..."));
+    const r = await api("/api/admin/aifun/test", {});
+    o.replaceChildren(h("div", {style: "display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start"}, r.sent_b64 ? h("figure", {style: "margin:0;flex:0 1 200px;max-width:220px"}, h("img", {src: "data:image/png;base64," + r.sent_b64, alt: "Photo sent to the AI", style: "width:100%;border:1px solid var(--line);border-radius:8px"}), h("figcaption", {}, h("b", {}, "Photo sent to the AI"), h("br"), "The AI should keep these people.")) : "",
+        r.png_b64 ? h("img", {src: "data:image/png;base64," + r.png_b64, alt: "AI test picture", style: "flex:1 1 260px;max-width:480px;border:1px solid var(--line)"})
+                  : h("p", {class: "bad"}, "No picture: " + (r.error || "nothing came back"))),
+      h("p", {class: "hint"}, "Took " + r.seconds + " s. Photo: " + (r.source === "camera" ? "the live camera." : "the built-in sample picture.")));
+    A = await api("/api/admin/state");
+  })}, "Save and test (one picture)");
+  let el;
+  if (part === "choices") el = h("div", {},
+    card("Choices the customer sees",
+      h("p", {class: "hint"}, listHint),
+      h("label", {class: "f"}, "Scenes"), scenes,
+      h("label", {class: "f"}, "Characters"), chars,
+      h("label", {class: "f"}, "Things to hold (general list, for a character with no list of its own)"), props,
+      h("p", {class: "hint"}, "Each character can have its own list of things to hold: see the Things per character tab.")),
+    card("Picture style",
+      h("p", {class: "hint"}, "Words about looks, age, body, skin, religion, politics, real weapons, alcohol, adult content or famous cartoon and movie characters are refused when you save."),
+      h("label", {class: "f"}, "Picture style (your own words, max 400 letters)"), style,
+      h("p", {class: "hint"}, "These rules are always added and cannot be removed: " + (d.rules || "")),
+      h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { scenes.value = d.scenes; chars.value = d.characters; props.value = d.props; style.value = d.style; Object.keys(cpEdits).forEach(k => { delete cpEdits[k]; }); cpCur = null; cpFill(); cpLoad(); markDirty(); }}, "Use the built-in lists"))));
+  else if (part === "holds") el = card("Things to hold for each character",
+      h("p", {class: "hint"}, "After the customer picks a character, the booth shows only the things that go with it. Each of the 30 built-in characters has 10. Pick a character to change its list (2 to 40 lines). A character you add yourself shows the general list until you give it its own. The characters come from the AI choices tab."),
+      h("label", {class: "f"}, "Character"), cpSel, cpNote, cpText, h("div", {class: "ctrl"}, cpReset));
+  else if (part === "test") el = h("div", {},
+    card("Customer notice before the photo",
+      consent.el,
+      h("label", {class: "f"}, "Notice text (one paragraph per line)"), ctext,
+      h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { ctext.value = cdef; markDirty(); }}, "Use the built-in text"))),
+    card("Test",
+      h("p", {class: "hint"}, "Each test makes a real AI picture, billed to the key (Test picture service: free). Unsaved changes are saved first."),
+      h("div", {class: "ctrl"}, testBtn, compareBtn),
+      out,
+      h("div", {class: "grp"}, "Recent AI pictures (kept until the booth restarts; no photos)"),
+      (v.log && v.log.length) ? h("ul", {}, v.log.map(e => h("li", {}, `${e.at} | ${e.ok ? "worked" : "FAILED"} | ${e.seconds}s | ${e.picks}` + (e.photo ? " | photo " + e.photo : "") + (e.ok ? "" : " | " + e.error)))) : h("p", {class: "hint"}, "No AI pictures yet.")));
+  else el = h("div", {},
     card("AI Photo Fun",
       h("p", {class: "hint"}, "OFF by default. When it is on, the first screen shows three choices: Friendship Receipt, Photo Strip and AI Photo Fun. The customer picks a scene, a character and something to hold, takes one photo, and the booth sends the photo with those choices to the AI service. The AI picture comes back in about 10 to 60 seconds and prints in one frame, or the customer scans a QR to get it on the phone."),
       h("p", {class: "hint"}, "Each AI picture is billed to the owner of the key. The photo and the AI picture are kept in memory only and wiped when the turn ends; the AI service may keep the photo under its own terms. The other two booth types never need the internet."),
       h("div", {class: "stat"}, h("b", {}, v.online ? "Ready" : (st.aifun_enabled ? "Not reachable" : "Off")), "AI service now"),
       h("div", {class: "stat"}, h("b", {}, String(v.calls_today || 0)), "AI pictures today"),
       h("div", {class: "stat"}, h("b", {}, String((v.counts || {}).ok || 0) + " / " + String((v.counts || {}).fail || 0)), "worked / failed (all time)"),
-      on.el, offline.el, prov.el, key.el, keyNote, gemModel.el, gemSize.el, quality.el, oaModel.el, oaNote, model.el, h("div", {class: "ctrl"}, oaCheck, rmBtn), rate.el, wait.el, limit.el, minBright.el, minDetail.el,
-      h("p", {class: "hint"}, "A black or blank camera photo is never sent: the AI would only make up people. The customer is asked to snap again, nothing is paid, and the Watchdog list shows it."),
+      on.el, offline.el,
       v.last_error ? h("p", {class: "bad"}, "Last problem: " + v.last_error) : ""),
-    card("Choices the customer sees",
-      h("p", {class: "hint"}, listHint),
-      h("label", {class: "f"}, "Scenes"), scenes,
-      h("label", {class: "f"}, "Characters"), chars,
-      h("label", {class: "f"}, "Things to hold (general list, for a character with no list of its own)"), props,
-      h("div", {class: "grp"}, "Things to hold for each character"),
-      h("p", {class: "hint"}, "After the customer picks a character, the booth shows only the things that go with it. Each of the 30 built-in characters has 10. Pick a character to change its list (2 to 40 lines). A character you add yourself shows the general list until you give it its own."),
-      h("label", {class: "f"}, "Character"), cpSel, cpNote, cpText, h("div", {class: "ctrl"}, cpReset),
-      h("p", {class: "hint"}, "Words about looks, age, body, skin, religion, politics, real weapons, alcohol, adult content or famous cartoon and movie characters are refused when you save."),
-      h("label", {class: "f"}, "Picture style (your own words, max 400 letters)"), style,
-      h("p", {class: "hint"}, "These rules are always added and cannot be removed: " + (d.rules || "")),
-      h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { scenes.value = d.scenes; chars.value = d.characters; props.value = d.props; style.value = d.style; Object.keys(cpEdits).forEach(k => { delete cpEdits[k]; }); cpCur = null; cpFill(); cpLoad(); }}, "Use the built-in lists"))),
-    card("Customer notice before the photo",
-      consent.el,
-      h("label", {class: "f"}, "Notice text (one paragraph per line)"), ctext,
-      h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { ctext.value = cdef; }}, "Use the built-in text"))),
-    card("Save and test",
-      h("div", {class: "grp"}, "Recent AI pictures (kept until the booth restarts; no photos)"),
-      (v.log && v.log.length) ? h("ul", {}, v.log.map(e => h("li", {}, `${e.at} | ${e.ok ? "worked" : "FAILED"} | ${e.seconds}s | ${e.picks}` + (e.photo ? " | photo " + e.photo : "") + (e.ok ? "" : " | " + e.error)))) : h("p", {class: "hint"}, "No AI pictures yet."),
-      h("div", {class: "ctrl"},
-        h("button", {class: "primary", onclick: () => run(save, "Saved")}, "Save"),
-        h("button", {class: "ghost", onclick: () => run(async () => {
-          await save();
-          const o = $("aifunOut");
-          o.replaceChildren(h("p", {class: "hint"}, "Asking the AI service (live camera, or the sample picture if there is no camera)..."));
-          const r = await api("/api/admin/aifun/test", {});
-          o.replaceChildren(h("div", {style: "display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start"}, r.sent_b64 ? h("figure", {style: "margin:0;flex:0 1 200px;max-width:220px"}, h("img", {src: "data:image/png;base64," + r.sent_b64, alt: "Photo sent to the AI", style: "width:100%;border:1px solid var(--line);border-radius:8px"}), h("figcaption", {}, h("b", {}, "Photo sent to the AI"), h("br"), "The AI should keep these people.")) : "",
-              r.png_b64 ? h("img", {src: "data:image/png;base64," + r.png_b64, alt: "AI test picture", style: "flex:1 1 260px;max-width:480px;border:1px solid var(--line)"})
-                        : h("p", {class: "bad"}, "No picture: " + (r.error || "nothing came back"))),
-            h("p", {class: "hint"}, "Took " + r.seconds + " s. Photo: " + (r.source === "camera" ? "the live camera." : "the built-in sample picture.")));
-          A = await api("/api/admin/state");
-        })}, "Save and test (one picture)"), compareBtn),
-      out));
+    card("AI service and key", prov.el, key.el, keyNote, gemModel.el, gemSize.el, quality.el, oaModel.el, oaNote, model.el, h("div", {class: "ctrl"}, oaCheck, rmBtn), rate.el),
+    card("Limits", wait.el, limit.el, minBright.el, minDetail.el,
+      h("p", {class: "hint"}, "A black or blank camera photo is never sent: the AI would only make up people. The customer is asked to snap again, nothing is paid, and the Watchdog list shows it.")));
+  return {el, save: () => run(save, "Saved")};
 }
 
 /* ---------- Coin ---------- */
@@ -1394,22 +1563,25 @@ function coinView() {
   const baud = fSel("Speed (baud)", c.baud, [9600, 19200, 38400, 57600, 115200].map(b => [b, String(b)]));
   const save = () => saveSettings({require_coin: req.get(), price_pesos: price.get(),
     coin: {enabled: en.get(), device: en.get() ? dev.get() : "", baud: Number(baud.get())}});
-  return h("div", {},
+  const el = h("div", {},
+    card("Price", price.el, req.el,
+      h("p", {class: "hint"}, "QR payment uses the same price. Set it up in Payment > QR payment.")),
     card("Coin acceptor (optional)",
       h("div", {class: "stat"}, h("b", {}, "P" + A.coin.credit), "credit now"),
       h("div", {class: "stat"}, h("b", {}, "P" + A.coin.total_pesos), "coins since power-on"),
       A.coin.error ? h("p", {class: "bad"}, A.coin.error) : "",
-      req.el, price.el, en.el, dev.el, baud.el,
-      h("div", {class: "note"}, "The coin module must send one line per coin, like “COIN 5”. This has not been tested with real hardware yet: use the buttons below to test the booth flow first."),
-      h("div", {class: "ctrl"}, h("button", {class: "primary", onclick: save}, "Save"),
-        ...[1, 5, 10, 20].map(v => h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/coin/simulate", {pesos: v}); show(); })}, "Pretend P" + v + " coin")),
-        h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/coin/refund", {}); show(); }, "Credit cleared")}, "Clear credit"))),
-    qrCard());
+      en.el, dev.el, baud.el,
+      h("div", {class: "note"}, "The coin module must send one line per coin, like “COIN 5”. This has not been tested with real hardware yet: use the buttons below to test the booth flow first.")),
+    card("Test the paid flow",
+      h("div", {class: "ctrl"},
+        ...[1, 5, 10, 20].map(v => h("button", {class: "ghost", onclick: async () => { if (await saveIfDirty()) run(async () => { A = await api("/api/admin/coin/simulate", {pesos: v}); show(); }); }}, "Pretend P" + v + " coin")),
+        h("button", {class: "ghost", onclick: async () => { if (await saveIfDirty()) run(async () => { A = await api("/api/admin/coin/refund", {}); show(); }, "Credit cleared"); }}, "Clear credit"))));
+  return {el, save};
 }
 
 /* ---------- QR Ph payment (cashless) ---------- */
 const QR_STATUS = {pending: "waiting", paid: "PAID", expired: "expired, not paid", check: "CHECK in PayMongo"};
-function qrCard() {
+function qrView() {
   const s = A.settings, Q = A.qrpay || {recent: [], totals: {live_pesos: 0, test_pesos: 0}};
   const on = fChk("QR payment: after Start, the customer can pay by scanning a QR Ph code (GCash, Maya, bank apps)", s.qr_enabled);
   const prov = fSel("Payment service", s.qr_provider, [["simulate", "Test mode (no account, nothing is charged)"], ["paymongo", "PayMongo QR Ph (real money)"]]);
@@ -1421,9 +1593,6 @@ function qrCard() {
   keyLine(keyNote, "PayMongo" + (Q.has_key ? (Q.key_test ? " (TEST key)" : " (LIVE key)") : ""), Q.has_key, Q.key_ends, Q.key_backup);
   const keyBox = h("div", {}, key.el, keyNote,
     h("div", {class: "ctrl"},
-      h("button", {class: "primary", onclick: () => run(async () => {
-        if (!keyInput.value.trim()) throw new Error("Paste the secret key first");
-        A = await api("/api/admin/qr/key", {key: keyInput.value}); keyInput.value = ""; show(); }, "Key saved")}, "Save key"),
       Q.has_key ? h("button", {class: "ghost", onclick: () => run(async () => {
         const r = await api("/api/admin/qr/check", {}); toast(r.message, r.ok ? "ok" : "bad"); })}, "Check the key") : "",
       Q.has_key ? h("button", {class: "ghost", onclick: () => { if (confirm("Remove the saved PayMongo key from this booth?")) run(async () => {
@@ -1433,27 +1602,32 @@ function qrCard() {
   const rows = (Q.recent || []).map(e => h("tr", {},
     h("td", {}, e.made), h("td", {}, "P" + e.pesos), h("td", {class: e.status === "check" ? "bad" : ""}, (QR_STATUS[e.status] || e.status) + (e.test ? " (test)" : "")),
     h("td", {}, e.paid_at || ""), h("td", {}, "..." + e.ref_end), h("td", {}, e.note || "")));
-  return card("QR Ph payment (cashless)",
+  const save = () => run(async () => {
+    if (prov.get() === "paymongo" && keyInput.value.trim()) { A = await api("/api/admin/qr/key", {key: keyInput.value}); keyInput.value = ""; }
+    A = await api("/api/admin/settings", {qr_enabled: on.get(), qr_provider: prov.get(), qr_expiry_seconds: exp.get()});
+    show();
+  }, "Saved");
+  const el = h("div", {}, card("QR Ph payment (cashless)",
     h("div", {class: "stat"}, h("b", {}, "P" + (Q.totals.live_pesos || 0)), "paid by QR (real, in this list)"),
     h("div", {class: "stat"}, h("b", {}, "P" + (Q.totals.test_pesos || 0)), "test payments"),
-    h("p", {class: "hint"}, "The price is the same \"Price per photo\" above. If the customer already put in some coins, the QR asks only for the rest. "
+    h("p", {class: "hint"}, "The price is the same \"Price per photo\" in Payment > Price and coins. If the customer already put in some coins, the QR asks only for the rest. "
       + "Turning QR payment on also turns on \"Customers must pay\". Coins and QR work side by side. The booth checks PayMongo by itself every few seconds, so no extra setup on this PC is needed, only internet."),
-    s.qr_enabled && s.qr_provider === "simulate" ? h("div", {class: "warn"}, "Test mode is on: customers see a TEST code that nobody can pay. Mark it paid with the hidden screen (Ctrl+Shift+Alt+S, or hold the Security tab 3 seconds) > QR payment test.") : "",
+    s.qr_enabled && s.qr_provider === "simulate" ? h("div", {class: "warn"}, "Test mode is on: customers see a TEST code that nobody can pay. Mark it paid with the hidden screen (Ctrl+Shift+Alt+S, or hold the System tab 3 seconds) > QR payment test.") : "",
     s.qr_provider === "paymongo" && Q.has_key && Q.key_test ? h("div", {class: "warn"}, "A TEST key is saved: PayMongo makes the QR code but nobody can pay it. Paste the LIVE key before selling.") : "",
     s.qr_enabled && !Q.online && Q.ready ? h("p", {class: "bad"}, "PayMongo cannot be reached right now (no internet?). Customers only see the coin option until it is back.") : "",
     Q.last_error ? h("p", {class: "bad"}, "Last problem: " + Q.last_error) : "",
     on.el, prov.el, keyBox, exp.el,
-    h("div", {class: "ctrl"}, h("button", {class: "primary", onclick: () => saveSettings({qr_enabled: on.get(), qr_provider: prov.get(), qr_expiry_seconds: exp.get()})}, "Save")),
     h("details", {}, h("summary", {}, "How to go live with PayMongo"),
       h("ol", {class: "hint"},
         h("li", {}, "Sign up at PayMongo and activate the account (business papers and an ID)."),
         h("li", {}, "Ask PayMongo support to turn on QR Ph for the account."),
-        h("li", {}, "In the PayMongo dashboard, open Developers and copy the SECRET key (sk_live_...). Paste it above, press Save key, then Check the key."),
+        h("li", {}, "In the PayMongo dashboard, open Developers and copy the SECRET key (sk_live_...). Paste it above, press Save, then Check the key."),
         h("li", {}, "Pick PayMongo QR Ph, turn QR payment on and Save."),
         h("li", {}, "Do one small real payment yourself on the booth screen and see it arrive in the PayMongo dashboard."))),
     h("p", {class: "hint"}, "Last QR codes (a payment that arrives after the customer pressed Cancel is added as booth credit):"),
     rows.length ? h("table", {class: "tbl"}, h("tr", {}, ...["Made", "Amount", "Status", "Paid at", "Number", "Note"].map(t => h("th", {}, t))), ...rows)
-      : h("p", {class: "hint"}, "No QR codes yet."));
+      : h("p", {class: "hint"}, "No QR codes yet.")));
+  return {el, save};
 }
 
 /* hidden screen: try the whole paid flow without an account and without money */
@@ -1461,10 +1635,10 @@ function qrTestView() {
   const s = A.settings, Q = A.qrpay || {};
   const liveKey = s.qr_provider === "paymongo" && Q.has_key && !Q.key_test;
   return card("QR payment test",
-    h("p", {class: "hint"}, "1. Turn QR payment on in Coin and QR (Test mode, or PayMongo with a TEST key). 2. On the booth screen, tap Start: the QR code shows. "
+    h("p", {class: "hint"}, "1. Turn QR payment on in Payment > QR payment (Test mode, or PayMongo with a TEST key). 2. On the booth screen, tap Start: the QR code shows. "
       + "3. Press the button below: the booth screen shows Paid! and the turn starts, the same way as a real payment."),
     liveKey ? h("div", {class: "warn"}, "A LIVE PayMongo key is in use. Live codes can only be paid with real money, so this button does nothing for them.") : "",
-    !s.qr_enabled ? h("div", {class: "warn"}, "QR payment is off. Turn it on in Coin and QR first.") : "",
+    !s.qr_enabled ? h("div", {class: "warn"}, "QR payment is off. Turn it on in Payment > QR payment first.") : "",
     h("div", {class: "ctrl"},
       h("button", {class: "primary", onclick: () => run(async () => { A = await api("/api/admin/qr/simulate", {}); toast(A.message || "Marked as paid", "ok"); show(); })}, "Simulate: customer paid"),
       h("button", {class: "ghost", onclick: () => run(async () => { await refresh(); show(); })}, "Refresh")),
@@ -1495,18 +1669,19 @@ function copyView() {
   const save = () => saveSettings({copy_enabled: en.get(), copy_photo: oPhoto.get(), copy_gif: oGif.get(), copy_receipt: oRcpt.get(),
     copy_receipt_gif: oRgif.get(), copy_wifi_qr: wifiQr.get(), copy_ttl_minutes: ttl.get(), copy_seconds: secs.get(), copy_filters: filt.get(), copy_max_downloads: dl.get(),
     hotspot_ssid: ssid.get(), hotspot_password: pw.get(), hotspot_ip: ip.get(), copy_port: port.get()});
-  return h("div", {}, card("Digital copy over the booth Wi-Fi", en.el,
+  const el = h("div", {}, card("Digital copy", en.el,
     h("label", {class: "f"}, "What the customer can pick on their phone (one, two or all; two or more come as a ZIP)"),
-    oPhoto.el, oGif.el, oRcpt.el, oRgif.el, filt.el, secs.el, wifiQr.el,
-    h("div", {class: "note"}, "The phone can only open the link while it is on the same network as the booth, so the internet alone cannot replace the Wi-Fi QR. If your customers' phones are already on your shop Wi-Fi (the one this PC is on), turn the Wi-Fi QR off and set the address below to this PC's address on that network. The receipt copies show the printed receipt text too. The phone link itself is never saved: it stays in memory, the link expires, and ending the session erases it (a saved copy is kept only when saving is on in the Storage tab). Customers join the booth's own Wi-Fi first, then open the link. This needs a USB Wi-Fi adapter that can act as an access point (not tested on real hardware yet)."),
-    ttl.el, dl.el, ssid.el, pw.el, ip.el, port.el,
+    oPhoto.el, oGif.el, oRcpt.el, oRgif.el, filt.el, secs.el, ttl.el, dl.el),
+    card("Booth Wi-Fi and link", wifiQr.el,
+    h("div", {class: "note"}, "The phone can only open the link while it is on the same network as the booth, so the internet alone cannot replace the Wi-Fi QR. If your customers' phones are already on your shop Wi-Fi (the one this PC is on), turn the Wi-Fi QR off and set the address below to this PC's address on that network. The receipt copies show the printed receipt text too. The phone link itself is never saved: it stays in memory, the link expires, and ending the session erases it (a saved copy is kept only when saving is on in System > Storage). Customers join the booth's own Wi-Fi first, then open the link. This needs a USB Wi-Fi adapter that can act as an access point (not tested on real hardware yet)."),
+    ssid.el, pw.el, ip.el, port.el,
     A.copy_server.error ? h("p", {class: "bad"}, A.copy_server.error) : "",
     A.firewall && A.firewall.applies && A.firewall.busy ? h("p", {class: "hint"},
       "Checking Windows Firewall for the share port. If Windows asks \"Do you want to allow this app to make changes to your device?\", press Yes.") : "",
     A.firewall && A.firewall.applies && !A.firewall.busy && A.firewall.open === false ? h("p", {class: "bad"},
-      "Windows Firewall blocks the share port, so phones get a blank page. Allow it in the maintenance screen (Windows Firewall).") : "",
-    h("div", {class: "ctrl"}, h("button", {class: "primary", onclick: save}, "Save"),
-      A.platform === "linux" ? h("button", {class: "ghost", onclick: () => run(async () => (await api("/api/admin/hotspot/apply", {})).message, "Wi-Fi settings applied")}, "Apply Wi-Fi settings now") : "")));
+      "Windows Firewall blocks the share port, so phones get a blank page. Allow it in the hidden screen (Ctrl+Shift+Alt+S) > Windows Firewall.") : "",
+    A.platform === "linux" ? h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: async () => { if (await saveIfDirty()) run(async () => (await api("/api/admin/hotspot/apply", {})).message, "Wi-Fi settings applied"); }}, "Apply Wi-Fi settings now")) : ""));
+  return {el, save};
 }
 
 /* ---------- Storage: keep a copy of each turn on this PC (owner's choice, OFF by default) ----------
@@ -1551,6 +1726,7 @@ function storageView() {
   if (!stDraft) stDraft = {en: s.save_enabled, limits: {...s.save_limits}, keep: s.save_keep_days};
   const D = stDraft;
   const en = h("input", {type: "checkbox", class: "sw", checked: D.en, onchange: e => { D.en = e.target.checked; }});
+  // the + / - and day buttons change the draft without an input event, so they mark the tab as changed themselves
   // --- live numbers: they change while the owner taps + / -
   const totalLine = h("p", {}), warnBox = h("div", {});
   const rows = ST_MODES.map(([m, label, what]) => {
@@ -1558,7 +1734,7 @@ function storageView() {
     const val = h("input", {type: "number", min: 0, max: T.max_each, step: 1, value: String(D.limits[m]), inputmode: "numeric",
       style: "width:72px;text-align:center;font-size:18px", "aria-label": label + " percent"});
     const info = h("div", {class: "hint", style: "margin:2px 0 0"});
-    const setV = v => { v = Math.max(0, Math.min(T.max_each, Math.round(Number(v) || 0))); D.limits[m] = v; val.value = String(v); upd(); };
+    const setV = v => { v = Math.max(0, Math.min(T.max_each, Math.round(Number(v) || 0))); D.limits[m] = v; val.value = String(v); upd(); markDirty(); };
     val.addEventListener("input", () => { D.limits[m] = Math.max(0, Math.min(T.max_each, Math.round(Number(val.value) || 0))); upd(); });
     val.addEventListener("change", () => setV(val.value));
     const b = (t, d) => h("button", {class: "ghost", style: "min-width:46px", onclick: () => setV(D.limits[m] + d)}, t);
@@ -1591,7 +1767,7 @@ function storageView() {
   const days = h("input", {type: "number", min: 0, max: T.keep_max, step: 1, value: String(D.keep), inputmode: "numeric",
     style: "width:90px;text-align:center;font-size:18px", "aria-label": "Days to keep"});
   const keepNow = h("p", {class: "hint"});
-  const setDays = v => { D.keep = Math.max(0, Math.min(T.keep_max, Math.round(Number(v) || 0))); days.value = String(D.keep); keepPaint(); };
+  const setDays = v => { D.keep = Math.max(0, Math.min(T.keep_max, Math.round(Number(v) || 0))); days.value = String(D.keep); keepPaint(); markDirty(); };
   const quick = h("div", {style: "display:flex;flex-wrap:wrap;gap:6px;margin:6px 0"});
   function keepPaint() {
     keepNow.textContent = "Now: " + keepText(D.keep) + ". " + (D.keep === 0
@@ -1606,11 +1782,16 @@ function storageView() {
   keepPaint();
   // --- warnings from the booth itself (folder, full drive, a booth type near its share)
   const warns = (T.warnings || []).map(x => h("div", {class: x.level === "bad" ? "warn bad" : "warn"}, x.text));
-  const save = () => saveSettings({save_enabled: D.en, save_limits: {...D.limits}, save_keep_days: D.keep})
-    .then(ok => { if (ok) { stDraft = null; show(); } });
+  const save = async () => {
+    const ok = await run(async () => { A = await api("/api/admin/settings", {save_enabled: D.en, save_limits: {...D.limits}, save_keep_days: D.keep}); }, "Saved");
+    if (ok) { stDraft = null; show(); }
+    return ok;
+  };
+  // the folder browser redraws the tab; a draft that differs from what is saved keeps the tab marked as changed
+  const changed = D.en !== s.save_enabled || D.keep !== s.save_keep_days || ST_MODES.some(([m]) => D.limits[m] !== (s.save_limits || {})[m]);
   const stat = (big, small, bad) => h("div", {class: "stat"}, h("b", {class: bad ? "bad" : ""}, big), small);
   upd();
-  return h("div", {},
+  const el = h("div", {},
     stBrowse ? stBrowser() : "",
     card("Save to this PC",
       h("label", {class: "check"}, en, h("span", {}, "Keep a copy of each customer's pictures and videos on this PC")),
@@ -1636,10 +1817,11 @@ function storageView() {
         h("button", {class: "ghost", style: "min-width:46px", onclick: () => setDays(D.keep - 1)}, "−1"), days, h("span", {}, "days"),
         h("button", {class: "ghost", style: "min-width:46px", onclick: () => setDays(D.keep + 1)}, "+1")),
       keepNow, h("p", {class: "hint"}, "0 days = Never. Old files are checked every 10 minutes and before every save.")),
-    h("div", {class: "ctrl"},
-      h("button", {class: "primary", onclick: save}, "Save"),
-      h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/storage/clean", {}); show(); }, "Cleaned up")}, "Clean up now"),
-      h("button", {class: "ghost", onclick: () => run(async () => { await refresh(); show(); })}, "Refresh numbers")));
+    card("Clean up",
+      h("div", {class: "ctrl"},
+        h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/storage/clean", {}); show(); }, "Cleaned up")}, "Clean up now"),
+        h("button", {class: "ghost", onclick: () => run(async () => { await refresh(); show(); })}, "Refresh numbers"))));
+  return {el, save, dirty: changed};
 }
 
 /* ---------- Watchdog: is the booth healthy, and what did it fix by itself ---------- */
@@ -1647,13 +1829,13 @@ const WD_KIND = {start: "Started", hung: "Stopped answering", crash: "Crashed", 
   print_unstuck: "Printer did not answer", screen_restart: "Screen browser restarted", screen_restart_failed: "Screen restart failed",
   restart_asked: "Restart requested", closed: "Closed", supervisor_start: "Supervisor started", supervisor_stop: "Supervisor stopped",
   watchdog_error: "Watchdog problem", cannot_start: "Could not start", storage: "Saving to this PC", qr_paid: "QR payment received", qr_fail: "QR code could not be made"};
-function watchdogCard() {
+function watchdogView() {
   const W = A.watchdog || {supervised: false, running: false, up_seconds: 0, starts_today: 0, problems_today: 0, events: []};
   const on = fChk("Watchdog on: check the booth every few seconds, restart it when it freezes, and free a screen stuck on \"printing\"", A.settings.watchdog_enabled !== false);
   const mins = Math.floor(W.up_seconds / 60);
   const upText = mins < 60 ? mins + " min" : Math.floor(mins / 60) + " h " + (mins % 60) + " min";
   const evs = W.events || [];
-  return card("Watchdog",
+  const el = card("Watchdog",
     h("div", {class: "stat"}, h("b", {}, upText), "running since last start"),
     h("div", {class: "stat"}, h("b", {}, String(W.starts_today)), "starts today"),
     h("div", {class: "stat"}, h("b", {class: W.problems_today ? "bad" : ""}, String(W.problems_today)), "problems today"),
@@ -1665,8 +1847,8 @@ function watchdogCard() {
       : h("p", {class: "hint"}, "Nothing to report yet."),
     on.el,
     h("div", {class: "ctrl"},
-      h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/settings", {watchdog_enabled: on.get()}); show(); }, "Saved")}, "Save"),
       h("button", {class: "ghost", disabled: !W.supervised, onclick: () => { if (confirm("Restart the booth software now? You will need to log in to Admin again.")) run(async () => (await api("/api/admin/restart", {})).message, "Restarting"); }}, "Restart the booth software")));
+  return {el, save: () => saveSettings({watchdog_enabled: on.get()})};
 }
 
 /* ---------- Security & counters ---------- */
@@ -1675,13 +1857,12 @@ function securityView() {
   const n1 = fText("New PIN (6-12 digits)", "", {type: "password", max: 12});
   const n2 = fText("Repeat new PIN", "", {type: "password", max: 12});
   const next = fNum("Next receipt number", A.counters.next_number, 1, 9999);
-  return h("div", {},
+  return h("div", {"data-nodirty": "1"},
     card("Counters",
       h("div", {class: "stat"}, h("b", {}, String(A.counters.prints)), "receipts printed"),
       h("div", {class: "stat"}, h("b", {}, String(A.counters.copies)), "colored copies"),
       h("div", {class: "stat"}, h("b", {}, String(A.counters.videos || 0)), "guestbook videos"),
       next.el, h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/counters", {next_number: next.get()}); show(); }, "Saved")}, "Set number"))),
-    watchdogCard(),
     card("Change PIN", old.el, n1.el, n2.el, h("div", {style: "margin-top:10px"},
       h("button", {class: "primary", onclick: () => run(async () => {
         if (n1.get() !== n2.get()) throw new Error("New PINs do not match");
@@ -1789,7 +1970,7 @@ function humorKind(kind) {
   const master = h("input", {type: "checkbox", class: "sw", checked: kindOn, "aria-label": "Use built-in " + K.label,
     onchange: ev => hact("settings", {builtin_off: ev.target.checked ? offKinds.filter(k => k !== kind) : [...offKinds, kind]})});
   const needsOwn = ["stores", "items", "closings"].includes(kind);
-  const masterHint = kindOn ? (kind === "stores" ? "Your business name from the Business tab always prints as the store name when it is filled in."
+  const masterHint = kindOn ? (kind === "stores" ? "Your business name from Shop > Shop details always prints as the store name when it is filled in."
       : "Turn this off to print only your own lines for this part of the receipt.")
     : (K.custom.length ? "Built-in lines are off here: only your own lines print." : needsOwn
       ? "Nothing of yours here yet, so the built-in lines still print until you add one." + (kind === "stores" ? " A filled-in business name is used first." : "")
