@@ -154,6 +154,13 @@ def test_booth_turn_logs_its_real_cost(bench, fake):
     assert (d / "ai_spend.json").exists()
 
 
+def super_login(c, pin="246813"):
+    """Make the supplier PIN (needs the admin login first) and keep its token as a header."""
+    code, r = c.j("POST", "/api/admin/super/setpin", {"new": pin})
+    assert code == 200
+    return {"X-RNF-Super": r["token"]}
+
+
 def test_admin_shows_and_clears_the_cost(tmp_path, fake):
     from test_kiosk import close, make_ctx
     c = make_ctx(tmp_path, sync_print=True)
@@ -161,18 +168,24 @@ def test_admin_shows_and_clears_the_cost(tmp_path, fake):
         c.login()
         c.app.booth.aifun_base_url = fake.url
         c.j("POST", "/api/admin/aifun/key", {"key": KEY, "provider": "gemini"})
-        c.j("POST", "/api/admin/settings", {"aifun_provider": "gemini", "aifun_usd_php": 50.0})
+        c.j("POST", "/api/admin/settings", {"aifun_provider": "gemini", "aifun_usd_php": 1.0})
+        assert c.app.settings.get()["aifun_usd_php"] == 64.065          # the client's admin cannot change the rate
         fake.reply[GEM] = gem_reply()
         code, r = c.j("POST", "/api/admin/aifun/test", {})
-        assert code == 200 and r["cost"].startswith("P")
+        assert code == 200 and "cost" not in r
         st = c.j("GET", "/api/admin/state")[1]
-        sp = st["aifun"]["spend"]
+        assert "spend" not in st["aifun"] and "cost" not in st["aifun"]["log"][0] and "meter" not in st["vision"]
+        assert c.j("POST", "/api/admin/super/cost", {})[0] == 403                  # admin login alone is not enough
+        assert c.j("POST", "/api/admin/aifun/spend_clear", {})[0] == 404          # the old place is gone
+        sup = super_login(c)
+        code, sc = c.j("POST", "/api/admin/super/prices", {"usd_php": 50.0}, headers=sup)
+        assert code == 200 and c.app.settings.get()["aifun_usd_php"] == 50.0
+        sp = sc["spend"]
         assert sp["today"]["calls"] == 1 and sp["month_by_kind"]["test"]["pictures"] == 1 and sp["usd_php"] == 50.0
         assert sp["recent"][0]["php"] == round(sp["recent"][0]["usd"] * 50, 2)
-        assert st["aifun"]["log"][0]["cost"].startswith("P")
-        assert c.j("POST", "/api/admin/aifun/spend_clear", {}, token=False)[0] in (401, 403)       # owner only
-        code, st = c.j("POST", "/api/admin/aifun/spend_clear", {})
-        assert code == 200 and st["aifun"]["spend"]["month"]["calls"] == 0
+        assert c.j("POST", "/api/admin/super/spend_clear", {}, token=False, headers=sup)[0] == 401   # admin login too
+        code, sc = c.j("POST", "/api/admin/super/spend_clear", {}, headers=sup)
+        assert code == 200 and sc["spend"]["month"]["calls"] == 0
     finally:
         close(c)
 

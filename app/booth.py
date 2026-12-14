@@ -47,6 +47,7 @@ import photoframes as photoframes_mod  # noqa: E402
 import vision as vision_mod  # noqa: E402
 import aifun as aifun_mod  # noqa: E402
 import aispend  # noqa: E402
+import aiwallet  # noqa: E402
 import onlinelook  # noqa: E402
 import enhance as enhance_mod  # noqa: E402
 import qrpay as qrpay_mod  # noqa: E402
@@ -200,6 +201,9 @@ class Booth(onlinelook.OnlineLook):
         self.aifun_base_url = None                     # tests point this at a local fake server
         self.ai_spend = aispend.Spend(self.dir / "ai_spend.json")   # real cost of every paid AI call (numbers only)
         aifun_mod.LEDGER = self.ai_spend
+        # AI expense balance: prepaid load that every paid AI answer is taken from (set in the super-admin screen)
+        self.ai_wallet = aiwallet.Wallet(self.dir / "ai_wallet.json")
+        self.ai_spend.on_add = lambda e: self.ai_wallet.charge(e, self.settings.get()["aifun_usd_php"])
         self.aifun_openai_models = []                  # picture models the saved OpenAI key may use (asked from OpenAI; RAM)
         self.journal = None             # the watchdog's event journal (set by the kiosk app); None in tests
         self.aifun_log = collections.deque(maxlen=20)  # recent AI pictures (time, ok, seconds, picks, error); memory only, no photos
@@ -486,10 +490,16 @@ class Booth(onlinelook.OnlineLook):
     def _mode_ok(self, mode, s):
         return mode if isinstance(mode, str) and mode in self.modes(s) else None
 
+    def ai_load_ok(self) -> bool:
+        """False when the AI expense balance is used up and the booth must stop asking the AI."""
+        return not self.ai_wallet.blocked()
+
     def aifun_ready(self, s=None) -> bool:
         s = s or self.settings.get()
         if not s["aifun_enabled"]:
             return False
+        if s["aifun_provider"] != "mock" and not self.ai_load_ok():
+            return False                               # the AI load is used up: the tile hides / greys out
         if s["aifun_daily_limit"] and self.aifun_limit.today() >= s["aifun_daily_limit"]:
             return False                               # all of today's AI pictures are used: the tile hides / greys out
         return s["aifun_provider"] == "mock" or self.aifun_key.has_key(s["aifun_provider"])
@@ -867,6 +877,11 @@ class Booth(onlinelook.OnlineLook):
 
     def _start_ai(self, s):
         """Ask the AI for the picture in the background. Caller holds the lock and has set ai_source."""
+        if s["aifun_provider"] != "mock" and not self.ai_load_ok():
+            self.ai_error = "AI pictures are not available right now."
+            self.aifun_error = "the AI load is used up, so no AI picture was asked for"
+            self.state = "ai_fail"
+            return
         if not self.aifun_online(s):
             self.ai_error = "The AI service cannot be reached right now (no internet)."
             self.aifun_error = "no internet, so no AI picture was asked for"
@@ -1467,7 +1482,9 @@ class Booth(onlinelook.OnlineLook):
         return bool(n["ok"])
 
     def _vision_ready(self, s) -> bool:
-        return bool(s.get("smart_roast")) and (s["vision_provider"] == "mock" or self.vision_key.has_key(s["vision_provider"]))
+        if s["vision_provider"] == "mock":
+            return bool(s.get("smart_roast"))
+        return bool(s.get("smart_roast")) and self.vision_key.has_key(s["vision_provider"]) and self.ai_load_ok()
 
     def _start_vision(self, photo, people, s):
         """Begin the online photo check while the customer looks at the review screen."""
@@ -1490,6 +1507,8 @@ class Booth(onlinelook.OnlineLook):
             threading.Thread(target=work, daemon=True).start()
         elif s.get("smart_roast") and self._vision_ready(s):
             self.vision_error = "daily limit reached"
+        elif s.get("smart_roast") and s["vision_provider"] != "mock" and not self.ai_load_ok():
+            self.vision_error = "the AI load is used up, so the normal jokes were printed"
         with self.lock:
             self._vision = handle
 
@@ -1515,8 +1534,8 @@ class Booth(onlinelook.OnlineLook):
         return [("* " + t) for t in lines] if s.get("vision_mark") else list(lines)
 
     def note_tokens(self, res) -> dict | None:
-        """Count one Smart roast answer: the balance meter, and the Real AI cost history (priced with the owner's
-        prices on the Roast balance tab, since Smart roast uses text models). Returns the cost entry, or None."""
+        """Count one Smart roast answer in the Real AI cost history and the AI expense balance (priced with the
+        supplier's prices in the super-admin screen, since Smart roast uses text models). Returns the cost entry, or None."""
         self.vision_tokens[0] += res.tokens_in
         self.vision_tokens[1] += res.tokens_out
         provider = self.settings.get()["vision_provider"]

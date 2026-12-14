@@ -182,6 +182,8 @@ class App:
         self._code_stamp0 = code_stamp()
         self.settings = Settings(self.data_dir, themes_list())
         self.auth = Auth(self.data_dir, iterations=pin_iterations)
+        # second PIN for the supplier's hidden screen (AI cost, AI load, maintenance). Only asked after the admin login.
+        self.super_auth = Auth(self.data_dir, iterations=pin_iterations, filename="super_auth.json")
         self.humor_store = H.CustomStore(self.data_dir / "humor_custom.json")
         self.copy_store = copy_share.CopyStore()
         self.video_store = videoshare.VideoStore()
@@ -571,10 +573,10 @@ class App:
                                      for p in ("anthropic", "openai", "deepseek")],
                        "calls_today": self.booth.vision_limit.today(),
                        "last_error": self.booth.vision_error,
-                       "log": list(self.booth.vision_log),
+                       "log": [{k: v for k, v in e.items() if k != "php"} for e in self.booth.vision_log],
                        "tokens_in": self.booth.vision_tokens[0], "tokens_out": self.booth.vision_tokens[1],
-                       "default_prompt": __import__("vision").DEFAULT_STYLE,
-                       "meter": self.booth.vision_meter.snapshot(self.settings.get()["vision_provider"])},
+                       "default_prompt": __import__("vision").DEFAULT_STYLE},
+            "wallet": self.booth.ai_wallet.public(),
             "privacy_default": self.booth.privacy_paragraphs({**self.settings.get(), "privacy_text": ""}),
             "privacy_by_mode": {m: self.booth.privacy_for(m, s) for m in self.booth.modes(s)},
             "aifun": self._aifun_info(s),
@@ -606,8 +608,8 @@ class App:
                 "key_backup": b.aifun_key.files.copy is not None,
                 "providers": [[p, A.PROVIDER_LABEL[p], A.PROVIDER_MODEL[p]] for p in A.PROVIDERS],
                 "online": b.aifun_online(s), "showing": b.aifun_visible(s),
-                "calls_today": b.aifun_limit.today(), "last_error": b.aifun_error, "log": list(b.aifun_log),
-                "spend": b.ai_spend.summary(s["aifun_usd_php"]),
+                "calls_today": b.aifun_limit.today(), "last_error": b.aifun_error,
+                "log": [{k: v for k, v in e.items() if k != "cost"} for e in b.aifun_log],
                 "counts": {"ok": b.counters.snapshot().get("aifun_ok", 0), "fail": b.counters.snapshot().get("aifun_fail", 0)},
                 "defaults": {"scenes": A.DEFAULT_SCENES, "characters": A.DEFAULT_CHARACTERS, "props": A.DEFAULT_PROPS,
                              "looks": A.DEFAULT_LOOKS,
@@ -625,6 +627,8 @@ class App:
                 "openai_using": A.pick_openai_model(s["aifun_model"], b.aifun_openai_models)}
 
     def admin_settings(self, body: dict) -> dict:
+        # the exchange rate sets what the AI load is charged: only the supplier's screen changes it
+        body = {k: v for k, v in body.items() if k not in SUPER_ONLY_SETTINGS}
         qprov = body.get("qr_provider", self.settings.get()["qr_provider"])
         if body.get("qr_enabled") is True:
             if qprov == "paymongo" and not self.booth.qr_key.has_key():
@@ -912,14 +916,60 @@ class App:
             self.settings.update({"smart_roast": False})
         return self.admin_state()
 
-    def admin_vision_meter(self, body: dict) -> dict:
-        """Load credit (resets the used amount) and/or change the exchange rate and per-million-token prices."""
-        m = self.booth.vision_meter
-        if "usd_php" in body or "prices" in body:
-            m.set_rates(body.get("usd_php"), body.get("prices"))
-        if "topup_php" in body:
-            m.topup(body["topup_php"])
-        return self.admin_state()
+    # -- supplier's hidden screen (second PIN) ------------------------------
+    def super_status(self, token) -> dict:
+        return {"has_pin": self.super_auth.has_pin(), "ok": self.super_auth.check(token)}
+
+    def super_setpin(self, body: dict, token) -> dict:
+        """First time: make the supplier PIN. Later: change it (the current one is needed)."""
+        new = body.get("new")
+        if self.super_auth.has_pin():
+            if not self.super_auth.check(token):
+                raise ValueError("supplier PIN needed")
+            try:
+                self.super_auth.login(str(body.get("old", "")))
+            except ValueError:
+                raise ValueError("current supplier PIN is wrong") from None
+        if self.auth.matches(new):
+            raise ValueError("Use a different PIN from the admin PIN")
+        self.super_auth.set_pin(new)
+        return {"token": self.super_auth.login(new)}
+
+    def super_cost(self, body: dict) -> dict:
+        """Real AI cost, the AI load, Smart roast prices and the exchange rate."""
+        s = self.settings.get()
+        m = self.booth.vision_meter.snapshot(s["vision_provider"])
+        return {"spend": self.booth.ai_spend.summary(s["aifun_usd_php"]), "wallet": self.booth.ai_wallet.snapshot(),
+                "usd_php": s["aifun_usd_php"], "prices": m["prices"], "tokens": m["tokens"],
+                "providers": [[p, __import__("vision").PROVIDER_LABEL[p]] for p in ("anthropic", "openai", "deepseek")]}
+
+    def super_wallet(self, body: dict) -> dict:
+        """Add load, correct the balance, or change the price multiplier / stop-when-empty / on."""
+        w = self.booth.ai_wallet
+        if "load_php" in body:
+            w.load(body["load_php"])
+        if "set_php" in body:
+            w.set_balance(body["set_php"])
+        if any(k in body for k in ("markup", "stop_when_empty", "on")):
+            w.set_options(body.get("markup"), body.get("stop_when_empty"), body.get("on"))
+        return self.super_cost({})
+
+    def super_prices(self, body: dict) -> dict:
+        """Exchange rate (pesos per US dollar) and the Smart roast prices per million tokens."""
+        if "usd_php" in body:
+            x = body["usd_php"]
+            if isinstance(x, bool) or not isinstance(x, (int, float)) or not 1 <= x <= 1000:
+                raise ValueError("Exchange rate must be between 1 and 1000 pesos per US dollar")
+            self.settings.update({"aifun_usd_php": float(x)})
+            self.booth.vision_meter.set_rates(usd_php=float(x))
+        if "prices" in body:
+            self.booth.vision_meter.set_rates(prices=body["prices"])
+        return self.super_cost({})
+
+    def super_spend_clear(self, body: dict) -> dict:
+        """Start the cost history again (for example after checking it against the Google bill). The load stays."""
+        self.booth.ai_spend.clear()
+        return self.super_cost({})
 
     def admin_vision_test(self, body: dict) -> dict:
         """Try the online check on the built-in sample picture (no customer photo involved)."""
@@ -928,6 +978,8 @@ class App:
         s = self.settings.get()
         if s["vision_provider"] != "mock" and not self.booth.vision_key.has_key(s["vision_provider"]):
             raise ValueError("Save the API key for the chosen service first")
+        if s["vision_provider"] != "mock" and not self.booth.ai_load_ok():
+            raise ValueError("The AI load is used up. Ask your booth supplier to add load.")
         if not self.booth.vision_limit.take(s["vision_daily_limit"]):
             raise ValueError("Daily limit reached")
         res = V.analyze(R.demo_photo(), people=2, provider=s["vision_provider"],
@@ -935,9 +987,9 @@ class App:
                         timeout=float(s["vision_timeout"]) + 4, base_url=self.booth.vision_base_url,
                         prompt=s["vision_prompt"])
         self.booth.vision_error = res.error if not res.lines else res.note
-        cost = self.booth.note_tokens(res)
+        self.booth.note_tokens(res)
         return {"lines": res.lines, "error": res.error, "tokens_in": res.tokens_in, "tokens_out": res.tokens_out,
-                "model": res.model, "note": res.note, "php": self.booth._cost_php(cost)}
+                "model": res.model, "note": res.note}
 
     def admin_vision_models(self, body: dict) -> dict:
         """Ask OpenAI which chat models the saved Smart roast key may use (free; no picture is sent)."""
@@ -1057,7 +1109,7 @@ class App:
                                          "picks": "owner test" + (f" ({model})" if model else ""),
                                          "photo": f"{photo.width}x{photo.height}",
                                          "cost": __import__("aispend").words(res.cost, s["aifun_usd_php"])})
-        out = {"error": res.error, "seconds": res.seconds, "cost": __import__("aispend").words(res.cost, s["aifun_usd_php"])}
+        out = {"error": res.error, "seconds": res.seconds}
         if res.image is not None:
             out["png_b64"] = self._aifun_thumb(res.image)
         return out
@@ -1090,6 +1142,8 @@ class App:
         prov = s["aifun_provider"]
         if prov != "mock" and not self.booth.aifun_key.has_key(prov):
             raise ValueError("Save the API key for the chosen AI service first")
+        if prov != "mock" and not self.booth.ai_load_ok():
+            raise ValueError("The AI load is used up. Ask your booth supplier to add load.")
         lim = s["aifun_daily_limit"]
         if lim and self.booth.aifun_limit.today() + n > lim:
             raise ValueError("Daily limit reached")
@@ -1150,11 +1204,6 @@ class App:
         self.settings.update({"art_prompts": saved})
         return self.admin_art_state({})
 
-    def admin_aifun_spend_clear(self, body: dict) -> dict:
-        """Owner: start the cost history again (for example after checking it against the Google bill)."""
-        self.booth.ai_spend.clear()
-        return self.admin_state()
-
     def admin_aifun_models(self, body: dict) -> dict:
         """Ask OpenAI which picture models the saved key may use (free; no picture is made)."""
         import aifun as A
@@ -1212,8 +1261,7 @@ class App:
         def one(i, m):
             size = A.gemini_size(m["id"], s["aifun_gemini_size"])
             r = self._aifun_one(photo.copy(), prompt, pick, s, m["id"], size)
-            r.update(model=m["id"], label=m["label"], size=A.SIZE_LABEL[size],
-                     php=A.gemini_price_php(m["id"], size, s["aifun_usd_php"]))
+            r.update(model=m["id"], label=m["label"], size=A.SIZE_LABEL[size])
             results[i] = r
         threads = [threading.Thread(target=one, args=(i, m), daemon=True) for i, m in enumerate(A.GEMINI_MODELS)]
         for t in threads:
@@ -1339,9 +1387,9 @@ ADMIN_POST = {
     "coin/simulate": "admin_coin_simulate", "coin/refund": "admin_coin_refund",
     "qr/key": "admin_qr_key", "qr/check": "admin_qr_check", "qr/simulate": "admin_qr_simulate",
     "hotspot/apply": "admin_hotspot", "counters": "admin_counters_reset", "restart": "admin_restart",
-    "photo/preview": "admin_photo_preview", "camera/rescan": "admin_camera_rescan", "vision/key": "admin_vision_key", "vision/meter": "admin_vision_meter", "vision/test": "admin_vision_test", "vision/models": "admin_vision_models",
+    "photo/preview": "admin_photo_preview", "camera/rescan": "admin_camera_rescan", "vision/key": "admin_vision_key", "vision/test": "admin_vision_test", "vision/models": "admin_vision_models",
     "aifun/key": "admin_aifun_key", "aifun/test": "admin_aifun_test", "aifun/compare": "admin_aifun_compare",
-    "aifun/models": "admin_aifun_models", "aifun/spend_clear": "admin_aifun_spend_clear",
+    "aifun/models": "admin_aifun_models",
     "credit/token": "admin_credit_token", "credit/balance": "admin_credit_balance", "look/test": "admin_look_test",
     "art/state": "admin_art_state", "art/start": "admin_art_start", "art/status": "admin_art_status",
     "art/keep": "admin_art_keep", "art/discard": "admin_art_discard", "art/stop": "admin_art_stop",
@@ -1351,6 +1399,9 @@ ADMIN_POST = {
     "storage/folders": "admin_storage_folders", "storage/newfolder": "admin_storage_newfolder",
     "storage/clean": "admin_storage_clean", "storage/status": "admin_storage_status",
 }
+# the supplier's hidden screen: admin login AND the supplier PIN token (header X-RNF-Super)
+SUPER_POST = {"cost": "super_cost", "wallet": "super_wallet", "prices": "super_prices", "spend_clear": "super_spend_clear"}
+SUPER_ONLY_SETTINGS = ("aifun_usd_php",)
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
 KIOSK_POST = ("start", "mode", "template", "people", "capture", "retake", "background", "pframe", "reframe", "print", "copy", "end", "ping",
@@ -1616,7 +1667,30 @@ def make_handler(app: App, allowed_hosts: set):
                     return self._json(200, app.admin_setpin(body, self._token()))
                 if p == "/api/admin/logout":
                     app.auth.logout(self._token())
+                    app.super_auth.logout(self.headers.get("X-RNF-Super"))
                     return self._json(200, {"ok": True})
+                if p.startswith("/api/admin/super/"):
+                    if not self._admin_ok():
+                        return
+                    name = p[len("/api/admin/super/"):]
+                    stoken = self.headers.get("X-RNF-Super")
+                    if name == "status":
+                        return self._json(200, app.super_status(stoken))
+                    if name == "login":
+                        try:
+                            return self._json(200, {"token": app.super_auth.login(str(body.get("pin", "")))})
+                        except ValueError as e:
+                            return self._json(403, {"error": str(e)})     # 403, not 401: the admin login stays
+                    if name == "setpin":
+                        return self._json(200, app.super_setpin(body, stoken))
+                    if name == "logout":
+                        app.super_auth.logout(stoken)
+                        return self._json(200, {"ok": True})
+                    if name not in SUPER_POST:
+                        raise LookupError(p)
+                    if not app.super_auth.check(stoken):
+                        return self._json(403, {"error": "supplier PIN needed"})
+                    return self._json(200, getattr(app, SUPER_POST[name])(body))
                 if p.startswith("/api/admin/humor/"):
                     if not self._admin_ok():
                         return

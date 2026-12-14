@@ -765,8 +765,8 @@ class Auth:
     LOCK_AFTER, LOCK_SECONDS, TOKEN_IDLE = 5, 60, 30 * 60
 
     def __init__(self, data_dir: str | os.PathLike, iterations: int = 200_000,
-                 clock=time.monotonic):
-        self.path = Path(data_dir) / "auth.json"
+                 clock=time.monotonic, filename: str = "auth.json"):
+        self.path = Path(data_dir) / filename
         self.iterations = iterations
         self.clock = clock
         self.lock = threading.Lock()
@@ -792,6 +792,15 @@ class Auth:
         with self.lock:
             _atomic_write(self.path, json.dumps(rec).encode())
             self.tokens.clear()     # changing the PIN signs everyone out
+
+    def matches(self, pin) -> bool:
+        """True when `pin` is this PIN. Not counted as a try: only for checking that a second PIN differs."""
+        try:
+            rec = json.loads(self.path.read_text())
+            return hmac.compare_digest(self._hash(str(pin), bytes.fromhex(rec["salt"]), int(rec["iterations"])).hex(),
+                                       rec["hash"])
+        except (OSError, ValueError, KeyError):
+            return False
 
     def login(self, pin: str) -> str:
         """Return a session token or raise ValueError (with wait time if locked)."""

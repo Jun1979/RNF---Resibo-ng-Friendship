@@ -632,7 +632,8 @@ def test_admin_compare_all_three(tmp_path, fake):
         assert code == 200 and r["test_mode"] and r["source"] in ("camera", "sample")
         assert [x["model"] for x in r["results"]] == [m["id"] for m in A.GEMINI_MODELS]
         assert all(x["png_b64"] and x["error"] == "" for x in r["results"])
-        assert [x["size"] for x in r["results"]] == ["1K", "0.5K", "1K"] and [x["php"] for x in r["results"]] == [2.50, 2.88, 8.58]
+        assert [x["size"] for x in r["results"]] == ["1K", "0.5K", "1K"]
+        assert all("php" not in x and "cost" not in x for x in r["results"])       # costs are for the supplier screen only
         st = c.j("GET", "/api/admin/state")[1]
         assert st["aifun"]["calls_today"] == 3
         assert st["aifun"]["gemini_models"][1]["php"] == {"512": 2.88, "1K": 4.29}

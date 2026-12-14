@@ -686,3 +686,31 @@ Client request: the photo strip and magazine cover looked pasted, because a soft
   own expression. A serious face is not given a smile, an open mouth or a laugh; a smiling face keeps its smile.
   The built-in style no longer says "fun photo" and poses no longer say "playful" (an owner who saved the old style
   text gets the new one).
+
+## AI expense load, supplier PIN, AI cost hidden from the client (Dec 14, 2026, client request)
+
+- **Supplier PIN** (`app/kiosk.py`, `data/super_auth.json`): the hidden maintenance screen (Ctrl+Shift+Alt+S, or
+  hold System 3 s) is now the **Supplier** group and asks for its own PIN after the admin login. The first time it
+  asks to make one; it must differ from the admin PIN. Same rules as the admin PIN (PBKDF2, 5 tries then 60 s wait,
+  30 min token). Routes under `/api/admin/super/*` need the admin token and the `X-RNF-Super` token. A wrong
+  supplier PIN answers 403, so the admin stays logged in. Admin logout also ends the supplier token. Forgotten
+  supplier PIN: delete `data/super_auth.json` on the booth PC and make a new one.
+- **No hints left in the admin page**: every text that mentioned the shortcut or the hidden screen was removed.
+  The shortcut and the long press still exist in the page code; the supplier PIN is the real lock.
+- **Supplier > AI cost**: the former Online AI > Real AI cost tab, plus the exchange rate and the Smart roast prices
+  (only here now: the client admin cannot change `aifun_usd_php`). The client admin state no longer carries any
+  peso cost, token meter or cost log (AI Photo Fun stats, Smart roast log, test and compare results).
+- **AI expense load** (`app/aiwallet.py`, `data/ai_wallet.json`): replaces Online AI > Roast balance. Off until the
+  supplier adds load. Every paid AI answer recorded by `aispend.Spend` (AI Photo Fun, online strip looks, tests,
+  Smart roast) is charged right away: real cost in USD x exchange rate x price multiplier. The Art maker is not
+  charged. With "Pause the AI when the load is used up" (default on), an empty load hides AI Photo Fun, makes
+  online strips use the booth's own look and makes Smart roast print the normal jokes; the mock service is never
+  paused. A picture already being made still finishes, so the balance can go a little below zero.
+- **Client view** (Online AI > AI expense): balance, a bar, about how many AI pictures are left, low and empty
+  warnings, and the list of loads. No multiplier, no amounts used, no cost per picture.
+- **Supplier > AI load**: add load (with confirm), correct the balance to an exact amount, price multiplier
+  (1 = real cost), pause when empty, use the load on this booth, and the load history. At multiplier 1 a client
+  can work out the real cost per picture from the balance going down.
+- **Tests**: `app/test_aiwallet.py` 9 (off by default, load and charge, multiplier and pause, bad amounts, exact
+  balance and the short client view, broken file, ledger hook, booth pausing, supplier PIN routes);
+  `test_aispend.py` and `test_aifun.py` updated (client gets no cost, supplier routes need the PIN).

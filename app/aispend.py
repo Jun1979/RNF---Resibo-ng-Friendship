@@ -125,6 +125,7 @@ class Spend:
         self.path = Path(path)
         self.lock = threading.Lock()
         self.d = self._load()
+        self.on_add = None          # the booth's AI expense balance: called with every new entry
 
     def _load(self) -> dict:
         try:
@@ -150,7 +151,7 @@ class Spend:
             raise
 
     def add(self, *, what: str, provider: str, model: str, usage: dict, picture: bool, now=None, usd=None) -> dict:
-        """usd: the price worked out by the caller (Smart roast uses the owner's prices on the Roast balance tab);
+        """usd: the price worked out by the caller (Smart roast uses the supplier's prices in the super-admin screen);
         when not given it comes from the list prices above."""
         now = now or dt.datetime.now()
         if isinstance(usd, bool) or not isinstance(usd, (int, float)) or not 0 <= usd < 1000:
@@ -178,6 +179,11 @@ class Spend:
             try:
                 self._save()
             except OSError:
+                pass
+        if self.on_add is not None:
+            try:
+                self.on_add(entry)
+            except Exception:      # noqa: BLE001 - the balance never stops a picture
                 pass
         return entry
 

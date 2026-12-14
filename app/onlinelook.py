@@ -62,7 +62,9 @@ class OnlineLook:
             return False
         if s["online_pay"] == "credits":
             return bool((self.relay_url_test or s["relay_url"]) and self.look_token.has())
-        return s["aifun_provider"] == "mock" or self.aifun_key.has_key(s["aifun_provider"])
+        if s["aifun_provider"] == "mock":
+            return True
+        return self.aifun_key.has_key(s["aifun_provider"]) and self.ai_load_ok()
 
     def look_limit_ok(self, s=None, need: int = 1) -> bool:
         s = s or self.settings.get()
@@ -112,7 +114,9 @@ class OnlineLook:
             return "Offline is picked: the booth's own backgrounds, frames and covers are used."
         if not self.look_pay_ready(s):
             if s["online_pay"] == "credits":
-                return "Online is picked, but the credit server address or this booth's code is missing (hidden setup screen)."
+                return "Online is picked, but the credit server address or this booth's code is missing. Ask your booth supplier."
+            if self.aifun_key.has_key(s["aifun_provider"]) and not self.ai_load_ok():
+                return "The AI load is used up, so the booth's own look is used. Ask your booth supplier to add load."
             return "Online is picked, but there is no API key for the AI service (Admin > AI Photo Fun)."
         if not self.look_limit_ok(s):
             return "Today's online pictures are used up, so the booth's own look is used until tomorrow."

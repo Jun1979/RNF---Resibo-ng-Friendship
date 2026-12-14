@@ -195,6 +195,7 @@ function setToken(t) {
 class AuthError extends Error {}
 async function raw(path, body) {
   const headers = {"X-RNF-Token": TOKEN};
+  if (SUPER) headers["X-RNF-Super"] = SUPER;
   const opt = {headers};
   if (body !== undefined) { opt.method = "POST"; headers["X-RNF"] = "1"; headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
   const r = await fetch(path, opt);
@@ -301,12 +302,12 @@ const GROUPS = [
   ["photo", "Photo", [["camera", "Camera"], ["tone", "Photo tone"], ["stickers", "Stickers"], ["robot", "Robot greeter"]]],
   ["event", "Event", [["pictures", "Online or offline"], ["strips", "Event strips"], ["backgrounds", "Backgrounds"], ["cutout", "Cut-out and blending"],
     ["frames", "Frames"], ["covers", "Magazine covers"], ["video", "Video Guestbook"]]],
-  ["online", "Online AI", [["roast", "Smart roast"], ["balance", "Roast balance"], ["aifun", "AI Photo Fun"], ["aicost", "Real AI cost"],
+  ["online", "Online AI", [["roast", "Smart roast"], ["balance", "AI expense"], ["aifun", "AI Photo Fun"],
     ["ailooks", "Ready-made looks"], ["aichoices", "AI choices"], ["aiholds", "Things per character"], ["aitest", "AI notice and test"]]],
   ["money", "Payment", [["coin", "Price and coins"], ["qr", "QR payment"]]],
   ["output", "Print and copy", [["printer", "Printer"], ["copy", "Digital copy"]]],
   ["system", "System", [["storage", "Storage"], ["security", "Counters and PIN"], ["watchdog", "Watchdog"]]]];
-const HIDDEN_GROUP = ["maint", "Maintenance", [["credit", "Credit setup"], ["art", "Art maker"], ["robotface", "Robot face"], ["firewall", "Windows Firewall"], ["qrtest", "QR payment test"]]];
+const HIDDEN_GROUP = ["maint", "Supplier", [["aicost", "AI cost"], ["aiload", "AI load"], ["credit", "Credit setup"], ["art", "Art maker"], ["robotface", "Robot face"], ["firewall", "Windows Firewall"], ["qrtest", "QR payment test"]]];
 const TAB_VIEWS = {
   details: () => detailsView(), booth: () => boothView(), privacy: () => privacyView(),
   look: () => receiptLookView(), fonts: () => fontsView(),
@@ -314,7 +315,7 @@ const TAB_VIEWS = {
   pictures: () => picturesView(), credit: () => creditView(),
   strips: () => stripsView(), backgrounds: () => backgroundsView(), cutout: () => cutoutView(), frames: () => framesView(),
   covers: () => coversView(), video: () => videoView(),
-  roast: () => smartRoastView(), balance: () => meterView(), aifun: () => aifunView("service"), aicost: () => aiCostView(), ailooks: () => aifunView("looks"), aichoices: () => aifunView("choices"), aiholds: () => aifunView("holds"),
+  roast: () => smartRoastView(), balance: () => walletView(), aifun: () => aifunView("service"), aicost: () => aiCostView(), aiload: () => aiLoadView(), ailooks: () => aifunView("looks"), aichoices: () => aifunView("choices"), aiholds: () => aifunView("holds"),
   aitest: () => aifunView("test"),
   coin: () => coinView(), qr: () => qrView(), printer: () => printerView(), copy: () => copyView(),
   storage: () => storageView(), security: () => securityView(), watchdog: () => watchdogView(),
@@ -340,7 +341,7 @@ function nav() {
   $("sections").replaceChildren(...groups().map(([k, label]) => {
     const b = h("button", {"aria-selected": String(group === k),
       onclick: () => { if (artHeld) { artHeld = false; return; } go(k); }}, label);
-    if (k === "system") holdToOpen(b);        // hidden way in on a touch screen: hold the System tab 3 seconds
+    if (k === "system") holdToOpen(b);
     return b;
   }));
   const cur = curTab();
@@ -401,13 +402,13 @@ function show() {
 }
 async function refresh() { A = await api("/api/admin/state"); }
 
-/* ---------- Art maker (hidden screen: Ctrl+Shift+Alt+S, or hold the System tab for 3 seconds) ----------
+/* ---------- Art maker ----------
    Makes backgrounds, event frames, stickers and companions with the AI service saved in AI Photo Fun.
    Nothing is spent before the confirm button, and nothing is saved before Keep. */
 let ART = null, artOpen = false, artHeld = false, artKind = "background", artConfirm = false, artTimer = null, artSig = "";
 const artPick = new Set(), artEdits = {}, artNames = {}, artThumbs = new Map();
 const artKey = it => it.kind + ":" + it.name;
-function openArt() { if (!A) return; artOpen = true; artConfirm = false; go("maint", "art"); }
+function openArt() { if (!A) return; if (dirty) { leaving = () => openArt(); bar(); return; } superGate(); }
 document.addEventListener("keydown", e => {
   if (e.ctrlKey && e.shiftKey && e.altKey && (e.code === "KeyS" || String(e.key).toLowerCase() === "s")) { e.preventDefault(); openArt(); }
 });
@@ -482,7 +483,7 @@ function renderArt() {
       h("div", {class: "shrink"}, h("button", {class: "ghost", onclick: () => run(async () => {
         const v = rate.get(); if (!(v >= 0 && v <= 500)) throw new Error("Pesos per picture: 0 to 500");
         A = await api("/api/admin/settings", {art_php_each: v}); ART = await api("/api/admin/art/state", {}); renderArt(); }, "Rate saved")}, "Save rate"))),
-    h("p", {class: "hint"}, "The estimate uses AI Photo Fun's exchange rate (" + ART.usd_php + " pesos per US dollar). Spent this session: about " + peso(ART.status.spent_php) + "."),
+    h("p", {class: "hint"}, "The estimate uses the exchange rate on the AI cost tab (" + ART.usd_php + " pesos per US dollar). Spent this session: about " + peso(ART.status.spent_php) + "."),
     artConfirm && n ? h("div", {class: "warn"},
       h("p", {}, "Make " + n + " picture" + (n === 1 ? "" : "s") + (mock || each == null ? "" : " for about " + peso(total)) + (mock ? "? Test pictures are free." : "? This uses your API key and cannot be undone.")),
       h("div", {style: "display:flex;gap:8px"}, h("button", {class: "primary", onclick: go}, "Yes, make them"),
@@ -762,7 +763,7 @@ function bgControls(st, part) {
       h("p", {class: "hint"}, "How the person is cut out (cut-out program or green screen) is set in the Cut-out and blending tab.")),
     card("Backgrounds the customer can pick",
       h("p", {class: "hint"}, "The customer taps Background, picks one (your pictures, or a plain color), and sees it live. Nothing is saved. Check = customers can pick it. "
-        + (bg.own.length ? "" : "No pictures of yours yet: add some below, or make them with the Art maker (hidden screen, Ctrl+Shift+Alt+S).")),
+        + (bg.own.length ? "" : "No pictures of yours yet: add some below.")),
       tiles.el, nameBox.el,
       importButtons("background", nameBox, 1280, 960),
       h("p", {class: "hint"}, "Browse a folder adds every PNG / JPG in it (up to 40), named after each file.")));
@@ -782,7 +783,7 @@ function frameControls(st) {
     h("div", {class: "grp"}, "Event frames"),
     h("p", {class: "hint"}, "A frame is laid over each photo of the strip. The customer sees it live while posing. Sticker sheets have no frame. "
       + (pf.own.length ? "Check = customers can pick it. The frame chosen above is always used for new strips, even when it is unchecked here."
-        : "No frames of yours yet, so customers do not see the Frame button. Add PNG frames below, or make them with the Art maker (hidden screen, Ctrl+Shift+Alt+S).")),
+        : "No frames of yours yet, so customers do not see the Frame button. Add PNG frames below.")),
     start.el, text.el, pick.el,
     tiles.el, nameBox.el,
     importButtons("pframe", nameBox, 1400, 1400),
@@ -802,7 +803,7 @@ function coverControls(st) {
     h("p", {class: "hint"}, "The \"Magazine cover\" layout puts the customer on the cover of a magazine: one portrait photo with your cover's masthead and cover lines on top. "
       + "The customer sees the cover live while posing and can change it. A random cover is used first. "
       + (cv.own.length ? "Check = customers can pick it."
-        : "No covers yet, so customers do not see the Magazine cover layout. Make them with the Art maker (hidden screen, Ctrl+Shift+Alt+S, Magazine covers tab), or add your own PNG below.")),
+        : "No covers yet, so customers do not see the Magazine cover layout. Add your own PNG below.")),
     studio.el,
     h("p", {class: "hint"}, "Like a real magazine shoot: the booth cuts the person out, puts them on one plain colour picked to suit each cover, "
       + "and lays the head over the magazine name. It is skipped when the customer picks a background. "
@@ -849,7 +850,7 @@ function stripsView() {
 
 /* ---------- Online or offline pictures (photo strip and magazine cover) ----------
    Offline: the booth's own backgrounds, frames and covers. Online: the AI makes the whole picture, paid with the
-   client's own API key (Online AI > AI Photo Fun) or with credits bought from the booth seller (hidden Credit setup). */
+   client's own API key (Online AI > AI Photo Fun) or with credits bought from the booth seller. */
 function bigChoice(name, value, opts) {
   const box = h("div", {style: "display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin:8px 0"});
   const inputs = opts.map(([v, title, text]) => {
@@ -871,14 +872,14 @@ function picturesView() {
     ["online", "Online (AI makes the picture)", "The AI redraws the whole picture from the camera photo, so the light and sharpness match and nothing looks pasted. Needs internet. Each photo costs money."]]);
   const pay = bigChoice("picpay", st.online_pay, [
     ["own_key", "The client's own API key", "Uses the AI service, model and key saved in Online AI > AI Photo Fun. The client pays the AI service directly."],
-    ["credits", "Credits bought from the booth seller", "The booth sends the photo to the seller's credit server, which makes the picture with the seller's key. One credit per photo. Set up in the hidden Credit setup screen."]]);
+    ["credits", "Credits bought from the booth seller", "The booth sends the photo to the seller's credit server, which makes the picture with the seller's key. One credit per photo. Your booth supplier sets it up."]]);
   const status = h("div", {class: o.usable ? "okline" : "warn", style: "margin:8px 0"},
     o.usable ? "Online pictures work right now." : (o.why || ""));
   const payInfo = h("div", {class: "hint"});
   const paintPay = () => {
     const credits = pay.get() === "credits";
     payInfo.replaceChildren(credits
-      ? h("span", {}, o.has_token ? "Booth code saved (ends in " + o.token_end + ")." + (o.credits != null ? " Credits left (last check): " + o.credits + "." : "") : "No booth code saved yet. Open the hidden Credit setup screen (Ctrl+Shift+Alt+S, or hold System 3 seconds).")
+      ? h("span", {}, o.has_token ? "Booth code saved (ends in " + o.token_end + ")." + (o.credits != null ? " Credits left (last check): " + o.credits + "." : "") : "No booth code saved yet. Ask your booth supplier to set it up.")
       : h("span", {}, "Service: " + o.provider + ". " + (o.has_key ? "Key saved." : "No key saved yet: save it in Online AI > AI Photo Fun.") + " " + o.price + " A strip of 4 photos: " + o.price4.replace(/^About /, "about ")));
   };
   pay.on(paintPay); paintPay();
@@ -993,36 +994,126 @@ function videoView() {
   return {el, save};
 }
 
-/* ---------- Smart roast credit meter (like a prepaid load / electric bill) ---------- */
-function peso(x) { return "\u20b1" + (Math.round(x * 100) / 100).toLocaleString("en-PH", {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
-/* Real AI cost: counted from the token numbers the AI service sends back with each answer (aispend.py). */
-function roastCostLine() {
-  const sp = (A.aifun || {}).spend;
-  if (!sp || !sp.roast_month) return "";
-  const t = sp.roast_today, m = sp.roast_month;
-  const each = x => x.php_per_call == null ? "" : ", about " + peso(x.php_per_call) + " per check";
-  return h("p", {}, "Smart roast cost: " + peso(t.php) + " today (" + t.calls + " check(s)" + each(t) + "), " + peso(m.php) + " in " + sp.month_name + " (" + m.calls + " check(s)" + each(m) + "). Worked out from the tokens the AI service sends back and the prices on the Roast balance tab.");
+/* ---------- AI expense: the booth's prepaid AI load. The supplier loads it on the supplier screen; every AI picture
+   and Smart roast check made by the booth is taken from it. The client sees the balance only. ---------- */
+function peso(x) { return "₱" + (Math.round(x * 100) / 100).toLocaleString("en-PH", {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
+function loadBar(w) {
+  const last = (w.loads || []).map(x => x.php || x.set || 0).find(x => x > 0) || 0;
+  const pct = last > 0 ? Math.max(0, Math.min(100, Math.round(w.balance_php / last * 100))) : (w.balance_php > 0 ? 100 : 0);
+  const colour = w.empty || w.low ? "var(--bad)" : "var(--ok)";
+  return h("div", {style: "text-align:center;padding:6px 0"},
+    h("div", {class: "hint"}, "AI load left"),
+    h("div", {style: "font-size:44px;font-weight:800;color:" + colour}, peso(Math.max(0, w.balance_php))),
+    h("div", {style: "height:14px;border-radius:8px;background:var(--chip);overflow:hidden;max-width:420px;margin:6px auto"},
+      h("div", {style: "height:100%;width:" + pct + "%;background:" + colour})),
+    w.pictures_left != null ? h("div", {class: "hint"}, "About " + w.pictures_left.toLocaleString() + " AI pictures left") : "");
+}
+function loadWarn(w) {
+  if (w.empty) return h("p", {class: "bad"}, w.stop_when_empty
+    ? "The AI load is used up, so AI Photo Fun, online strip looks and Smart roast are paused. Receipts and photo strips without AI still work. Ask your booth supplier to add load."
+    : "The AI load is used up. Ask your booth supplier to add load.");
+  if (w.low) return h("p", {class: "bad"}, "The AI load is running low. Ask your booth supplier to add load soon.");
+  return "";
+}
+function walletView() {
+  const w = A.wallet;
+  if (!w) return card("AI expense", h("p", {class: "hint"}, "The AI load is not available on this booth."));
+  if (!w.on) return card("AI expense", h("p", {class: "hint"}, "No AI load is set up on this booth yet. Your booth supplier loads it."));
+  const loads = w.loads || [];
+  return h("div", {},
+    card("AI expense", loadBar(w), loadWarn(w),
+      h("p", {class: "hint"}, "Every AI picture (AI Photo Fun, online strip looks, tests) and every Smart roast check is taken from this load when it is made. Receipts and photo strips without AI do not use it.")),
+    card("Loads",
+      loads.length ? h("table", {class: "tbl"}, h("tr", {}, h("th", {}, "When"), h("th", {}, "Load")),
+        ...loads.map(x => h("tr", {}, h("td", {}, x.at), h("td", {}, x.php != null ? "+" + peso(x.php) : "Set to " + peso(x.set)))))
+        : h("p", {class: "hint"}, "No loads yet.")));
 }
 
-function aiCostView() {
-  const v = (A.aifun || {}).spend;
-  if (!v) return card("Real AI cost", h("p", {class: "hint"}, "The cost history is not available on this booth."));
+/* ---------- supplier's screen: a second PIN, then AI cost, AI load and the maintenance tools ---------- */
+let SUPER = "", SC = null, scBusy = false;
+function superGone() { SUPER = ""; SC = null; artOpen = false; }
+async function superApi(path, body) {
+  try { return await api("/api/admin/super/" + path, body); }
+  catch (e) { if (String(e.message).includes("supplier PIN needed")) { superGone(); go("shop"); } throw e; }
+}
+function superOpen() { artOpen = true; artConfirm = false; SC = null; go("maint"); }
+async function superGate() {
+  let st = null;
+  if (!(await run(async () => { st = await superApi("status", {}); }))) return;
+  if (st.ok) { superOpen(); return; }
+  const mk = label => h("input", {type: "password", inputmode: "none", "data-nokb": "1", "data-nodirty": "1", maxlength: 12, autocomplete: "off", "aria-label": label});
+  const pin = mk("Supplier PIN"), pin2 = mk("Repeat supplier PIN");
+  let cur = pin;
+  pin.addEventListener("focus", () => { cur = pin; });
+  pin2.addEventListener("focus", () => { cur = pin2; });
+  const key = (label, fn, cls) => h("button", {type: "button", class: "key " + (cls || ""), onclick: fn}, label);
+  const pad = h("div", {class: "pad"},
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => key(String(n), () => { if (cur.value.length < 12) cur.value += n; })),
+    key("Clear", () => { cur.value = ""; }, "fn"),
+    key("0", () => { if (cur.value.length < 12) cur.value += "0"; }),
+    key("⌫", () => { cur.value = cur.value.slice(0, -1); }, "fn"));
+  const enter = () => run(async () => {
+    if (!st.has_pin) {
+      if (pin.value !== pin2.value) throw new Error("PINs do not match");
+      SUPER = (await superApi("setpin", {new: pin.value})).token;
+    } else SUPER = (await superApi("login", {pin: pin.value})).token;
+    pin.value = pin2.value = "";
+    superOpen();
+  });
+  [pin, pin2].forEach(i => i.addEventListener("keydown", e => { if (e.key === "Enter") enter(); }));
+  curSave = null; dirty = false; leaving = null; bar();
+  $("view").replaceChildren(h("div", {class: "single"}, h("div", {class: "card", id: "login"},
+    h("h2", {}, st.has_pin ? "Supplier PIN" : "Make a supplier PIN"),
+    st.has_pin ? "" : h("p", {class: "hint"}, "6 to 12 digits, different from the admin PIN. It protects the AI load, the AI cost and the maintenance tools."),
+    pin, st.has_pin ? "" : h("div", {style: "margin-top:8px"}, pin2), pad,
+    h("div", {style: "margin-top:12px;display:flex;gap:8px"}, h("button", {class: "primary", onclick: enter}, st.has_pin ? "Open" : "Save PIN and open"),
+      h("button", {class: "ghost", onclick: () => show()}, "Cancel")))));
+  pin.focus();
+}
+function superData(build) {
+  if (SC) return build(SC);
+  if (!scBusy) {
+    scBusy = true;
+    superApi("cost", {}).then(d => { SC = d; }).catch(e => toast(e.message, "bad")).finally(() => { scBusy = false; if (SC) show(); });
+  }
+  return h("div", {class: "single"}, "Loading…");
+}
+
+/* Real AI cost: counted from the token numbers the AI service sends back with each answer (aispend.py). */
+function aiCostView() { return superData(aiCostBuild); }
+function aiCostBuild(S) {
+  const v = S.spend;
   const n = x => Number(x || 0).toLocaleString("en-US");
-  const each = t => t.php_each == null ? "\u2014" : peso(t.php_each);
+  const each = t => t.php_each == null ? "—" : peso(t.php_each);
   const noPic = v.no_picture_kinds || [];
   const roastPart = t => t && t.calls ? " + " + t.calls + " Smart roast check(s)" : "";
-  const kindEach = (k, t) => noPic.includes(k) ? (t.php_per_call == null ? "\u2014" : peso(t.php_per_call) + " per check") : each(t);
+  const kindEach = (k, t) => noPic.includes(k) ? (t.php_per_call == null ? "—" : peso(t.php_per_call) + " per check") : each(t);
   const kinds = v.kinds || {};
   const byKind = Object.entries(v.month_by_kind || {});
   const recent = v.recent || [];
   const stat = (big, small) => h("div", {class: "stat"}, h("b", {}, big), small);
   const clear = h("button", {class: "ghost", onclick: () => {
-    if (!confirm("Start the cost history again? The totals and the list below are cleared. Nothing else changes.")) return;
-    run(async () => { A = await api("/api/admin/aifun/spend_clear", {}); show(); }, "Cost history cleared");
+    if (!confirm("Start the cost history again? The totals and the list below are cleared. The AI load stays as it is.")) return;
+    run(async () => { SC = await superApi("spend_clear", {}); show(); }, "Cost history cleared");
   }}, "Start the cost history again");
-  return h("div", {},
+  // exchange rate and Smart roast prices (saved with the Save bar)
+  const rate = h("input", {type: "text", inputmode: "decimal", value: String(S.usd_php), style: "max-width:100px"});
+  const priceInputs = {};
+  const rows = (S.providers || []).map(([p, label]) => {
+    const pr = (S.prices || {})[p] || [0, 0];
+    const a = h("input", {type: "text", inputmode: "decimal", value: String(pr[0]), style: "max-width:90px"});
+    const b = h("input", {type: "text", inputmode: "decimal", value: String(pr[1]), style: "max-width:90px"});
+    priceInputs[p] = [a, b];
+    const t = (S.tokens || {})[p] || [0, 0];
+    return h("tr", {}, h("td", {}, label), h("td", {}, n(t[0]) + " in / " + n(t[1]) + " out"), h("td", {}, a), h("td", {}, b));
+  });
+  const num = (el, what) => { const x = parseFloat(String(el.value).replace(",", ".")); if (!(x >= 0)) throw new Error(what + ": type a number"); return x; };
+  const save = () => run(async () => {
+    const prices = {}; for (const p in priceInputs) prices[p] = [num(priceInputs[p][0], "Price"), num(priceInputs[p][1], "Price")];
+    SC = await superApi("prices", {usd_php: num(rate, "Exchange rate"), prices}); A = await api("/api/admin/state"); show(); }, "Saved");
+  const el = h("div", {},
     card("What the AI really cost",
-      h("p", {class: "hint"}, "Counted from the token numbers Google or OpenAI sends back with every answer, at their list prices (read " + v.rates_read_on + ") and your rate of " + v.usd_php + " pesos per US dollar (AI Photo Fun tab). Thinking tokens and the customer's photo are counted too: that is why a picture costs a bit more than the price list says. Smart roast (the receipt jokes) is a text answer, priced with the service prices on the Roast balance tab, and is left out of the average per picture. A call the service refused (for example 429, quota used up) is not billed and is not listed. An answer that came back without a picture is billed by Google, so it is listed."),
+      h("p", {class: "hint"}, "Counted from the token numbers Google or OpenAI sends back with every answer, at their list prices (read " + v.rates_read_on + ") and your rate of " + v.usd_php + " pesos per US dollar (below). Thinking tokens and the customer's photo are counted too: that is why a picture costs a bit more than the price list says. Smart roast (the receipt jokes) is a text answer, priced with the Smart roast prices below, and is left out of the average per picture. A call the service refused (for example 429, quota used up) is not billed and is not listed. An answer that came back without a picture is billed by Google, so it is listed."),
       stat(peso(v.today.php), "today, " + v.today.pictures + " picture(s)" + roastPart(v.roast_today)),
       stat(peso(v.month.php), v.month_name + ", " + v.month.pictures + " picture(s)" + roastPart(v.roast_month)),
       stat(each(v.month), "average per picture this month"),
@@ -1041,47 +1132,53 @@ function aiCostView() {
           h("td", {}, n(e.in_text + e.in_image)), h("td", {}, n(e.out_text)), h("td", {}, n(e.out_image)),
           h("td", {}, e.php == null ? "price unknown" : peso(e.php)))))
         : h("p", {class: "hint"}, "No paid AI calls yet. The test picture service is free and is not listed."),
-      h("div", {class: "ctrl"}, clear)));
+      h("div", {class: "ctrl"}, clear)),
+    card("Exchange rate and Smart roast prices",
+      h("div", {class: "ctrl"}, h("label", {}, "Pesos per US dollar "), rate),
+      h("p", {class: "hint"}, "Used for every cost above and for what the AI load is charged. Set today's rate."),
+      h("table", {style: "width:100%;font-size:14px"}, h("tr", {}, h("th", {}, "Smart roast service"), h("th", {}, "Tokens used"), h("th", {}, "USD / 1M in"), h("th", {}, "USD / 1M out")), ...rows),
+      h("p", {class: "hint"}, "Starting prices (checked Dec 2026, USD per 1M tokens): Claude Haiku 5.5 0.10 in / 0.50 out; GPT-6.1 Terra 1.00 / 5.00; DeepSeek Flash 0.44 / 1.32 at peak hours (half off-peak). Edit when a service changes its prices.")));
+  return {el, save};
 }
 
-function meterView() {
-  const v = A.vision || {}, m = v.meter;
-  if (!m) return card("Smart roast balance (estimate)", h("p", {class: "hint"}, "The balance meter is not available on this booth."));
-  const labels = Object.fromEntries((v.providers || []).map(p => [p[0], p[1]]));
-  const pct = m.set ? Math.max(0, Math.min(100, Math.round(m.left_php / m.topup_php * 100))) : 0;
-  const low = m.set && pct <= 20, empty = m.set && m.left_php <= 0;
-  const colour = empty || low ? "var(--bad)" : "var(--ok)";
-  const amt = h("input", {type: "text", inputmode: "decimal", placeholder: "e.g. 100", style: "max-width:140px", "data-nodirty": "1", "aria-label": "Credit loaded in pesos"});
-  const rate = h("input", {type: "text", inputmode: "decimal", value: String(m.usd_php), style: "max-width:100px"});
-  const priceInputs = {};
-  const rows = ["anthropic", "openai", "deepseek"].map(p => {
-    const a = h("input", {type: "text", inputmode: "decimal", value: String(m.prices[p][0]), style: "max-width:90px"});
-    const b = h("input", {type: "text", inputmode: "decimal", value: String(m.prices[p][1]), style: "max-width:90px"});
-    priceInputs[p] = [a, b];
-    const t = (m.tokens || {})[p] || [0, 0];
-    return h("tr", {}, h("td", {}, labels[p] || p), h("td", {}, t[0] + " in / " + t[1] + " out"), h("td", {}, a), h("td", {}, b));
-  });
-  const num = (el, what) => { const x = parseFloat(String(el.value).replace(",", ".")); if (!(x >= 0)) throw new Error(what + ": type a number"); return x; };
+/* AI load: what the supplier sells to the client. Real cost x price multiplier is taken from it. */
+function aiLoadView() { return superData(aiLoadBuild); }
+function aiLoadBuild(S) {
+  const w = S.wallet;
+  const amt = h("input", {type: "text", inputmode: "decimal", placeholder: "e.g. 500", style: "max-width:140px", "data-nodirty": "1", "aria-label": "Load to add in pesos"});
+  const fix = h("input", {type: "text", inputmode: "decimal", placeholder: "e.g. 250", style: "max-width:140px", "data-nodirty": "1", "aria-label": "Exact balance in pesos"});
+  const money = (el, what) => { const x = parseFloat(String(el.value).replace(/,/g, "")); if (!(x >= 0)) throw new Error(what + ": type a number"); return x; };
+  const markup = fText("Price multiplier: what the load is charged for each AI use (1 = the real cost, 1.5 = real cost plus half)", String(w.markup), {max: 6});
+  const stop = fChk("Pause the AI when the load is used up (recommended)", w.stop_when_empty);
+  const onBox = fChk("Use the AI load on this booth", w.on);
+  const loads = w.loads || [];
+  const stat = (big, small) => h("div", {class: "stat"}, h("b", {}, big), small);
   const save = () => run(async () => {
-    const prices = {}; for (const p in priceInputs) prices[p] = [num(priceInputs[p][0], "Price"), num(priceInputs[p][1], "Price")];
-    A = await api("/api/admin/vision/meter", {usd_php: num(rate, "Exchange rate"), prices}); show(); }, "Saved");
-  const el = card("Smart roast balance (estimate)",
-    h("div", {style: "text-align:center;padding:6px 0"},
-      h("div", {class: "hint"}, m.set ? "Remaining credit for the online jokes" : "No credit loaded yet"),
-      h("div", {style: "font-size:44px;font-weight:800;color:" + colour}, m.set ? peso(Math.max(0, m.left_php)) : "\u2014"),
-      m.set ? h("div", {style: "height:14px;border-radius:8px;background:var(--chip);overflow:hidden;max-width:420px;margin:6px auto"},
-        h("div", {style: "height:100%;width:" + pct + "%;background:" + colour})) : "",
-      m.set ? h("div", {class: "hint"}, "Used " + peso(m.spent_php) + " of " + peso(m.topup_php) + " | about " + m.checks_left.toLocaleString() + " online checks left" + (m.since ? " | since " + m.since : ""))
-            : h("div", {class: "hint"}, "Type how much credit you loaded into the AI service, then press Load credit.")),
-    empty ? h("p", {class: "bad"}, "The estimated credit is used up. Load more credit in the AI service, or it may start refusing checks (receipts then print with the normal jokes).") :
-      low ? h("p", {class: "bad"}, "Credit is running low. Load more soon.") : "",
-    h("div", {class: "ctrl"}, amt, h("button", {class: "primary", onclick: () => run(async () => {
-        A = await api("/api/admin/vision/meter", {topup_php: num(amt, "Amount")}); show(); }, "Credit loaded; the counter starts again from zero")}, "Load credit (new bill)")),
-    h("p", {class: "hint"}, "This is only an estimate from token counts and the prices below. The AI service's own dashboard is the real balance. Loading credit here does not charge anything; it only restarts this counter."),
-    h("details", {}, h("summary", {}, "Prices and exchange rate (edit when the service changes its prices, then press Save)"),
-      h("div", {class: "ctrl"}, h("label", {}, "Pesos per US dollar "), rate),
-      h("table", {style: "width:100%;font-size:14px"}, h("tr", {}, h("th", {}, "Service"), h("th", {}, "Tokens used"), h("th", {}, "USD / 1M in"), h("th", {}, "USD / 1M out")), ...rows),
-      h("p", {class: "hint"}, "Starting prices (checked Dec 2026, USD per 1M tokens): Claude Haiku 5.5 0.10 in / 0.50 out; GPT-6.1 Terra 1.00 / 5.00 (GPT-5 mini was shut down by OpenAI on Dec 11, 2026); DeepSeek Flash 0.44 / 1.32 at peak hours (half off-peak). The exchange rate is a placeholder: set today's rate.")));
+    const m = parseFloat(String(markup.get()).replace(",", "."));
+    if (!(m >= 0.1 && m <= 100)) throw new Error("Price multiplier must be 0.1 to 100");
+    SC = await superApi("wallet", {markup: m, stop_when_empty: stop.get(), on: onBox.get()}); A = await api("/api/admin/state"); show(); }, "Saved");
+  const el = h("div", {},
+    card("AI load", w.on ? loadBar(w) : h("p", {class: "hint"}, "The AI load is off: nothing is taken and nothing is paused. Add load below to turn it on."),
+      w.on ? loadWarn(w) : "",
+      w.on ? h("div", {}, stat(peso(w.loaded_php), "loaded since " + (w.since || "the start")), stat(peso(w.used_php), "taken by " + w.charges.toLocaleString() + " AI use(s)"),
+        stat(w.php_each == null ? "—" : peso(w.php_each), "charged per AI picture (average)")) : "",
+      h("div", {class: "ctrl"}, amt, h("button", {class: "primary", onclick: () => run(async () => {
+        const x = money(amt, "Load");
+        if (!(x > 0)) throw new Error("Load: type an amount more than 0");
+        if (!confirm("Add " + peso(x) + " to the AI load?")) return;
+        SC = await superApi("wallet", {load_php: x}); A = await api("/api/admin/state"); show(); }, "Load added")}, "Add load")),
+      h("details", {}, h("summary", {}, "Correct the balance to an exact amount"),
+        h("div", {class: "ctrl"}, fix, h("button", {class: "ghost", onclick: () => run(async () => {
+          const x = money(fix, "Balance");
+          if (!confirm("Set the AI load to exactly " + peso(x) + "?")) return;
+          SC = await superApi("wallet", {set_php: x}); A = await api("/api/admin/state"); show(); }, "Balance set")}, "Set balance"))),
+      h("p", {class: "hint"}, "Each paid AI answer is taken from the load at its real cost (AI cost tab) times the price multiplier. Pictures you make with the Art maker are not taken. The client's AI expense tab shows only the balance, the loads and about how many AI pictures are left.")),
+    card("Load settings", markup.el, stop.el, onBox.el,
+      h("p", {class: "hint"}, "When the load is used up and pausing is on, the booth stops asking the AI: AI Photo Fun hides, online strips use the booth's own look and Smart roast prints the normal jokes. A picture already being made still finishes, so the balance can go a little below zero.")),
+    card("Load history",
+      loads.length ? h("table", {class: "tbl"}, h("tr", {}, h("th", {}, "When"), h("th", {}, "Load"), h("th", {}, "Balance after")),
+        ...loads.map(x => h("tr", {}, h("td", {}, x.at), h("td", {}, x.php != null ? "+" + peso(x.php) : "Set to " + peso(x.set)), h("td", {}, peso(x.after || 0)))))
+        : h("p", {class: "hint"}, "No loads yet.")));
   return {el, save};
 }
 
@@ -1245,7 +1342,7 @@ function stickersView() {
   const el = h("div", {},
     card("Stickers", soloComp.el, stkMax.el, stkLook.el, stkNames.el),
     card("Your stickers",
-      h("p", {class: "hint"}, "Stickers are your own pictures: your artwork or mascot, pictures you have the right to use, or art made with the Art maker (hidden screen, Ctrl+Shift+Alt+S). Best: PNG with a see-through background; a plain background is removed. Photos of celebrities or cartoon characters you do not own can cause trouble when you sell or advertise the booth."),
+      h("p", {class: "hint"}, "Stickers are your own pictures: your artwork or mascot, pictures you have the right to use. Best: PNG with a see-through background; a plain background is removed. Photos of celebrities or cartoon characters you do not own can cause trouble when you sell or advertise the booth."),
       A.companions.own.length ? h("label", {class: "f"}, "Available stickers (check = customers can get it)")
         : h("p", {class: "hint"}, "No stickers yet, so customers do not see the Sticker button. Add some below."), grid,
       compName.el, importButtons("companion", compName, 480, 720),
@@ -1388,8 +1485,7 @@ function robotView() {
     st.robot_buddy ? h("p", {class: "hint"}, "With the robot buddy on, two lines inviting solo customers are added to the built-in list.") : "",
     h("label", {class: "f"}, "What the robot buddy says during the countdown of a solo photo"), blines,
     h("div", {class: "ctrl"},
-      h("button", {class: "ghost", onclick: () => { lines.value = R.greet.join("\n"); blines.value = R.buddy.join("\n"); markDirty(); }}, "Back to the built-in lines")),
-    h("p", {class: "hint"}, "To see the face without waiting for a customer: hidden screen (Ctrl+Shift+Alt+S) > Robot face."))); 
+      h("button", {class: "ghost", onclick: () => { lines.value = R.greet.join("\n"); blines.value = R.buddy.join("\n"); markDirty(); }}, "Back to the built-in lines"))));
   return {el, save};
 }
 
@@ -1505,10 +1601,9 @@ function smartRoastView() {
     h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: () => { prompt.value = dflt; markDirty(); }}, "Use the built-in text"))),
     card("Test and recent checks",
     h("p", {class: "hint"}, "Online checks today: " + v.calls_today + " | Tokens used since the booth started: " + (v.tokens_in || 0) + " in, " + (v.tokens_out || 0) + " out"),
-    roastCostLine(),
     v.last_error ? h("p", {class: "bad"}, "Last problem: " + v.last_error) : "",
     h("div", {class: "grp"}, "Recent online checks (kept until the booth restarts; no photos)"),
-    (v.log && v.log.length) ? h("ul", {}, v.log.map(e => h("li", {}, `${e.at} | ${e.ok ? "worked" : "FAILED"} | ${e.seconds}s | ${e.tin || 0} in/${e.tout || 0} out | ` + (e.php != null ? peso(e.php) + " | " : "") + (e.ok ? e.lines.join(" / ") : e.error)))) : h("p", {class: "hint"}, "No checks yet. After a customer prints, the result shows here."),
+    (v.log && v.log.length) ? h("ul", {}, v.log.map(e => h("li", {}, `${e.at} | ${e.ok ? "worked" : "FAILED"} | ${e.seconds}s | ${e.tin || 0} in/${e.tout || 0} out | ` + (e.ok ? e.lines.join(" / ") : e.error)))) : h("p", {class: "hint"}, "No checks yet. After a customer prints, the result shows here."),
     h("div", {class: "ctrl"},
       h("button", {class: "ghost", onclick: () => run(async () => {
         await saveRoast(); dirty = false; bar();
@@ -1517,7 +1612,7 @@ function smartRoastView() {
         const r = await api("/api/admin/vision/test", {});
         out.replaceChildren(r.lines.length ? h("ul", {}, r.lines.map(t => h("li", {}, t))) : h("p", {class: "bad"}, "No lines: " + (r.error || "nothing came back")),
           r.note ? h("p", {class: "bad"}, "Note: " + r.note) : "",
-          h("p", {class: "hint"}, (r.model ? "Model: " + r.model + " | " : "") + "Tokens: " + (r.tokens_in || 0) + " in, " + (r.tokens_out || 0) + " out" + (r.php != null ? " | Cost: " + peso(r.php) : "")));
+          h("p", {class: "hint"}, (r.model ? "Model: " + r.model + " | " : "") + "Tokens: " + (r.tokens_in || 0) + " in, " + (r.tokens_out || 0) + " out"));
         A = await api("/api/admin/state");
       })}, "Save and test with the sample picture")),
     out));
@@ -1547,19 +1642,17 @@ function aifunView(part) {
   const gm = v.gemini_models || [];
   const peso = x => x == null ? "" : "\u20B1" + Number(x).toFixed(2);
   const gemCur = gm.some(m => m.id === st.aifun_model) ? st.aifun_model : (st.aifun_model && st.aifun_provider === "gemini" ? "other" : "gemini-3.1-flash-image");
-  const gemModel = fSel("Gemini picture model (price per picture at your exchange rate)", gemCur,
-    gm.map(m => [m.id, m.label + ": " + m.sizes.map(z => (m.sizes.length > 1 ? (z === "512" ? "0.5K " : z + " ") : "") + peso(m.php[z])).join(" or ")]).concat([["other", "Other (type the model name below)"]]));
+  const gemModel = fSel("Gemini picture model", gemCur,
+    gm.map(m => [m.id, m.label]).concat([["other", "Other (type the model name below)"]]));
   const gemSize = fSel("Picture size (Gemini 3.1 Flash Image only)", st.aifun_gemini_size, [["512", "0.5K (cheaper, enough for a receipt print)"], ["1K", "1K (sharper on a phone)"]]);
-  const rate = fText("Pesos per US dollar (only for the prices shown here)", String(st.aifun_usd_php), {max: 10});
   const om = v.openai_models || [], usable = v.openai_usable || [], retired = v.openai_retired || [];
   const oaIds = om.map(m => m.id).concat(usable.filter(id => !om.some(m => m.id === id)));
   const oaCur = st.aifun_provider === "openai" && st.aifun_model && !retired.includes(st.aifun_model)
     ? (oaIds.includes(st.aifun_model) ? st.aifun_model : "other") : (v.openai_using || "gpt-image-2.5-sunburst");
   const oaLabel = id => {
-    const m = om.find(x => x.id === id), q = quality.get();
-    const price = m && m.php && m.php[q] != null ? "about " + peso(m.php[q]) + " per picture at " + q + " quality (estimate)" : "price per picture not published, see your OpenAI usage page";
+    const m = om.find(x => x.id === id);
     const can = usable.length ? (usable.includes(id) ? "your key can use it" : "NOT available to your key") : "";
-    return (m ? m.label : id) + ": " + price + (can ? " | " + can : "");
+    return (m ? m.label : id) + (can ? " | " + can : "");
   };
   const oaModel = fSel("OpenAI picture model", oaCur, oaIds.map(id => [id, id]).concat([["other", "Other (type the model name below)"]]));
   const oaRelabel = () => { [...oaModel.sel.options].forEach(o => { if (o.value !== "other") o.textContent = oaLabel(o.value); }); };
@@ -1653,11 +1746,10 @@ function aifunView(part) {
   const out = h("div", {id: "aifunOut"});
   const pickedModel = () => prov.get() === "mock" ? "" : prov.get() === "gemini" ? (gemModel.get() === "other" ? model.get().trim() : gemModel.get())
     : prov.get() === "openai" ? (oaModel.get() === "other" ? model.get().trim() : oaModel.get()) : model.get().trim();
-  const compareCost = () => gm.reduce((a, m) => a + Number(m.php[m.sizes.includes(gemSize.get()) ? gemSize.get() : m.sizes[m.sizes.length - 1]] || 0), 0);
   const save = async () => {
     if (key.get().trim() && prov.get() !== "mock") { A = await api("/api/admin/aifun/key", {key: key.get().trim(), provider: prov.get()}); }
     A = await api("/api/admin/settings", {aifun_enabled: on.get(), aifun_offline: offline.get(), aifun_provider: prov.get(),
-      aifun_model: pickedModel(), aifun_gemini_size: gemSize.get(), aifun_usd_php: Number(rate.get()), aifun_quality: quality.get(), aifun_timeout: wait.get(), aifun_daily_limit: limit.get(), aifun_min_brightness: minBright.get(), aifun_min_detail: minDetail.get(),
+      aifun_model: pickedModel(), aifun_gemini_size: gemSize.get(), aifun_quality: quality.get(), aifun_timeout: wait.get(), aifun_daily_limit: limit.get(), aifun_min_brightness: minBright.get(), aifun_min_detail: minDetail.get(),
       aifun_pick: pickHow.get(), aifun_own_idea: ownIdea.get(), aifun_looks: same(looksBox, d.looks),
       aifun_scenes: same(scenes, d.scenes), aifun_characters: same(chars, d.characters), aifun_props: same(props, d.props), aifun_char_props: cpSave(),
       aifun_style: same(style, d.style), aifun_consent: consent.get(), aifun_consent_text: same(ctext, cdef)});
@@ -1665,7 +1757,7 @@ function aifunView(part) {
   };
   const compareBtn = h("button", {class: "ghost", onclick: () => {
     const real = prov.get() !== "mock";
-    if (real && !confirm("This makes 3 pictures, one with each Gemini model, about " + peso(compareCost()) + " in total, billed to your Google key. Continue?")) return;
+    if (real && !confirm("This makes 3 real pictures, one with each Gemini model. Each one is paid like a customer's AI picture. Continue?")) return;
     run(async () => {
       await save(); dirty = false; bar();
       const o = $("aifunOut");
@@ -1676,7 +1768,7 @@ function aifunView(part) {
         h("div", {style: "display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start"}, r.sent_b64 ? h("figure", {style: "margin:0;flex:0 1 200px;max-width:220px"}, h("img", {src: "data:image/png;base64," + r.sent_b64, alt: "Photo sent to the AI", style: "width:100%;border:1px solid var(--line);border-radius:8px"}), h("figcaption", {}, h("b", {}, "Photo sent to the AI"), h("br"), "The AI should keep these people.")) : "", ...r.results.map(x => h("figure", {style: "margin:0;flex:1 1 220px;max-width:320px"},
           x.png_b64 ? h("img", {src: "data:image/png;base64," + x.png_b64, alt: x.label, style: "width:100%;border:1px solid var(--line);border-radius:8px"})
                     : h("p", {class: "bad"}, "No picture: " + (x.error || "nothing came back")),
-          h("figcaption", {}, h("b", {}, x.label), h("br"), (x.size || "") + " | " + (x.seconds || 0) + " s | price list " + peso(x.php), x.cost ? h("br") : "", x.cost ? "Real cost: " + x.cost : "")))));
+          h("figcaption", {}, h("b", {}, x.label), h("br"), (x.size || "") + " | " + (x.seconds || 0) + " s")))));
       A = await api("/api/admin/state");
     });
   }}, "Compare all 3 Gemini models");
@@ -1690,7 +1782,7 @@ function aifunView(part) {
     o.replaceChildren(h("div", {style: "display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start"}, r.sent_b64 ? h("figure", {style: "margin:0;flex:0 1 200px;max-width:220px"}, h("img", {src: "data:image/png;base64," + r.sent_b64, alt: "Photo sent to the AI", style: "width:100%;border:1px solid var(--line);border-radius:8px"}), h("figcaption", {}, h("b", {}, "Photo sent to the AI"), h("br"), "The AI should keep these people.")) : "",
         r.png_b64 ? h("img", {src: "data:image/png;base64," + r.png_b64, alt: "AI test picture", style: "flex:1 1 260px;max-width:480px;border:1px solid var(--line)"})
                   : h("p", {class: "bad"}, "No picture: " + (r.error || "nothing came back"))),
-      h("p", {class: "hint"}, "Took " + r.seconds + " s. Photo: " + (r.source === "camera" ? "the live camera." : "the built-in sample picture.") + (r.cost ? " Real cost: " + r.cost + "." : "")));
+      h("p", {class: "hint"}, "Took " + r.seconds + " s. Photo: " + (r.source === "camera" ? "the live camera." : "the built-in sample picture.")));
     A = await api("/api/admin/state");
   })}, "Save and test (one picture)");
   let el;
@@ -1734,18 +1826,17 @@ function aifunView(part) {
       h("div", {class: "ctrl"}, testBtn, compareBtn),
       out,
       h("div", {class: "grp"}, "Recent AI pictures (kept until the booth restarts; no photos)"),
-      (v.log && v.log.length) ? h("ul", {}, v.log.map(e => h("li", {}, `${e.at} | ${e.ok ? "worked" : "FAILED"} | ${e.seconds}s | ${e.picks}` + (e.photo ? " | photo " + e.photo : "") + (e.cost ? " | " + e.cost : "") + (e.ok ? "" : " | " + e.error)))) : h("p", {class: "hint"}, "No AI pictures yet.")));
+      (v.log && v.log.length) ? h("ul", {}, v.log.map(e => h("li", {}, `${e.at} | ${e.ok ? "worked" : "FAILED"} | ${e.seconds}s | ${e.picks}` + (e.photo ? " | photo " + e.photo : "") + (e.ok ? "" : " | " + e.error)))) : h("p", {class: "hint"}, "No AI pictures yet.")));
   else el = h("div", {},
     card("AI Photo Fun",
       h("p", {class: "hint"}, "OFF by default. When it is on, the first screen shows three choices: Friendship Receipt, Photo Strip and AI Photo Fun. The customer taps one ready-made look (or types an own idea, or picks a scene, a character and something to hold, as set on the Ready-made looks tab), takes one photo, and the booth sends the photo with that choice to the AI service. The AI picture comes back in about 10 to 60 seconds and prints in one frame, or the customer scans a QR to get it on the phone."),
       h("p", {class: "hint"}, "Each AI picture is billed to the owner of the key. The photo and the AI picture are kept in memory only and wiped when the turn ends; the AI service may keep the photo under its own terms. The other two booth types never need the internet."),
       h("div", {class: "stat"}, h("b", {}, v.online ? "Ready" : (st.aifun_enabled ? "Not reachable" : "Off")), "AI service now"),
       h("div", {class: "stat"}, h("b", {}, String(v.calls_today || 0)), "AI pictures today"),
-      v.spend ? h("div", {class: "stat"}, h("b", {}, peso(Math.max(0, v.spend.today.php - ((v.spend.roast_today || {}).php || 0)))), "AI picture cost today (Real AI cost tab)") : "",
       h("div", {class: "stat"}, h("b", {}, String((v.counts || {}).ok || 0) + " / " + String((v.counts || {}).fail || 0)), "worked / failed (all time)"),
       on.el, offline.el,
       v.last_error ? h("p", {class: "bad"}, "Last problem: " + v.last_error) : ""),
-    card("AI service and key", prov.el, key.el, keyNote, gemModel.el, gemSize.el, quality.el, oaModel.el, oaNote, model.el, h("div", {class: "ctrl"}, oaCheck, rmBtn), rate.el),
+    card("AI service and key", prov.el, key.el, keyNote, gemModel.el, gemSize.el, quality.el, oaModel.el, oaNote, model.el, h("div", {class: "ctrl"}, oaCheck, rmBtn)),
     card("Limits", wait.el, limit.el, minBright.el, minDetail.el,
       h("p", {class: "hint"}, "A black or blank camera photo is never sent: the AI would only make up people. The customer is asked to snap again, nothing is paid, and the Watchdog list shows it.")));
   return {el, save: () => run(save, "Saved")};
@@ -1811,7 +1902,7 @@ function qrView() {
     h("div", {class: "stat"}, h("b", {}, "P" + (Q.totals.test_pesos || 0)), "test payments"),
     h("p", {class: "hint"}, "The price is the same \"Price per photo\" in Payment > Price and coins. If the customer already put in some coins, the QR asks only for the rest. "
       + "Turning QR payment on also turns on \"Customers must pay\". Coins and QR work side by side. The booth checks PayMongo by itself every few seconds, so no extra setup on this PC is needed, only internet."),
-    s.qr_enabled && s.qr_provider === "simulate" ? h("div", {class: "warn"}, "Test mode is on: customers see a TEST code that nobody can pay. Mark it paid with the hidden screen (Ctrl+Shift+Alt+S, or hold the System tab 3 seconds) > QR payment test.") : "",
+    s.qr_enabled && s.qr_provider === "simulate" ? h("div", {class: "warn"}, "Test mode is on: customers see a TEST code that nobody can pay. Ask your booth supplier to test it, or switch to the live service.") : "",
     s.qr_provider === "paymongo" && Q.has_key && Q.key_test ? h("div", {class: "warn"}, "A TEST key is saved: PayMongo makes the QR code but nobody can pay it. Paste the LIVE key before selling.") : "",
     s.qr_enabled && !Q.online && Q.ready ? h("p", {class: "bad"}, "PayMongo cannot be reached right now (no internet?). Customers only see the coin option until it is back.") : "",
     Q.last_error ? h("p", {class: "bad"}, "Last problem: " + Q.last_error) : "",
@@ -1829,7 +1920,7 @@ function qrView() {
   return {el, save};
 }
 
-/* hidden screen: try the whole paid flow without an account and without money */
+/* try the whole paid flow without an account and without money */
 function qrTestView() {
   const s = A.settings, Q = A.qrpay || {};
   const liveKey = s.qr_provider === "paymongo" && Q.has_key && !Q.key_test;
@@ -1878,7 +1969,7 @@ function copyView() {
     A.firewall && A.firewall.applies && A.firewall.busy ? h("p", {class: "hint"},
       "Checking Windows Firewall for the share port. If Windows asks \"Do you want to allow this app to make changes to your device?\", press Yes.") : "",
     A.firewall && A.firewall.applies && !A.firewall.busy && A.firewall.open === false ? h("p", {class: "bad"},
-      "Windows Firewall blocks the share port, so phones get a blank page. Allow it in the hidden screen (Ctrl+Shift+Alt+S) > Windows Firewall.") : "",
+      "Windows Firewall blocks the share port, so phones get a blank page. Ask your booth supplier to allow it.") : "",
     A.platform === "linux" ? h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: async () => { if (await saveIfDirty()) run(async () => (await api("/api/admin/hotspot/apply", {})).message, "Wi-Fi settings applied"); }}, "Apply Wi-Fi settings now")) : ""));
   return {el, save};
 }
@@ -2232,7 +2323,7 @@ async function loadPreview() {
 
 /* ---------- start ---------- */
 $("btnExit").onclick = () => { location.href = "/"; };
-$("btnOut").onclick = async () => { try { await api("/api/admin/logout", {}); } catch (e) { /* ignore */ } setToken(""); HS = null; boot(); };
+$("btnOut").onclick = async () => { try { await api("/api/admin/logout", {}); } catch (e) { /* ignore */ } setToken(""); superGone(); HS = null; boot(); };
 async function checkRestart() {
   try {
     const st = await (await fetch("/api/admin/status", {headers: {"X-RNF-Token": TOKEN}})).json();
