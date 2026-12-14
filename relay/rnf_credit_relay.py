@@ -174,7 +174,7 @@ def rate_ok(name: str, now: float | None = None) -> bool:
 # --------------------------------------------------------------------------
 # Making a picture with the seller's key
 # --------------------------------------------------------------------------
-def make_picture(jpeg: bytes, prompt: str, env=os.environ, base_url=None) -> bytes:
+def make_picture(jpeg: bytes, prompt: str, env=os.environ, base_url=None, aspect: float = 1.0) -> bytes:
     """JPEG bytes of the picture, or raises A.AiFunError."""
     provider = env.get("RNF_PROVIDER", "gemini")
     key = env.get("OPENAI_API_KEY" if provider == "openai" else "GEMINI_API_KEY", "")
@@ -188,7 +188,7 @@ def make_picture(jpeg: bytes, prompt: str, env=os.environ, base_url=None) -> byt
         raise A.AiFunError("the photo is not a picture") from None
     res = A.generate(photo, prompt, provider=provider, key=key, model=env.get("RNF_MODEL", ""),
                      timeout=float(env.get("RNF_TIMEOUT", "120")), base_url=base_url,
-                     quality=env.get("RNF_QUALITY", "medium"), size=env.get("RNF_SIZE", "1K"))
+                     quality=env.get("RNF_QUALITY", "medium"), size=env.get("RNF_SIZE", "1K"), aspect=aspect)
     if res.image is None:
         raise A.AiFunError(res.error or "no picture")
     buf = io.BytesIO()
@@ -249,6 +249,9 @@ class Handler(BaseHTTPRequestHandler):
             prompt = body["prompt"]
             kind = body.get("kind", "background")
             jpeg = base64.b64decode(body["image_b64"], validate=True)
+            aspect = float(body.get("aspect", 1.0))
+            if not 0.25 <= aspect <= 4.0:
+                raise ValueError("aspect")
         except (ValueError, KeyError, TypeError, binascii.Error):
             return self._json(400, {"error": "bad request"})
         if not isinstance(prompt, str) or not 20 <= len(prompt) <= MAX_PROMPT or kind not in KINDS:
@@ -265,7 +268,7 @@ class Handler(BaseHTTPRequestHandler):
             left = give_back(name, self.data_path)
             return self._json(429, {"error": "the server is busy", "credits": left})
         try:
-            pic = make_picture(jpeg, prompt, self.env, self.ai_base_url)
+            pic = make_picture(jpeg, prompt, self.env, self.ai_base_url, aspect)
         except A.AiFunError as e:
             left = give_back(name, self.data_path)
             log(f"{name}: no picture ({A.redact(str(e))[:120]}), credit given back, {left} left")

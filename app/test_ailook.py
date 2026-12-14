@@ -68,7 +68,7 @@ class FakeRelay:
                 if relay.mode == "broken":
                     return self._send(502, {"error": "the AI could not make the picture", "credits": relay.credits})
                 relay.credits -= 1
-                pic = A.call_mock(base64.b64decode(body["image_b64"]), body["prompt"], ("Relay", body["kind"], ""))
+                pic = A.call_mock(base64.b64decode(body["image_b64"]), body["prompt"], ("Relay", body["kind"], ""))   # square, like an old server
                 return self._send(200, {"image_b64": base64.b64encode(pic).decode(), "credits": relay.credits})
 
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), Hd)
@@ -551,3 +551,115 @@ def test_credit_server_rate_limit():
     assert all(RL.rate_ok(name, 10.0) for _ in range(RL.PER_MINUTE))
     assert not RL.rate_ok(name, 10.0)
     assert RL.rate_ok(name, 80.0)
+
+
+# ------------------------------------------------------------------ picture shape (the whole cover must fit)
+def test_ai_is_asked_for_the_frame_shape():
+    assert A.gemini_ratio(1.0) == "1:1" and A.gemini_ratio(0.75) == "3:4" and A.gemini_ratio(0.66) == "2:3"
+    assert A.gemini_ratio(1.5) == "3:2" and A.gemini_ratio(0.56) == "9:16" and A.gemini_ratio("x") == "1:1"
+    assert A.openai_size(0.7) == "1024x1536" and A.openai_size(1.0) == "1024x1024" and A.openai_size(1.5) == "1536x1024"
+    p = L.build_prompt(next(lk for lk in L.LOOKS if lk["kind"] == "cover"), {"look_prompts": {}}, None, 0.75)
+    assert "3:4" in p and "first to its last letter" in p and "nothing cut off" in p
+    assert "professional camera" in p and "same people" in p
+
+
+def test_gemini_request_carries_the_shape(monkeypatch):
+    seen = []
+
+    def fake_http(req, timeout, hints):
+        seen.append(json.loads(req.data))
+        return {"candidates": [{"content": {"parts": [{"inlineData": {"mimeType": "image/png",
+                "data": base64.b64encode(A.call_mock(A.prep_jpeg(R.demo_photo()), "p", ratio="3:4")).decode()}}]}}]}
+    monkeypatch.setattr(A, "_http", fake_http)
+    res = A.generate(R.demo_photo(), "P" * 30, provider="gemini", key="k", model="gemini-3.1-flash-image",
+                     base_url="http://127.0.0.1:1", aspect=0.75)
+    assert res.image is not None
+    assert seen[0]["generationConfig"]["responseFormat"]["image"]["aspectRatio"] == "3:4"
+    A.generate(R.demo_photo(), "P" * 30, provider="gemini", key="k", model="gemini-3.1-flash-image",
+               base_url="http://127.0.0.1:1")
+    assert seen[1]["generationConfig"]["responseFormat"]["image"]["aspectRatio"] == "1:1"   # AI Photo Fun stays square
+
+
+def _cover_test_picture(w, h):
+    """A cover with a title bar across the whole top and a bar across the bottom, like the magazine name."""
+    im = Image.new("RGB", (w, h), (20, 40, 120))
+    for x in range(w):
+        im.putpixel((x, 0), (255, 0, 0))
+        im.putpixel((x, h - 1), (255, 0, 0))
+    from PIL import ImageDraw
+    ImageDraw.Draw(im).rectangle([int(w * 0.06), int(h * 0.04), int(w * 0.94), int(h * 0.16)], fill=(230, 30, 30))
+    return im
+
+
+def test_cover_keeps_its_whole_title_when_the_ai_sends_another_shape():
+    sq = _cover_test_picture(1024, 1024)               # the old square answer that cut the title
+    out = L.fit_aspect(sq, 0.75, "cover")
+    assert abs(out.width / out.height - 0.75) < 0.01
+    # the title (6 % to 94 % of the width) is all there: at most CROP_MAX of the width was trimmed
+    assert out.width >= 1024 * (1 - L.CROP_MAX) - 1
+    row = [out.getpixel((x, round(out.height / 2 - 1024 / 2 + 1024 * 0.1))) for x in range(out.width)]
+    reds = [x for x, p in enumerate(row) if p[0] > 200 and p[2] < 80]
+    assert reds and reds[0] > 0 and reds[-1] < out.width - 1, "title bar must not touch the edge (nothing cut)"
+    wide = L.fit_aspect(_cover_test_picture(1536, 1024), 0.75, "frame")
+    assert abs(wide.width / wide.height - 0.75) < 0.01
+    same = _cover_test_picture(768, 1024)
+    assert L.fit_aspect(same, 0.75, "cover").size == (768, 1024)
+    bg = L.fit_aspect(_cover_test_picture(1024, 1024), 0.75, "background")
+    assert abs(bg.width / bg.height - 0.75) < 0.01 and bg.height == 1024
+
+
+def test_online_cover_on_the_strip_shows_the_whole_ai_picture(bench, relay):
+    b, st, d = bench
+    online_credits(b, st, relay)                       # the fake server sends a square picture back
+    b.start()
+    b.set_template(E.MAGAZINE)
+    b.capture()
+    b.run_looks_now()
+    assert b.state == "review"
+    aspect = E.frame_aspect(b.template, 0)
+    ai = b.frames_ai[0]
+    assert abs(ai.width / ai.height - aspect) < 0.01, "the AI picture already has the frame's shape"
+    assert b.frames_view[0] == (1.0, 0.5, 0.5)
+    assert B.view_box(ai.width, ai.height, aspect, b.frames_view[0]) == (0, 0, ai.width, ai.height), "nothing cut"
+    assert abs(relay.bodies[0]["aspect"] - aspect) < 0.001
+
+
+def test_mock_service_answers_in_the_asked_shape(bench):
+    b, st, d = bench
+    online_mock(st)
+    b.start()
+    b.set_template(E.MAGAZINE)
+    b.capture()
+    b.run_looks_now()
+    ai = b.frames_ai[0]
+    assert abs(ai.width / ai.height - E.frame_aspect(b.template, 0)) < 0.01
+
+
+# ------------------------------------------------------------------ webcam photo made better before use
+def test_every_mode_uses_the_enhanced_photo(bench, monkeypatch):
+    b, st, d = bench
+    calls = []
+    import enhance
+    real = enhance.webcam
+    monkeypatch.setattr(enhance, "webcam", lambda im, k=1.0: calls.append(round(k, 2)) or real(im, k))
+    online_mock(st)
+    shoot_all(b, "strip2")
+    assert calls == [0.7, 0.7]
+    b.end()
+    calls.clear()
+    st.update({"picture_mode": "offline", "photo_enhance_strength": 40})
+    shoot_all(b, "strip2")
+    assert calls == [0.4, 0.4]
+    b.end()
+    calls.clear()
+    st.update({"photo_enhance": False})
+    shoot_all(b, "strip2")
+    assert calls == []
+
+
+def test_enhance_setting_validates(tmp_path):
+    st = Settings(tmp_path)
+    assert st.get()["photo_enhance"] is True and st.get()["photo_enhance_strength"] == 70
+    for bad in ({"photo_enhance": "yes"}, {"photo_enhance_strength": 5}, {"photo_enhance_strength": 101}):
+        with pytest.raises(ValueError):
+            st.update(bad)

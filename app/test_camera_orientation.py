@@ -112,6 +112,7 @@ def test_settings_accept_only_known_choices(tmp_path):
 
 def _booth(tmp_path, img):
     st = Settings(tmp_path)
+    st.update({"photo_enhance": False})         # these tests check direction by exact colours; enhance has its own tests
     b = B.Booth(tmp_path, st, H.CustomStore(tmp_path / "h.json"), sync_print=True,
                 camera_opener=lambda src: StubCam(img), rng=__import__("random").Random(3))
     return b, st

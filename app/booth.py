@@ -47,6 +47,7 @@ import photoframes as photoframes_mod  # noqa: E402
 import vision as vision_mod  # noqa: E402
 import aifun as aifun_mod  # noqa: E402
 import onlinelook  # noqa: E402
+import enhance as enhance_mod  # noqa: E402
 import qrpay as qrpay_mod  # noqa: E402
 import videoshare  # noqa: E402
 import storage as storage_mod  # noqa: E402
@@ -1051,6 +1052,7 @@ class Booth(onlinelook.OnlineLook):
                 online = self.look_active()
                 if online and not self._look_capture_check(src, s):
                     return                             # black / blank photo: not kept, the customer snaps again
+            src = self._enhanced(src, s)
             placed, _names = self._placed_stickers(stickers, s, flipped) if not online else ([], [])
             return self._capture_frame(src, placed)
         if self.mode == "aifun":
@@ -1082,6 +1084,7 @@ class Booth(onlinelook.OnlineLook):
                     except Exception:      # noqa: BLE001 - logging never stops the booth
                         pass
                 return
+            src = self._enhanced(src, s)
             with self.lock:
                 if self.state != "shoot":
                     raise BoothError("Not now")
@@ -1093,7 +1096,7 @@ class Booth(onlinelook.OnlineLook):
                 self.error = ""
                 self._touch()
             return
-        photo = frame.convert("RGB")
+        photo = self._enhanced(frame.convert("RGB"), s)
         placed, names = self._placed_stickers(stickers, s, flipped)
         if placed:
             photo = companions_mod.composite_many(photo, placed, blend_mod.Look.from_settings(s))
@@ -1107,6 +1110,14 @@ class Booth(onlinelook.OnlineLook):
             self._touch()
             people = self.people
         self._start_vision(photo, people, s)
+
+    @staticmethod
+    def _enhanced(photo, s):
+        """The webcam photo made sharper, cleaner and better lit (owner setting, on by default), before any
+        background, sticker, frame, cover or AI picture is made from it."""
+        if not s.get("photo_enhance", True):
+            return photo
+        return enhance_mod.webcam(photo, s.get("photo_enhance_strength", 70) / 100)
 
     def _placed_stickers(self, stickers, s, flipped):
         """What the customer left on the preview -> ([(art, cx, cy, h)], [companion names]). Bad entries are skipped."""

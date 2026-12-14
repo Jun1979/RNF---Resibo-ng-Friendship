@@ -21,6 +21,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import math
 import os
 import re
 import secrets
@@ -1070,7 +1071,36 @@ def _blocked_reason(data: dict) -> str:
     return "the service answered but sent no picture"
 
 
-def call_gemini(jpeg: bytes, prompt: str, key: str, model: str, timeout: float, base_url: str, size: str = "") -> bytes:
+GEMINI_RATIOS = {"1:1": 1.0, "2:3": 2 / 3, "3:2": 1.5, "3:4": 0.75, "4:3": 4 / 3, "4:5": 0.8, "5:4": 1.25,
+                 "9:16": 9 / 16, "16:9": 16 / 9, "21:9": 21 / 9}
+
+
+def gemini_ratio(aspect: float) -> str:
+    """The picture shape Gemini can make that is closest to `aspect` (width / height)."""
+    try:
+        a = float(aspect)
+    except (TypeError, ValueError):
+        return "1:1"
+    if not 0.2 < a < 5:
+        return "1:1"
+    return min(GEMINI_RATIOS, key=lambda k: abs(math.log(GEMINI_RATIOS[k] / a)))
+
+
+def openai_size(aspect: float) -> str:
+    """The OpenAI picture size closest to `aspect` (width / height)."""
+    try:
+        a = float(aspect)
+    except (TypeError, ValueError):
+        return "1024x1024"
+    if a <= 0.82:
+        return "1024x1536"
+    if a >= 1.22:
+        return "1536x1024"
+    return "1024x1024"
+
+
+def call_gemini(jpeg: bytes, prompt: str, key: str, model: str, timeout: float, base_url: str, size: str = "",
+                ratio: str = "1:1") -> bytes:
     """Gemini image editing. Tried in this order, moving on only when the service says the request shape or
     address is unknown (400 / 404): 1) generateContent as Google's docs show it today (Dec 2026:
     /v1, generationConfig.responseFormat.image), 2) the older shape (/v1beta, responseModalities + imageConfig),
@@ -1083,7 +1113,7 @@ def call_gemini(jpeg: bytes, prompt: str, key: str, model: str, timeout: float, 
              429: "quota used up", 503: "the service is busy"}
     headers = {"x-goog-api-key": key, "content-type": "application/json"}
     base = base_url.rstrip("/")
-    img = {"aspectRatio": "1:1"}
+    img = {"aspectRatio": ratio if ratio in GEMINI_RATIOS else "1:1"}
     size = gemini_size(model, size) if gemini_model(model) else (size if size in GEMINI_SIZES else "")
     if size and not model.startswith("gemini-2.5"):
         img["imageSize"] = size                                  # 2.5 Flash takes no size (it makes its own 1K)
@@ -1097,7 +1127,7 @@ def call_gemini(jpeg: bytes, prompt: str, key: str, model: str, timeout: float, 
           "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": img}}),
         (f"{base}/v1beta/interactions",
          {"model": model, "input": [{"type": "image", "mime_type": "image/jpeg", "data": b64}, {"type": "text", "text": prompt}],
-          "response_format": {"type": "image", "aspect_ratio": "1:1", **({"image_size": img["imageSize"]} if "imageSize" in img else {})}}),
+          "response_format": {"type": "image", "aspect_ratio": img["aspectRatio"], **({"image_size": img["imageSize"]} if "imageSize" in img else {})}}),
     ]
     data = None
     for i, (url, body) in enumerate(tries):
@@ -1155,11 +1185,13 @@ def _openai_plain(e: "AiFunError", model: str) -> "AiFunError":
 
 
 def call_openai(jpeg: bytes, prompt: str, key: str, model: str, timeout: float, base_url: str,
-                quality: str = "medium") -> bytes:
+                quality: str = "medium", size: str = "1024x1024") -> bytes:
     """OpenAI image edit (multipart upload, answer in data[0].b64_json)."""
     if not jpeg or jpeg[:2] != b"\xff\xd8":
         raise AiFunError(NO_PHOTO_MSG)
-    body, ctype = _multipart({"model": model, "prompt": prompt, "size": "1024x1024", "quality": quality, "n": "1"},
+    body, ctype = _multipart({"model": model, "prompt": prompt,
+                              "size": size if size in ("1024x1024", "1024x1536", "1536x1024") else "1024x1024",
+                              "quality": quality, "n": "1"},
                              {"image": ("photo.jpg", "image/jpeg", jpeg)})
     req = urllib.request.Request(base_url.rstrip("/") + "/v1/images/edits", data=body, method="POST",
                                  headers={"Authorization": "Bearer " + key, "content-type": ctype})
@@ -1183,30 +1215,34 @@ def _b64(s: str) -> bytes:
         raise AiFunError("the picture in the reply could not be read") from None
 
 
-def call_mock(jpeg: bytes, prompt: str, labels: tuple = ("", "", "")) -> bytes:
-    """Offline stand-in for tests and demos: a colorful poster made from the photo, clearly marked as a test."""
+def call_mock(jpeg: bytes, prompt: str, labels: tuple = ("", "", ""), ratio: str = "1:1") -> bytes:
+    """Offline stand-in for tests and demos: a colorful poster made from the photo, clearly marked as a test.
+    It comes back in the asked shape, like the real services."""
     src = Image.open(io.BytesIO(jpeg)).convert("RGB")
     side = 768
-    bg = Image.new("RGB", (side, side))
+    r = GEMINI_RATIOS.get(ratio, 1.0)
+    W, H = (side, round(side / r)) if r >= 1 else (round(side * r), side)
+    bg = Image.new("RGB", (W, H))
     d = ImageDraw.Draw(bg)
-    for y in range(side):                                     # sky-like gradient
-        t = y / side
-        d.line([(0, y), (side, y)], fill=(int(40 + 160 * t), int(30 + 60 * t), int(120 + 80 * (1 - t))))
+    for y in range(H):                                        # sky-like gradient
+        t = y / H
+        d.line([(0, y), (W, y)], fill=(int(40 + 160 * t), int(30 + 60 * t), int(120 + 80 * (1 - t))))
     for i in range(40):                                       # "stars"
-        x, y = (i * 97) % side, (i * 53) % (side // 2)
+        x, y = (i * 97) % W, (i * 53) % (H // 2)
         d.ellipse([x, y, x + 4, y + 4], fill=(255, 245, 200))
-    pic = ImageOps.fit(src, (int(side * 0.78), int(side * 0.62)), Image.LANCZOS)
+    pic = ImageOps.fit(src, (int(W * 0.78), int(H * 0.62)), Image.LANCZOS)
     pic = ImageOps.posterize(ImageEnhance.Color(pic).enhance(1.6), 4).filter(ImageFilter.SMOOTH_MORE)
-    bg.paste(pic, ((side - pic.width) // 2, int(side * 0.2)))
-    d.rectangle([(side - pic.width) // 2 - 6, int(side * 0.2) - 6, (side + pic.width) // 2 + 6,
-                 int(side * 0.2) + pic.height + 6], outline=(255, 214, 64), width=6)
+    bg.paste(pic, ((W - pic.width) // 2, int(H * 0.2)))
+    d.rectangle([(W - pic.width) // 2 - 6, int(H * 0.2) - 6, (W + pic.width) // 2 + 6,
+                 int(H * 0.2) + pic.height + 6], outline=(255, 214, 64), width=6)
+    side = W
     try:
         font = ImageFont.truetype(str(Path(__file__).resolve().parent / "fonts" / "DejaVuSansMono-Bold.ttf"), 30)
     except OSError:
         font = ImageFont.load_default()
     text = " / ".join(x for x in labels if x) or "AI PHOTO FUN"
-    d.text((side // 2, int(side * 0.1)), "TEST PICTURE (NO AI)", fill=(255, 255, 255), font=font, anchor="mm")
-    d.text((side // 2, int(side * 0.9)), text[:40], fill=(255, 214, 64), font=font, anchor="mm")
+    d.text((side // 2, int(H * 0.1)), "TEST PICTURE (NO AI)", fill=(255, 255, 255), font=font, anchor="mm")
+    d.text((side // 2, int(H * 0.9)), text[:40], fill=(255, 214, 64), font=font, anchor="mm")
     buf = io.BytesIO()
     bg.save(buf, "PNG")
     return buf.getvalue()
@@ -1236,18 +1272,21 @@ def load_picture(data: bytes) -> Image.Image:
 
 
 def generate(photo: Image.Image, prompt: str, *, provider: str, key: str, model: str = "", timeout: float = 60.0,
-             base_url: str | None = None, quality: str = "medium", labels: tuple = ("", "", ""), size: str = "") -> Result:
-    """Never raises: a Result with the picture, or with an error text."""
+             base_url: str | None = None, quality: str = "medium", labels: tuple = ("", "", ""), size: str = "",
+             aspect: float = 1.0) -> Result:
+    """Never raises: a Result with the picture, or with an error text. `aspect` (width / height) asks the service
+    for the nearest picture shape it can make (AI Photo Fun keeps the square)."""
     t0 = time.monotonic()
     try:
         jpeg = prep_jpeg(photo)
         if provider == "mock":
-            data = call_mock(jpeg, prompt, labels)
+            data = call_mock(jpeg, prompt, labels, gemini_ratio(aspect))
         elif provider in ("gemini", "openai"):
             if not key:
                 raise AiFunError("no API key saved")
             fn = call_gemini if provider == "gemini" else call_openai
-            extra = {"quality": quality if quality in QUALITIES else "medium"} if provider == "openai" else {"size": size}
+            extra = ({"quality": quality if quality in QUALITIES else "medium", "size": openai_size(aspect)}
+                     if provider == "openai" else {"size": size, "ratio": gemini_ratio(aspect)})
             data = fn(jpeg, prompt, key, effective_model(provider, model), timeout,
                       base_url or PROVIDER_URL[provider], **extra)
         else:
