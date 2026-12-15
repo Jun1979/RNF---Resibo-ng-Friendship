@@ -23,6 +23,7 @@ import time
 import ailook
 import aifun as aifun_mod
 import event as event_mod
+import supplier
 import vision as vision_mod
 
 LOOK_GIVE_UP_EXTRA = 25         # seconds past the AI timeout before the booth stops waiting (credit server + slack)
@@ -64,7 +65,7 @@ class OnlineLook:
             return bool((self.relay_url_test or s["relay_url"]) and self.look_token.has())
         if s["aifun_provider"] == "mock":
             return True
-        return self.aifun_key.has_key(s["aifun_provider"]) and self.ai_load_ok()
+        return self.aifun_key.has_key(s["aifun_provider"]) and self.ai_load_ok(picture=True)
 
     def look_limit_ok(self, s=None, need: int = 1) -> bool:
         s = s or self.settings.get()
@@ -75,6 +76,8 @@ class OnlineLook:
         s = s or self.settings.get()
         if s["online_pay"] == "credits":
             return ailook.relay_host(s["relay_url"])
+        if supplier.ACTIVE:
+            return supplier.ACTIVE.host
         return aifun_mod.HOSTS.get(s["aifun_provider"], "")
 
     def look_reachable(self, s=None) -> bool:

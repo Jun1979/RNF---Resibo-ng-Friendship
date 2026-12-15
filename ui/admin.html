@@ -307,7 +307,7 @@ const GROUPS = [
   ["money", "Payment", [["coin", "Price and coins"], ["qr", "QR payment"]]],
   ["output", "Print and copy", [["printer", "Printer"], ["copy", "Digital copy"]]],
   ["system", "System", [["storage", "Storage"], ["security", "Counters and PIN"], ["watchdog", "Watchdog"]]]];
-const HIDDEN_GROUP = ["maint", "Supplier", [["aicost", "AI cost"], ["aiload", "AI load"], ["credit", "Credit setup"], ["art", "Art maker"], ["robotface", "Robot face"], ["firewall", "Windows Firewall"], ["qrtest", "QR payment test"]]];
+const HIDDEN_GROUP = ["maint", "Supplier", [["supplier", "Supplier server"], ["aicost", "AI cost"], ["aiload", "AI load"], ["credit", "Credit setup"], ["art", "Art maker"], ["robotface", "Robot face"], ["firewall", "Windows Firewall"], ["qrtest", "QR payment test"]]];
 const TAB_VIEWS = {
   details: () => detailsView(), booth: () => boothView(), privacy: () => privacyView(),
   look: () => receiptLookView(), fonts: () => fontsView(),
@@ -315,7 +315,7 @@ const TAB_VIEWS = {
   pictures: () => picturesView(), credit: () => creditView(),
   strips: () => stripsView(), backgrounds: () => backgroundsView(), cutout: () => cutoutView(), frames: () => framesView(),
   covers: () => coversView(), video: () => videoView(),
-  roast: () => smartRoastView(), balance: () => walletView(), aifun: () => aifunView("service"), aicost: () => aiCostView(), aiload: () => aiLoadView(), ailooks: () => aifunView("looks"), aichoices: () => aifunView("choices"), aiholds: () => aifunView("holds"),
+  roast: () => smartRoastView(), balance: () => walletView(), aifun: () => aifunView("service"), supplier: () => supplierView(), aicost: () => aiCostView(), aiload: () => aiLoadView(), ailooks: () => aifunView("looks"), aichoices: () => aifunView("choices"), aiholds: () => aifunView("holds"),
   aitest: () => aifunView("test"),
   coin: () => coinView(), qr: () => qrView(), printer: () => printerView(), copy: () => copyView(),
   storage: () => storageView(), security: () => securityView(), watchdog: () => watchdogView(),
@@ -1019,6 +1019,7 @@ function walletView() {
   const w = A.wallet;
   if (!w) return card("AI expense", h("p", {class: "hint"}, "The AI load is not available on this booth."));
   if (!w.on) return card("AI expense", h("p", {class: "hint"}, "No AI load is set up on this booth yet. Your booth supplier loads it."));
+  if (w.waiting) return card("AI expense", h("p", {class: "hint"}, "Checking the AI load with your booth supplier… The AI waits until the supplier's server answers (it needs the internet)."));
   const loads = w.loads || [];
   return h("div", {},
     card("AI expense", loadBar(w), loadWarn(w),
@@ -1141,6 +1142,57 @@ function aiCostBuild(S) {
   return {el, save};
 }
 
+/* Supplier server (bynai.xyz): keeps the AI keys, prices and this booth's load, so the supplier never has to
+   visit the booth to change them. The booth code is typed here once; only its last 4 characters come back. */
+function supplierView() { return superData(supplierBuild); }
+function supplierBuild(S) {
+  const L = S.supplier || {};
+  const url = fText("Supplier server address", L.url || L.default_url || "", {max: 120, ph: L.default_url || "https://"});
+  const codeIn = h("input", {type: "password", value: "", maxlength: 60, autocomplete: "new-password",
+    placeholder: L.has_code ? "Saved, ends with " + L.code_ends + " (type only to change it)" : "Booth code from the supplier page", "aria-label": "Booth code"});
+  const code = {el: h("div", {}, h("label", {class: "f"}, "Booth code"), codeIn), get: () => codeIn.value.trim()};
+  const onBox = fChk("Use the supplier server for all AI on this booth", L.on);
+  const body = extra => { const b = {url: url.get(), on: onBox.get(), ...(extra || {})}; if (code.get()) b.code = code.get(); return b; };
+  const save = () => run(async () => {
+    if (onBox.get() && !L.has_code && !code.get()) throw new Error("Type the booth code from the supplier page first.");
+    const r = await superApi("supplier", body());
+    SC = await superApi("cost", {}); A = await api("/api/admin/state"); codeIn.value = ""; show();
+    if (r.supplier && r.supplier.on) toast("Saved. Checking the server…", "ok");
+  }, "Saved");
+  const check = () => run(async () => {
+    const b = body({check: true}); delete b.on;
+    const r = await superApi("supplier", b);
+    SC = await superApi("cost", {}); A = await api("/api/admin/state"); codeIn.value = ""; show();
+    const c = r.check || {};
+    toast(c.ok ? "The supplier server answered" : (c.error || "No answer"), c.ok ? "ok" : "bad");
+  });
+  const w = L.wallet || null;
+  const ready = L.providers_ready || {};
+  const names = {gemini: "Gemini", openai: "OpenAI", anthropic: "Claude", deepseek: "DeepSeek"};
+  const ch = L.choices || {};
+  const stat = (big, small) => h("div", {class: "stat"}, h("b", {}, big), small);
+  const status = !L.on ? h("p", {class: "hint"}, "Off: this booth uses the API keys and the AI load saved on this PC (AI load tab).")
+    : L.error ? h("p", {class: "bad"}, "Not connected: " + L.error)
+    : !L.connected ? h("p", {class: "hint"}, "Waiting for the first answer from the server…")
+    : h("div", {},
+      h("p", {class: "ok"}, "Connected" + (w && w.booth ? " as " + w.booth : "") + (L.seconds_ago != null ? ", checked " + L.seconds_ago + " s ago" : "")),
+      w ? h("div", {}, stat(peso(w.balance_php || 0), "AI load left on the server"),
+        stat(w.pictures_left == null ? "—" : String(w.pictures_left), "about this many AI pictures left"),
+        L.last_charged != null ? stat(peso(L.last_charged), "taken for the last AI answer") : "") : "",
+      w && w.active === false ? h("p", {class: "bad"}, "This booth is switched off on the supplier page.") : "",
+      w && w.blocked ? h("p", {class: "bad"}, "The AI load is used up: the booth has stopped asking the AI.") : (w && w.pictures_blocked ? h("p", {class: "bad"}, "Not enough load left for one more AI picture.") : ""),
+      h("div", {class: "grp"}, "Services with a key on the server"),
+      h("p", {}, Object.keys(names).map(p => (ready[p] ? "✓ " : "✗ ") + names[p]).join("   ")),
+      h("div", {class: "grp"}, "Chosen on the server"),
+      h("p", {}, "Pictures: " + (ch.image_provider || "—") + (ch.image_model ? " (" + ch.image_model + ")" : "") + ". Smart roast: " + (ch.vision_provider || "—") + (ch.vision_model ? " (" + ch.vision_model + ")" : "") + "."));
+  const el = h("div", {},
+    card("Supplier server", url.el, code.el, onBox.el,
+      h("div", {class: "ctrl"}, h("button", {class: "ghost", onclick: check}, "Check connection")),
+      h("p", {class: "hint"}, "With this on, AI Photo Fun, online strips and Smart roast go through the supplier server. The API keys and prices stay on the server, and every AI answer is taken from the load you set there for this booth. Art maker pictures still use the key on this PC and are not taken from any load. Make the booth code on the supplier page (Booths) and type it here once.")),
+    card("Status", status));
+  return {el, save};
+}
+
 /* AI load: what the supplier sells to the client. Real cost x price multiplier is taken from it. */
 function aiLoadView() { return superData(aiLoadBuild); }
 function aiLoadBuild(S) {
@@ -1158,6 +1210,7 @@ function aiLoadBuild(S) {
     if (!(m >= 0.1 && m <= 100)) throw new Error("Price multiplier must be 0.1 to 100");
     SC = await superApi("wallet", {markup: m, stop_when_empty: stop.get(), on: onBox.get()}); A = await api("/api/admin/state"); show(); }, "Saved");
   const el = h("div", {},
+    S.supplier && S.supplier.on ? h("div", {class: "card"}, h("p", {class: "bad"}, "The supplier server is on (Supplier server tab): the AI load is kept there. The numbers below are this PC's own load and are not used while the server is on.")) : "",
     card("AI load", w.on ? loadBar(w) : h("p", {class: "hint"}, "The AI load is off: nothing is taken and nothing is paused. Add load below to turn it on."),
       w.on ? loadWarn(w) : "",
       w.on ? h("div", {}, stat(peso(w.loaded_php), "loaded since " + (w.since || "the start")), stat(peso(w.used_php), "taken by " + w.charges.toLocaleString() + " AI use(s)"),

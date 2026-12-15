@@ -203,7 +203,7 @@ class App:
         self.robot_tune_sens = 50           # sensitivity on the owner's slider while the live preview is open
         b = self.booth
         self.art = artmaker.Maker({"background": b.backgrounds, "frame": b.pframes, "cover": b.covers, "sticker": b.companions},
-                                  self.settings.get, lambda prov: b.aifun_key.get(prov),
+                                  self.settings.get, lambda prov: b.aifun_key.local_get(prov),
                                   base_url_fn=lambda: b.aifun_base_url, models_fn=lambda: list(b.aifun_openai_models),
                                   log=b.aifun_log, sync=sync_print)
         self.copy_runner = CopyRunner(self.settings, self.copy_store, copy_bind_host, videos=self.video_store)
@@ -576,7 +576,7 @@ class App:
                        "log": [{k: v for k, v in e.items() if k != "php"} for e in self.booth.vision_log],
                        "tokens_in": self.booth.vision_tokens[0], "tokens_out": self.booth.vision_tokens[1],
                        "default_prompt": __import__("vision").DEFAULT_STYLE},
-            "wallet": self.booth.ai_wallet.public(),
+            "wallet": self.booth.ai_wallet_public(),
             "privacy_default": self.booth.privacy_paragraphs({**self.settings.get(), "privacy_text": ""}),
             "privacy_by_mode": {m: self.booth.privacy_for(m, s) for m in self.booth.modes(s)},
             "aifun": self._aifun_info(s),
@@ -941,7 +941,52 @@ class App:
         m = self.booth.vision_meter.snapshot(s["vision_provider"])
         return {"spend": self.booth.ai_spend.summary(s["aifun_usd_php"]), "wallet": self.booth.ai_wallet.snapshot(),
                 "usd_php": s["aifun_usd_php"], "prices": m["prices"], "tokens": m["tokens"],
-                "providers": [[p, __import__("vision").PROVIDER_LABEL[p]] for p in ("anthropic", "openai", "deepseek")]}
+                "providers": [[p, __import__("vision").PROVIDER_LABEL[p]] for p in ("anthropic", "openai", "deepseek")],
+                "supplier": self.booth.supplier_info()}
+
+    def super_supplier(self, body: dict) -> dict:
+        """Save the supplier server link (address, booth code, on/off); "check": true asks the server right away.
+        The booth code is never sent back, only its last 4 characters."""
+        import supplier
+        st = self.booth.supplier_store
+        if body.get("forget") is True:
+            st.forget()
+        else:
+            url = body.get("url")
+            code = body.get("code")
+            on = body.get("on")
+            if url is not None and not isinstance(url, str):
+                raise ValueError("Address must be text")
+            if code is not None and not isinstance(code, str):
+                raise ValueError("Booth code must be text")
+            st.save(url=url, code=code, on=on)
+        link = self.booth.apply_supplier()
+        if link is not None and body.get("check") is not True:
+            try:
+                link.refresh()                 # switched on: ask once now so the screen shows the load at once
+            except supplier.SupplierError:
+                pass                           # the reason is in supplier_info()["error"]
+        res = {"supplier": self.booth.supplier_info()}
+        if body.get("check") is True:
+            if link is None:
+                d = st.get()
+                if not d["code"]:
+                    raise ValueError("Type the booth code from the supplier page first.")
+                link = supplier.Link(d["url"], d["code"])        # a one-off check; the switch stays as saved
+                try:
+                    link.refresh()
+                except supplier.SupplierError as e:
+                    res["check"] = {"ok": False, "error": str(e)}
+                else:
+                    res["check"] = {"ok": True, **{k: v for k, v in link.info().items() if k != "url"}}
+            else:
+                try:
+                    link.refresh()
+                    res["check"] = {"ok": True}
+                except supplier.SupplierError as e:
+                    res["check"] = {"ok": False, "error": str(e)}
+                res["supplier"] = self.booth.supplier_info()
+        return res
 
     def super_wallet(self, body: dict) -> dict:
         """Add load, correct the balance, or change the price multiplier / stop-when-empty / on."""
@@ -1400,7 +1445,7 @@ ADMIN_POST = {
     "storage/clean": "admin_storage_clean", "storage/status": "admin_storage_status",
 }
 # the supplier's hidden screen: admin login AND the supplier PIN token (header X-RNF-Super)
-SUPER_POST = {"cost": "super_cost", "wallet": "super_wallet", "prices": "super_prices", "spend_clear": "super_spend_clear"}
+SUPER_POST = {"cost": "super_cost", "wallet": "super_wallet", "prices": "super_prices", "spend_clear": "super_spend_clear", "supplier": "super_supplier"}
 SUPER_ONLY_SETTINGS = ("aifun_usd_php",)
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}

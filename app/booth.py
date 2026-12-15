@@ -43,6 +43,7 @@ import receipt as R  # noqa: E402
 import segment as segment_mod  # noqa: E402
 import blend as blend_mod  # noqa: E402
 import chroma as chroma_mod  # noqa: E402
+import supplier  # noqa: E402
 import photoframes as photoframes_mod  # noqa: E402
 import vision as vision_mod  # noqa: E402
 import aifun as aifun_mod  # noqa: E402
@@ -188,7 +189,7 @@ class Booth(onlinelook.OnlineLook):
         self.paid = 0
         self.last_error_detail = ""
         self.hw_errors = {"coin": "", "printer": ""}
-        self.vision_key = vision_mod.KeyStore(self.dir / "vision_key.json", key_backup_dir)
+        self.vision_key = supplier.KeyView(vision_mod.KeyStore(self.dir / "vision_key.json", key_backup_dir))
         self.vision_limit = vision_mod.DailyLimit(self.dir / "vision_usage.json")
         self.vision_meter = vision_mod.Meter(self.dir / "vision_meter.json")
         self.vision_base_url = None      # tests point this at a local fake server
@@ -196,14 +197,18 @@ class Booth(onlinelook.OnlineLook):
         self.net_probe = self._tcp_probe               # tests replace this; (host) -> bool
         self._net = {"ok": None, "t": 0.0, "busy": False}
         self.vision_tokens = [0, 0]                    # online-check tokens used since the booth started (in, out)
-        self.aifun_key = aifun_mod.KeyStore(self.dir / "aifun_key.json", key_backup_dir)
+        self.aifun_key = supplier.KeyView(aifun_mod.KeyStore(self.dir / "aifun_key.json", key_backup_dir))
         self.aifun_limit = vision_mod.DailyLimit(self.dir / "aifun_usage.json")
         self.aifun_base_url = None                     # tests point this at a local fake server
         self.ai_spend = aispend.Spend(self.dir / "ai_spend.json")   # real cost of every paid AI call (numbers only)
         aifun_mod.LEDGER = self.ai_spend
         # AI expense balance: prepaid load that every paid AI answer is taken from (set in the super-admin screen)
         self.ai_wallet = aiwallet.Wallet(self.dir / "ai_wallet.json")
-        self.ai_spend.on_add = lambda e: self.ai_wallet.charge(e, self.settings.get()["aifun_usd_php"])
+        # with the supplier server on, the server takes the cost from the load: no second charge on this PC
+        self.ai_spend.on_add = lambda e: None if supplier.ACTIVE else self.ai_wallet.charge(e, self.settings.get()["aifun_usd_php"])
+        # supplier server (bynai.xyz): holds the AI keys, prices and this booth's load when switched on
+        self.supplier_store = supplier.Store(self.dir / "supplier_link.json", key_backup_dir)
+        self.apply_supplier()
         self.aifun_openai_models = []                  # picture models the saved OpenAI key may use (asked from OpenAI; RAM)
         self.journal = None             # the watchdog's event journal (set by the kiosk app); None in tests
         self.aifun_log = collections.deque(maxlen=20)  # recent AI pictures (time, ok, seconds, picks, error); memory only, no photos
@@ -490,15 +495,70 @@ class Booth(onlinelook.OnlineLook):
     def _mode_ok(self, mode, s):
         return mode if isinstance(mode, str) and mode in self.modes(s) else None
 
-    def ai_load_ok(self) -> bool:
-        """False when the AI expense balance is used up and the booth must stop asking the AI."""
+    def ai_load_ok(self, picture: bool = False) -> bool:
+        """False when the AI expense balance is used up and the booth must stop asking the AI.
+        With the supplier server on, the load kept on the server decides (picture=True: enough for one picture)."""
+        link = supplier.ACTIVE
+        if link is not None:
+            return link.load_ok(picture=picture)
         return not self.ai_wallet.blocked()
+
+    def apply_supplier(self, opener=None):
+        """Switch the AI calls to the supplier server (or back to this PC's own keys) from the saved link.
+        `opener` is for tests (a fake server); the booth itself uses the real internet."""
+        d = self.supplier_store.get()
+        if d["on"]:
+            link = supplier.Link(d["url"], d["code"], opener=opener)
+            link.on_config = self._supplier_choices
+            supplier.ACTIVE = link
+            link.maybe_refresh()
+        else:
+            supplier.ACTIVE = None
+        return supplier.ACTIVE
+
+    def ai_wallet_public(self) -> dict:
+        """The AI load as the client's AI expense screen shows it: from the supplier server when that is on."""
+        link = supplier.ACTIVE
+        if link is None:
+            return self.ai_wallet.public()
+        w = link.client_wallet()
+        if w is None:                         # not answered yet (or no internet): show nothing as spendable
+            return {"on": True, "balance_php": 0.0, "stop_when_empty": True, "empty": False, "low": False,
+                    "blocked": True, "pictures_left": None, "since": "", "loads": [], "supplier_server": True,
+                    "waiting": True}
+        return w
+
+    def supplier_info(self) -> dict:
+        """For the supplier's screen: the saved link (code shown as its last 4 characters) and what the server said."""
+        d = self.supplier_store.get()
+        link = supplier.ACTIVE
+        out = {"url": d["url"], "on": d["on"], "has_code": bool(d["code"]),
+               "code_ends": supplier.ends_with(d["code"]) if d["code"] else "", "default_url": supplier.DEFAULT_URL}
+        if link is not None:
+            out.update(link.info())
+            out["url"] = d["url"]
+        return out
+
+    def _supplier_choices(self, cfg: dict) -> None:
+        """Copy the supplier's service and model choices into this booth's settings (only what changed)."""
+        c = cfg.get("choices") if isinstance(cfg, dict) else None
+        if not isinstance(c, dict):
+            return
+        cur = self.settings.get()
+        want = {"aifun_provider": c.get("image_provider"), "aifun_model": c.get("image_model"),
+                "vision_provider": c.get("vision_provider"), "vision_model": c.get("vision_model")}
+        patch = {k: v for k, v in want.items() if isinstance(v, str) and v and k in cur and cur[k] != v}
+        for k, v in patch.items():           # one at a time: a choice this booth does not know is skipped, not fatal
+            try:
+                self.settings.update({k: v})
+            except (ValueError, KeyError, TypeError):
+                pass
 
     def aifun_ready(self, s=None) -> bool:
         s = s or self.settings.get()
         if not s["aifun_enabled"]:
             return False
-        if s["aifun_provider"] != "mock" and not self.ai_load_ok():
+        if s["aifun_provider"] != "mock" and not self.ai_load_ok(picture=True):
             return False                               # the AI load is used up: the tile hides / greys out
         if s["aifun_daily_limit"] and self.aifun_limit.today() >= s["aifun_daily_limit"]:
             return False                               # all of today's AI pictures are used: the tile hides / greys out
@@ -511,7 +571,7 @@ class Booth(onlinelook.OnlineLook):
             return False
         if s["aifun_provider"] == "mock" or self.aifun_base_url:
             return True
-        host = aifun_mod.HOSTS.get(s["aifun_provider"], "")
+        host = supplier.ACTIVE.host if supplier.ACTIVE else aifun_mod.HOSTS.get(s["aifun_provider"], "")
         n = self._ai_net
         if n["host"] != host:
             n.update(ok=None, t=0.0, host=host)
@@ -1467,7 +1527,7 @@ class Booth(onlinelook.OnlineLook):
             return False
         if s["vision_provider"] == "mock" or self.vision_base_url:       # test or local stand-in: no internet involved
             return True
-        host = self.HOSTS.get(s["vision_provider"], "")
+        host = supplier.ACTIVE.host if supplier.ACTIVE else self.HOSTS.get(s["vision_provider"], "")
         n = self._net
         if not n["busy"] and time.monotonic() - n["t"] > 20:
             n["busy"] = True

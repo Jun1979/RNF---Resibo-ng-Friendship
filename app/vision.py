@@ -27,6 +27,8 @@ from pathlib import Path
 
 from PIL import Image
 
+import supplier
+
 API_URL = "https://api.anthropic.com"
 API_VERSION = "2023-06-01"
 DEFAULT_MODEL = "claude-haiku-5-5"
@@ -70,8 +72,10 @@ def list_openai_chat_models(key: str, timeout: float = 20.0, base_url: str | Non
     req = urllib.request.Request((base_url or PROVIDER_URL["openai"]).rstrip("/") + "/v1/models", method="GET",
                                  headers={"Authorization": "Bearer " + key})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with supplier.urlopen(req, timeout=timeout) as resp:
             raw = resp.read(MAX_REPLY_BYTES * 5 + 1)
+    except supplier.Refused as e:
+        raise VisionError("supplier server: " + str(e.plain)[:200]) from None
     except urllib.error.HTTPError as e:
         hint = {401: "the API key was refused", 403: "the API key has no access",
                 429: "too many requests or no credit"}.get(e.code, "")
@@ -234,8 +238,10 @@ def call_anthropic(jpeg: bytes, people: int | None, key: str, model: str,
         headers={"x-api-key": key, "anthropic-version": API_VERSION,
                  "content-type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with supplier.urlopen(req, timeout=timeout) as resp:
             raw = resp.read(MAX_REPLY_BYTES + 1)
+    except supplier.Refused as e:
+        raise VisionError("supplier server: " + str(e.plain)[:200]) from None
     except urllib.error.HTTPError as e:
         hint = {401: "the API key was refused", 403: "the API key has no access",
                 429: "too many requests or no credit", 529: "the service is busy"}.get(e.code, "")
@@ -275,8 +281,10 @@ def call_openai_compatible(jpeg: bytes, people: int | None, key: str, model: str
         data=json.dumps(payload).encode("utf-8"), method="POST",
         headers={"Authorization": "Bearer " + key, "content-type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with supplier.urlopen(req, timeout=timeout) as resp:
             raw = resp.read(MAX_REPLY_BYTES + 1)
+    except supplier.Refused as e:
+        raise VisionError("supplier server: " + str(e.plain)[:200]) from None
     except urllib.error.HTTPError as e:
         hint = {400: "the service refused the request (is the model name right and does it accept pictures?)",
                 401: "the API key was refused", 402: "no credit left", 403: "the API key has no access",

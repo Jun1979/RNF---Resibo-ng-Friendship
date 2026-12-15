@@ -2,7 +2,7 @@
 
 The supplier server keeps the AI keys, the prices and each booth's AI load in one place on the web host. Booths ask the AI through it, so a price or key change is made once on the server instead of at every machine.
 
-Phase 1 (this) is the server alone. Phase 2 switches the booth app to use it. Until Phase 2, booths keep working as they do today.
+Phase 1 is the server (live at booth.bynai.xyz). Phase 2 is the booth side: a Supplier server tab in the booth's supplier screen. A booth keeps using its own keys and load until that tab is switched on.
 
 ## What it holds
 
@@ -56,8 +56,22 @@ To change the password later: `php server/bin/setup.php password`.
 ## Known limits
 
 - Shared hosting may stop a request that runs longer than its own time limit. AI pictures usually answer within a minute; the server waits up to 110 seconds. If pictures time out on the host, the timeout or the host plan has to change.
-- AI needs the server online. When the server or the internet is down, booths cannot make AI pictures or roasts until Phase 2 adds a clear message for that.
+- AI needs the server online. With the link on and the server or the internet down, the booth stops offering AI (the tile hides, Smart roast prints the normal jokes) until the server answers again.
 - Photos pass through the server on the way to the AI service; they are not saved there.
+
+## Booth side (Phase 2)
+
+Supplier screen (Ctrl+Shift+Alt+S, supplier PIN) > Supplier server tab: address (default https://booth.bynai.xyz), booth code from the server's Booths page, and "Use the supplier server for all AI on this booth". Check connection asks the server without switching anything.
+
+With the link on (`app/supplier.py`):
+
+- AI Photo Fun, online strip looks, Smart roast and the AI tests go through `POST /api/v1/ai`. The booth sends no key; the server adds it.
+- The booth asks `GET /api/v1/config` about once a minute: the load (shown on the client's AI expense tab), which services have a key, and the supplier's service and model choices, which are copied into the booth settings.
+- The load on the server decides when the AI pauses. The booth's own AI load is not charged while the link is on.
+- Art maker pictures still use the key on that PC and are never sent through the server.
+- The booth code is saved in `data/supplier_link.json` (mode 600, with the key backup copy) and never shown again, only its last 4 characters.
+
+Tests: `app/test_supplier.py`. Local end-to-end check: run `server/tests/sim_router.php` (its fake answers like Gemini and Claude), point the tab at `http://127.0.0.1:8801` (plain http is allowed only for 127.0.0.1 or localhost).
 
 ## Tests
 

@@ -37,6 +37,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps, ImageStat
 
 import aispend
+import supplier
 
 PROVIDERS = ("gemini", "openai", "mock")
 PROVIDER_LABEL = {"gemini": "Gemini (Google)", "openai": "GPT Image (OpenAI)", "mock": "Test picture (no internet)"}
@@ -1000,7 +1001,8 @@ def spending(what: str, provider: str, model: str):
     _CTX.tag = {"what": what, "provider": provider, "model": model}
     _CTX.last = None
     try:
-        yield
+        with supplier.part(what):
+            yield
     finally:
         _CTX.tag = prev
 
@@ -1033,8 +1035,14 @@ def _note_usage(data: dict) -> None:
 
 def _http(req: urllib.request.Request, timeout: float, hints: dict) -> dict:
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with supplier.urlopen(req, timeout=timeout) as resp:
             raw = resp.read(MAX_REPLY_BYTES + 1)
+    except supplier.Refused as e:
+        err = AiFunError("supplier server: " + redact(e.plain)[:200])
+        err.code = e.code
+        err.api_code = e.server_code
+        err.api_message = e.plain
+        raise err from None
     except urllib.error.HTTPError as e:
         try:
             detail = json.loads(e.read(20_000).decode("utf-8", "replace"))
