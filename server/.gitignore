@@ -1,0 +1,3 @@
+# Secrets and data of the supplier server: never in git
+config.local.php
+data/

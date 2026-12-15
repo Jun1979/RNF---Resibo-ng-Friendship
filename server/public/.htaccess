@@ -1,0 +1,14 @@
+# Supplier server: every address goes to index.php; nothing else in this folder is served except the style sheet.
+Options -Indexes
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    # pass the booth code header on to PHP (some hosts drop it otherwise)
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+    RewriteRule ^panel\.css$ - [L]
+    RewriteCond %{REQUEST_URI} !^/index\.php$
+    RewriteRule ^ index.php [L]
+</IfModule>
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>

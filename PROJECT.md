@@ -714,3 +714,7 @@ Client request: the photo strip and magazine cover looked pasted, because a soft
 - **Tests**: `app/test_aiwallet.py` 9 (off by default, load and charge, multiplier and pause, bad amounts, exact
   balance and the short client view, broken file, ledger hook, booth pausing, supplier PIN routes);
   `test_aispend.py` and `test_aifun.py` updated (client gets no cost, supplier routes need the PIN).
+
+## Supplier server on bynai.xyz (Dec 15, 2026, client request)
+
+Phase 1 is a plain PHP server in `server/` (PHP 8.3, SQLite, no Composer) that holds the AI keys (encrypted), prices, exchange rate, models and each booth's AI load. Booths will send their AI calls through `POST /api/v1/ai` with a booth code; the server adds the key, charges the booth from the real token numbers and returns the answer unchanged. Supplier pages: Booths, booth page, AI cost, Keys and prices. Setup and the API are in `docs/SUPPLIER_SERVER.md`. `server/config.local.php` and `server/data/` are never committed. Tests: `php server/tests/run.php` (127 checks). Phase 2, after the server works live: booth online mode that uses the server instead of local keys.
