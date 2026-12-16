@@ -426,6 +426,8 @@ class App:
             b.set_mode(body.get("mode"))
         elif name == "template":
             b.set_template(body.get("id"))
+        elif name == "calkind":
+            b.set_calendar_kind(body.get("kind"))
         elif name == "calendar":
             b.set_calendar(body.get("month"), body.get("year"))
         elif name == "people":
@@ -1406,7 +1408,7 @@ SUPER_POST = {"cost": "super_cost", "wallet": "super_wallet", "prices": "super_p
 SUPER_ONLY_SETTINGS = ("aifun_usd_php",)
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
-KIOSK_POST = ("start", "mode", "template", "calendar", "people", "capture", "retake", "background", "pframe", "reframe", "print", "copy", "end", "ping",
+KIOSK_POST = ("start", "mode", "template", "calkind", "calendar", "people", "capture", "retake", "background", "pframe", "reframe", "print", "copy", "end", "ping",
               "ai_pick", "ai_idea", "ai_how", "ai_back", "ai_agree", "ai_retry", "ai_plain", "pay_qr", "pay_continue", "pay_cancel",
               "video_problem", "look", "look_retry")
 

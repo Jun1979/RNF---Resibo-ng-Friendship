@@ -63,7 +63,7 @@ MAX_ZOOM = 3.0                  # review screen: how far the customer can zoom a
 AI_STATES = ("ai_look", "ai_idea", "ai_scene", "ai_char", "ai_prop", "ai_consent", "ai_wait", "ai_fail")
 AI_FAIL_IDLE = 120          # the "AI did not work" screen waits at least this long for the customer to choose
 VIDEO_STATES = ("video", "video_save")
-ACTIVE_STATES = ("mode", "template", "calpick", "people", "shoot", "review", "look_wait") + AI_STATES + VIDEO_STATES   # coin credit is given back if the turn ends here
+ACTIVE_STATES = ("mode", "template", "calkind", "calpick", "people", "shoot", "review", "look_wait") + AI_STATES + VIDEO_STATES   # coin credit is given back if the turn ends here
 VIDEO_SAVE_MAX = videoshare.CONVERT_TIMEOUT + 30    # a video still being saved after this long goes back to the record screen
 # Calendar booth types: tile id on the first screen -> calendar kind (see calendar_art). Inside a turn the booth runs
 # as an "event" (photo strip) turn with a calendar template, so taking, retaking and reviewing pictures is the same code.
@@ -375,7 +375,7 @@ class Booth(onlinelook.OnlineLook):
         """The notice for the booth type the customer picked: only what that type collects and where it goes,
         so it stays short. The owner's own text is filtered by the words each line starts with."""
         s = s or self.settings.get()
-        cal = CAL_MODES.get(mode)
+        cal = CAL_MODES.get(mode) or ("any" if mode == "calendar" else None)
         if cal:
             mode = "event"                 # a calendar turn is a photo strip turn: same wiping, same filters on the owner's text
         if mode not in self.PRIVACY_LEADS:
@@ -414,7 +414,10 @@ class Booth(onlinelook.OnlineLook):
                         "twelve": "How it is used: your twelve photos are printed one for each month, and the calendar in "
                                   "color is made for your phone if you scan the QR code.",
                         "year": "How it is used: your photo is made into one big colored calendar for your phone. "
-                                "Nothing is printed."}.get(cal, "How it is used: your photos are printed on your photo strip."))
+                                "Nothing is printed.",
+                        "any": "How it is used: your photo(s) are made into a calendar. The 1 month and 12 months types are "
+                               "printed, and a color copy is made for your phone if you scan the QR code. The whole year "
+                               "calendar is only on your phone, nothing is printed."}.get(cal, "How it is used: your photos are printed on your photo strip."))
             out.append(saved or "Saved? No. This booth does not keep your photos. They are wiped when your turn ends.")
             if copy:
                 out.append(copy)
@@ -498,11 +501,14 @@ class Booth(onlinelook.OnlineLook):
             out = out + ["aifun"]
         if s["video_enabled"]:
             out = out + ["video"]
-        for mid, kind in CAL_MODES.items():
-            # the whole-year calendar is only delivered as a digital copy, so it needs the Digital copy switch on
-            if s[f"cal_{kind}_on"] and (kind != "year" or s["copy_enabled"]):
-                out = out + [mid]
+        if self.cal_kinds(s):
+            out = out + ["calendar"]            # ONE Calendar tile; the three types are offered after it is picked
         return out
+
+    @staticmethod
+    def cal_kinds(s) -> list:
+        """Calendar types the owner turned on, in order. The whole-year one is only delivered as a digital copy, so it needs that switch."""
+        return [mid for mid, kind in CAL_MODES.items() if s[f"cal_{kind}_on"] and (kind != "year" or s["copy_enabled"])]
 
     @staticmethod
     def price_for(mode, s) -> int:
@@ -511,9 +517,14 @@ class Booth(onlinelook.OnlineLook):
             return int(s["video_price"])
         if mode in CAL_MODES and s[f"cal_{CAL_MODES[mode]}_price"] >= 0:
             return int(s[f"cal_{CAL_MODES[mode]}_price"])
+        if mode == "calendar":                  # the tile starts at the cheapest type that is on; the pick adjusts the price
+            kinds = Booth.cal_kinds(s)
+            return min((Booth.price_for(m, s) for m in kinds), default=int(s["price_pesos"]))
         return int(s["price_pesos"])
 
     def _mode_ok(self, mode, s):
+        if isinstance(mode, str) and mode in CAL_MODES and mode in self.cal_kinds(s):
+            return mode                         # a single calendar type by name (the kiosk goes through the Calendar tile)
         return mode if isinstance(mode, str) and mode in self.modes(s) else None
 
     def ai_load_ok(self) -> bool:
@@ -686,6 +697,9 @@ class Booth(onlinelook.OnlineLook):
                                 "qr_seconds": s["video_qr_seconds"], "max_bytes": videoshare.max_bytes(s["video_seconds"]),
                                 "saving": self.state == "video_save",
                                 "camera": self.preview.name or ""}     # the booth camera's name, so the screen picks the same one
+            if self.state == "calkind":
+                out["cal_kinds"] = [{"id": m, "kind": CAL_MODES[m], "price": (self.price_for(m, s) if s["require_coin"] else 0)}
+                                    for m in self.cal_kinds(s)]
             out["can_start"] = (not s["require_coin"]) or cs["credit"] >= s["price_pesos"]
             qr_on = self.qr_ready(s) and self.qr_online(s)
             out["qr_on"] = qr_on
@@ -735,7 +749,7 @@ class Booth(onlinelook.OnlineLook):
         with self.lock:
             if self.state != "mode":
                 raise BoothError("Not now")
-            if mode not in self.modes(s):
+            if self._mode_ok(mode, s) is None:
                 raise BoothError("Pick one")
             if mode == "aifun" and not self.aifun_online(s):
                 raise BoothError("AI Photo Fun is not available right now. Please pick another one.")
@@ -748,6 +762,11 @@ class Booth(onlinelook.OnlineLook):
                 elif price < paid:
                     self.coin.give_back(paid - price)
                 self.paid = price
+            if mode == "calendar":
+                self.mode, self.state = "friendship", "calkind"
+                self.error = ""
+                self._touch()
+                return
             if mode in CAL_MODES:
                 self._begin_calendar(CAL_MODES[mode])
                 self._touch()
@@ -760,6 +779,25 @@ class Booth(onlinelook.OnlineLook):
             self._touch()
 
     # -- Calendar types --------------------------------------------------------
+    def set_calendar_kind(self, kind):
+        """The customer tapped the Calendar tile and now picks one of the three types (1 month, 12 months, whole year)."""
+        s = self.settings.get()
+        with self.lock:
+            if self.state != "calkind":
+                raise BoothError("Not now")
+            if kind not in self.cal_kinds(s):
+                raise BoothError("Pick one")
+            if s["require_coin"]:                 # the types can cost different amounts: take the difference, or give it back
+                price, paid = self.price_for(kind, s), int(getattr(self, "paid", 0) or 0)
+                if price > paid:
+                    if not self.coin.take(price - paid):
+                        raise BoothError(f"This one is P{price}. Insert P{price - paid} more, or pick another one.")
+                elif price < paid:
+                    self.coin.give_back(paid - price)
+                self.paid = price
+            self._begin_calendar(CAL_MODES[kind])
+            self._touch()
+
     def _begin_calendar(self, kind):
         """Caller holds the lock. The customer picked a Calendar tile: ask which month / year, then take the photo(s)."""
         today = dt.date.today()

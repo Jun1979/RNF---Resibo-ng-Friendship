@@ -453,6 +453,7 @@ body.portrait #payWait{justify-content:center}
 .calStep .val{min-width:30vmin;font-size:clamp(26px,6vmin,54px);font-weight:800;letter-spacing:-.02em}
 .calStep .arrows{display:flex;gap:2vmin;align-items:center}
 .calStep .btn{min-width:13vmin;padding:1.6vmin 3vmin}
+#calKinds{grid-template-columns:1fr!important;max-width:90vmin}
 #calPrev{display:none;max-height:46vmin;max-width:80vw;border-radius:1.4vmin;box-shadow:0 1vmin 3vmin rgba(15,36,64,.25)}
 </style>
 </head>
@@ -635,6 +636,12 @@ body.portrait #payWait{justify-content:center}
     </div>
   </section>
 
+  <section class="screen col hasSteps" id="calkind">
+    <h2>Pick your calendar</h2>
+    <div class="people" id="calKinds"></div>
+    <button class="btn ghost" id="calKindBack">Cancel</button>
+  </section>
+
   <section class="screen col hasSteps" id="calpick">
     <h2 id="calTitle">Pick your month</h2>
     <p class="small" id="calSub"></p>
@@ -785,9 +792,12 @@ const MODE_INFO = {
   event: ["Photo Strip", "Several photos on one strip"],
   aifun: ["AI Photo Fun", "Be a king, an astronaut and more"],
   video: ["Video Guestbook", "Record a short video greeting"],
-  cal_month: ["Calendar: 1 month", "One month, printed, with a colored copy"],
-  cal_twelve: ["Calendar: 12 months", "Twelve poses, twelve printed months"],
-  cal_year: ["Calendar: whole year", "One big colored calendar on your phone"],
+  calendar: ["Calendar", "Your photo on a calendar"],
+};
+const CAL_KIND_INFO = {
+  month: ["1 month", "One pose. One month is printed, plus a colored copy on your phone"],
+  twelve: ["12 months", "Twelve poses. All twelve months are printed one by one"],
+  year: ["Whole year", "One pose. One big colored calendar on your phone, not printed"],
 };
 function tileCan(m){ return S.mode_can && m in S.mode_can ? S.mode_can[m] : S.can_start; }
 function tileQr(m){ return S.mode_qr && m in S.mode_qr ? S.mode_qr[m] : S.can_pay_qr; }
@@ -943,7 +953,7 @@ function show(name){
   document.querySelectorAll(".screen").forEach(e => e.classList.toggle("on", e.id === name));
   shown = name;
   robotSync();
-  const STEP = {notice:0, mode:1, template:1, people:1, solo:1, aipick:1, aiidea:1, aiconsent:1, calpick:1, shoot:2, video:2, aiwait:3, lookwait:3, aifail:3, review:3, printing:4, done:4, copy:4}[name] || 0;
+  const STEP = {notice:0, mode:1, template:1, people:1, solo:1, aipick:1, aiidea:1, aiconsent:1, calkind:1, calpick:1, shoot:2, video:2, aiwait:3, lookwait:3, aifail:3, review:3, printing:4, done:4, copy:4}[name] || 0;
   document.body.dataset.step = STEP;
   document.querySelectorAll("#steps li").forEach((li, i) => { li.classList.toggle("done", i + 1 < STEP); li.classList.toggle("cur", i + 1 === STEP); });
   if (name === "shoot"){ $("cam").classList.toggle("mirror", !!(S && S.mirror)); $("cam").src = "/camera.mjpg?t=" + Date.now(); $("camProblem").classList.remove("on"); camWatch(); }
@@ -1106,6 +1116,20 @@ function render(){
       else if (S.state === "ai_scene" || S.state === "ai_look") { buildAiPick(); show("aipick"); }
       else show(soloPick ? "solo" : "people");
       break;
+    case "calkind": {
+      const box = $("calKinds"), kinds = S.cal_kinds || [], sig = JSON.stringify([kinds, S.require_coin]);
+      if (box.dataset.sig !== sig){
+        box.dataset.sig = sig;
+        box.replaceChildren(...kinds.map(k => {
+          const info = CAL_KIND_INFO[k.kind] || [k.kind, ""], b = document.createElement("button"); b.className = "btn";
+          const sm = document.createElement("small"); sm.textContent = info[1]; b.append(info[0], sm);
+          if (S.require_coin){ const pr = document.createElement("small"); pr.className = "tilePrice"; pr.textContent = k.price > 0 ? "P" + k.price : "Free"; b.append(pr); }
+          b.onclick = () => act("calkind", {kind: k.id});
+          return b;
+        }));
+      }
+      show("calkind"); break;
+    }
     case "calpick": calBuild(); show("calpick"); break;
     case "ai_char": case "ai_prop": buildAiPick(); show("aipick"); break;
     case "ai_idea": ideaKeysBuild(); ideaShow(); show("aiidea"); break;
@@ -2005,6 +2029,7 @@ $("calMPrev").onclick = () => calMove(-1, 0); $("calMNext").onclick = () => calM
 $("calYPrev").onclick = () => calMove(0, -1); $("calYNext").onclick = () => calMove(0, 1);
 $("calGo").onclick = () => act("calendar", {month: calSel.month, year: calSel.year});
 $("calBack").onclick = () => act("end");
+$("calKindBack").onclick = () => act("end");
 $("printBtn").onclick = async () => { await flushReframe(); act("print"); };
 $("retakeBtn").onclick = () => { counting = false; act("retake"); };
 $("copyBtn").onclick = () => act("copy");

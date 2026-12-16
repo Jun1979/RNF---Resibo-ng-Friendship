@@ -119,19 +119,44 @@ def test_tiles_show_only_what_the_owner_turned_on(env):
     b, st, d = env
     assert not any(m.startswith("cal_") for m in b.modes())
     st.update({"edition": "both", "cal_month_on": True, "cal_twelve_on": True})
-    assert b.modes() == ["friendship", "event", "cal_month", "cal_twelve"]
+    assert b.modes() == ["friendship", "event", "calendar"]      # ONE Calendar tile, whatever number of types is on
     st.update({"cal_year_on": True})
-    assert "cal_year" not in b.modes()                         # it is only given as a digital copy: needs that switch
+    assert b.cal_kinds(st.get()) == ["cal_month", "cal_twelve"]  # the year type is only given as a digital copy: needs that switch
     st.update({"copy_enabled": True})
-    assert b.modes()[-1] == "cal_year"
+    assert b.cal_kinds(st.get()) == ["cal_month", "cal_twelve", "cal_year"] and b.modes().count("calendar") == 1
+    st.update({"cal_month_on": False, "cal_twelve_on": False, "cal_year_on": False})
+    assert "calendar" not in b.modes()
+
+
+def test_calendar_tile_then_pick_one_of_three_types(env):
+    b, st, d = env
+    cal_on(st, require_coin=True, price_pesos=10, cal_twelve_price=100, cal_year_price=0)
+    s = b.public_state()
+    assert s["prices"]["calendar"] == 0 and s["modes"][-1] == "calendar"       # the tile starts at the cheapest type
+    b.start("calendar")
+    b.set_mode("calendar")
+    s = b.public_state()
+    assert s["state"] == "calkind"
+    assert [(k["kind"], k["price"]) for k in s["cal_kinds"]] == [("month", 10), ("twelve", 100), ("year", 0)]
+    with pytest.raises(B.BoothError):
+        b.set_calendar_kind("cal_nonsense")
+    with pytest.raises(B.BoothError, match="Insert P100"):
+        b.set_calendar_kind("cal_twelve")                       # more money needed: the customer stays on the pick
+    assert b.public_state()["state"] == "calkind"
+    b.coin.give_back(100)
+    b.set_calendar_kind("cal_twelve")
+    assert b.public_state()["state"] == "calpick" and b.paid == 100 and b.public_state()["cal"]["kind"] == "twelve"
+    b.end()
+    with pytest.raises(B.BoothError):
+        b.set_calendar_kind("cal_month")                        # only from the pick screen
 
 
 def test_each_calendar_type_has_its_own_price_and_qr_flow(env):
     b, st, d = env
     cal_on(st, require_coin=True, price_pesos=10, cal_twelve_price=100, cal_year_price=0, qr_enabled=True)
     s = b.public_state()
-    assert s["prices"]["cal_month"] == 10 and s["prices"]["cal_twelve"] == 100 and s["prices"]["cal_year"] == 0
-    assert s["mode_can"]["cal_twelve"] is False
+    assert s["prices"]["calendar"] == 0                         # the tile: cheapest type that is on
+    assert b.price_for("cal_month", st.get()) == 10 and b.price_for("cal_twelve", st.get()) == 100 and b.price_for("cal_year", st.get()) == 0
     with pytest.raises(B.BoothError, match="Insert P100"):
         b.start("cal_twelve")
     b.coin.give_back(100)
@@ -141,7 +166,7 @@ def test_each_calendar_type_has_its_own_price_and_qr_flow(env):
     assert b.public_state()["state"] == "calpick"
     b.end()                                                     # never shot: the money goes back as credit
     assert b.coin.state()["credit"] == 100
-    assert b.public_state()["mode_qr"]["cal_twelve"] is False  # credit is enough now, so no QR is offered
+    assert b.public_state()["mode_qr"]["calendar"] is False    # credit is enough now, so no QR is offered
 
 
 def test_picking_a_cheaper_type_after_paying_gives_the_difference_back(env):
@@ -157,10 +182,9 @@ def test_privacy_notice_for_each_calendar_type_is_short_and_specific(env):
     b, st, d = env
     cal_on(st, privacy_notice=True)
     by = b.public_state()["privacy_by_mode"]
-    assert "Nothing is printed" in " ".join(by["cal_year"])
-    assert "twelve photos" in " ".join(by["cal_twelve"])
-    assert "calendar page" in " ".join(by["cal_month"])
-    assert all("strip" not in " ".join(by[m]).lower() for m in ("cal_month", "cal_twelve", "cal_year"))
+    assert "Nothing is printed" in " ".join(b.privacy_for("cal_year")) and "twelve photos" in " ".join(b.privacy_for("cal_twelve"))
+    assert "calendar page" in " ".join(b.privacy_for("cal_month"))
+    assert "whole year" in " ".join(by["calendar"]) and "strip" not in " ".join(by["calendar"]).lower()
     assert "photo strip" in " ".join(by["event"]).lower()                  # the strip's own notice is unchanged
 
 
