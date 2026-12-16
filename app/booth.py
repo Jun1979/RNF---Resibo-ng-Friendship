@@ -627,7 +627,7 @@ class Booth(onlinelook.OnlineLook):
                 "kind": self.kind,
                 "has_photo": self.photo is not None,
                 "sim_receipt": self.sim_png is not None,
-                "retakes_left": max(0, s["retakes"] - self.retakes_used),
+                "retakes_left": 0 if (self.mode == "event" and self.online) else max(0, s["retakes"] - self.retakes_used),
                 "countdown": s["countdown"],
                 "snap_mode": s["snap_mode"],
                 "stickers_on": s["stickers_enabled"],
@@ -1772,6 +1772,8 @@ class Booth(onlinelook.OnlineLook):
                 raise BoothError("Not now")
             if self.retakes_used >= s["retakes"]:
                 raise BoothError("No more retakes")
+            if self.mode == "event" and self.online:
+                raise BoothError("Online AI pictures cost money, so they cannot be retaken.")
             if self.mode == "event":
                 if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(self.frames):
                     raise BoothError("Pick a photo to retake")

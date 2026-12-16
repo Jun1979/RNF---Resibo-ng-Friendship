@@ -542,4 +542,5 @@ def make_handler(store: CopyStore, note: str = "Link expires in a few minutes.",
 def create_copy_server(store: CopyStore, host: str = "0.0.0.0", port: int = 8080, videos=None):
     srv = ThreadingHTTPServer((host, port), make_handler(store, videos=videos))
     srv.daemon_threads = True
+    srv.handle_error = lambda *a: None      # phones hanging up mid-request are not errors (no scary traceback in the window)
     return srv

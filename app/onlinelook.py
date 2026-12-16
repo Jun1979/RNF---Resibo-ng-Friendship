@@ -167,11 +167,7 @@ class OnlineLook:
             if look_id not in {lk["id"] for lk in self.look_items(s)}:
                 raise self._fail("That look is not available")
             if self.state == "review":
-                if self.look_tries >= 1 + s["retakes"]:
-                    raise self._fail(NO_TRIES_MSG)
-                self.look_id = look_id
-                self._look_go_online()
-                self._start_looks(s, list(range(len(self.frames))), count_try=True)
+                raise self._fail("The AI look cannot be changed after the picture is made: each AI picture costs money.")
             else:
                 self.look_id = look_id
             self._touch()
@@ -182,7 +178,7 @@ class OnlineLook:
         with self.lock:
             if self.mode != "event" or not self.online or not self.look_fallback or self.state != "review":
                 raise self._fail("Not now")
-            if self.look_tries >= 1 + s["retakes"]:
+            if self.look_tries >= 2:                     # one try after a failed AI picture, never more
                 raise self._fail(NO_TRIES_MSG)
             self._look_go_online()
             self._start_looks(s, list(range(len(self.frames))), count_try=True)
@@ -369,7 +365,7 @@ class OnlineLook:
         lk = ailook.BY_ID.get(self.look_id)
         return {"on": self.look_active(), "online": self.online, "look": self.look_id,
                 "look_name": lk["name"] if lk else "", "error": self.look_error, "fallback": self.look_fallback,
-                "tries_left": max(0, 1 + s["retakes"] - self.look_tries),
+                "tries_left": max(0, 2 - self.look_tries),
                 "waited": int(self.clock() - self.look_started) if self.look_started is not None and self.state == "look_wait" else 0,
                 "timeout": s["aifun_timeout"],
                 "count": len(self.look_items(s)) if self.online else 0}

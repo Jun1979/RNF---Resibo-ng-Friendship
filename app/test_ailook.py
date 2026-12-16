@@ -304,7 +304,7 @@ def test_ai_failure_gives_the_offline_look_and_one_more_try(bench, relay):
     assert b.state == "look_wait"
     b.run_looks_now()
     assert b.state == "review" and not b.look_fallback and all(f is not None for f in b.frames_ai)
-    with pytest.raises(B.BoothError, match="No more AI tries"):
+    with pytest.raises(B.BoothError, match="cannot be changed"):
         b.set_look(b.look_items()[1]["id"])
 
 
@@ -341,42 +341,31 @@ def test_daily_limit_falls_back_before_anything_is_asked(bench, relay):
     assert b.look_limit_ok()
 
 
-def test_retake_remakes_only_that_ai_picture(bench):
+def test_online_ai_pictures_cannot_be_retaken_or_remade_because_each_costs_money(bench):
     b, st, d = bench
     online_mock(st, retakes=2)
     shoot_all(b, "strip3")
     b.run_looks_now()
-    keep0, keep2 = b.frames_ai[0], b.frames_ai[2]
-    b.retake(1)
-    assert b.state == "shoot" and b.frames_ai[1] is None
-    b.capture()
-    assert b.state == "look_wait"
-    b.run_looks_now()
-    assert b.state == "review" and b.frames_ai[0] is keep0 and b.frames_ai[2] is keep2 and b.frames_ai[1] is not None
-    assert b.look_limit.today() == 4 and b.look_tries == 1
-
-
-def test_changing_the_look_on_review_remakes_the_strip(bench):
-    b, st, d = bench
-    online_mock(st, retakes=1)
-    b.start()
-    b.set_template("strip2")
-    second = b.look_items()[1]["id"]
-    b.set_look(second)                         # on the photo screen: just remembered
-    assert b.look_id == second and b.state == "shoot"
+    s = b.public_state()
+    assert s["retakes_left"] == 0                              # no Retake buttons on an online turn
+    with pytest.raises(B.BoothError, match="cannot be retaken"):
+        b.retake(1)
+    with pytest.raises(B.BoothError, match="cannot be changed"):
+        b.set_look(b.look_items()[2]["id"])
+    assert b.state == "review" and b.look_limit.today() == 3 and b.look_tries == 1
     with pytest.raises(B.BoothError):
-        b.set_look("l:No such look")
-    b.capture()
-    b.capture()
-    b.run_looks_now()
-    b.set_look(b.look_items()[2]["id"])
-    assert b.state == "look_wait" and b.look_tries == 2
-    b.run_looks_now()
-    assert b.state == "review"
-    with pytest.raises(B.BoothError):
-        b.set_background("blur")               # the AI makes the whole picture: no background picker
+        b.set_background("blur")
     with pytest.raises(B.BoothError):
         b.set_photo_frame("none")
+
+
+def test_retakes_still_work_on_an_offline_turn(bench):
+    b, st, d = bench
+    st.update({"retakes": 2})
+    shoot_all(b, "strip3")
+    assert b.public_state()["retakes_left"] == 2
+    b.retake(1)
+    assert b.state == "shoot"
 
 
 def test_slow_ai_gives_up_with_the_offline_look_and_ignores_the_late_answer(bench):
