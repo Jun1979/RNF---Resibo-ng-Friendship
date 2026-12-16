@@ -16,6 +16,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import calendar_art  # noqa: E402
 import decor  # noqa: E402
 import receipt as R  # noqa: E402
 
@@ -55,6 +56,26 @@ TEMPLATES: list[dict] = [
     {"id": "magazine", "name": "Magazine cover", "frames": 1, "cols": 1, "ratio": 4 / 3, "style": "magazine"},
 ]
 MAGAZINE = "magazine"
+
+# Calendar booth types (not in TEMPLATES: the customer never picks them in the layout list, the booth sets them).
+# One photo frame is 1.43 : 1 (landscape) on every calendar page, so the colour pages and the receipt agree.
+CAL_RATIO = 0.7
+CAL_TEMPLATES = {
+    "month": {"id": "cal_month", "name": "Calendar (1 month)", "frames": 1, "cols": 1, "ratio": CAL_RATIO,
+              "style": "calendar", "cal_kind": "month"},
+    "twelve": {"id": "cal_twelve", "name": "Calendar (12 months)", "frames": 12, "cols": 1, "ratio": CAL_RATIO,
+               "style": "calendar", "cal_kind": "twelve"},
+    "year": {"id": "cal_year", "name": "Calendar (whole year)", "frames": 1, "cols": 1, "ratio": CAL_RATIO,
+             "style": "calendar", "cal_kind": "year"},
+}
+
+
+def calendar_template(kind: str, year: int, month: int = 1) -> dict:
+    """The template of a calendar booth type for this year (and month, for the one-month type)."""
+    if kind not in CAL_TEMPLATES:
+        raise KeyError(kind)
+    calendar_art.check_period(year, month)
+    return {**CAL_TEMPLATES[kind], "cal_year": year, "cal_month": month}
 BY_ID = {t["id"]: t for t in TEMPLATES}
 GAP = 12
 DECOR_STYLES = ("bunting", "ribbon", "elegant", "scrap", "arch")
@@ -355,6 +376,15 @@ def render_strip(tpl: dict, photos: list, when: dt.datetime, *, name: str = "", 
             decor.star(p.d, sx, sy, r)
         p.y = y + fh + 26
         p.y += decor.sparkle_rule(p.d, p.w, p.pad, p.y, "heart") + 6
+        _footer(p, when, name, footer, brand)
+    elif style == "calendar":                                      # one month page: the photo, then the month's grid
+        if name:
+            _name_line(p, name)
+        if tagline:
+            p.center(tagline, p.fi)
+        p.gap(6)
+        _place(p, tpl, photos, fw, fh)
+        calendar_art.draw_month_1bit(p, tpl["cal_year"], tpl["cal_month"])
         _footer(p, when, name, footer, brand)
     elif style == "magazine":                                      # the cover carries its own title
         x = (p.w - fw) // 2

@@ -426,6 +426,8 @@ class App:
             b.set_mode(body.get("mode"))
         elif name == "template":
             b.set_template(body.get("id"))
+        elif name == "calendar":
+            b.set_calendar(body.get("month"), body.get("year"))
         elif name == "people":
             b.set_people(body.get("n"), body.get("kind"), body.get("buddy") is True)
         elif name == "capture":
@@ -1404,7 +1406,7 @@ SUPER_POST = {"cost": "super_cost", "wallet": "super_wallet", "prices": "super_p
 SUPER_ONLY_SETTINGS = ("aifun_usd_php",)
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
-KIOSK_POST = ("start", "mode", "template", "people", "capture", "retake", "background", "pframe", "reframe", "print", "copy", "end", "ping",
+KIOSK_POST = ("start", "mode", "template", "calendar", "people", "capture", "retake", "background", "pframe", "reframe", "print", "copy", "end", "ping",
               "ai_pick", "ai_idea", "ai_how", "ai_back", "ai_agree", "ai_retry", "ai_plain", "pay_qr", "pay_continue", "pay_cancel",
               "video_problem", "look", "look_retry")
 
@@ -1543,6 +1545,11 @@ def make_handler(app: App, allowed_hosts: set):
                     if png is None:
                         raise LookupError("no qr")
                     return self._send(200, png, "image/png")
+                if p == "/api/kiosk/calendar.jpg":
+                    jpg = app.booth.cal_preview_jpeg()
+                    if jpg is None:
+                        raise LookupError("no calendar")
+                    return self._send(200, jpg, "image/jpeg")
                 if p == "/api/kiosk/receipt.png":
                     png = app.booth.sim_receipt_png()
                     if png is None:
