@@ -22,6 +22,7 @@ import time
 
 import ailook
 import aifun as aifun_mod
+import supplier as supplier_mod
 import event as event_mod
 import vision as vision_mod
 
@@ -85,6 +86,8 @@ class OnlineLook:
                 return True
         elif s["aifun_provider"] == "mock" or self.aifun_base_url:
             return True
+        elif self.supplier.active():
+            return not self.supplier.error          # only the supplier server needs to be reachable
         host = self.look_host(s)
         if not host:
             return False
@@ -248,7 +251,8 @@ class OnlineLook:
 
         def one(j):
             i, src, prompt, aspect = j
-            return i, ailook.make(src, prompt, aspect=aspect, **args)
+            with supplier_mod.part("look"):
+                return i, ailook.make(src, prompt, aspect=aspect, **args)
 
         def work():
             results = {}

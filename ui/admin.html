@@ -307,12 +307,12 @@ const GROUPS = [
   ["money", "Payment", [["coin", "Price and coins"], ["qr", "QR payment"]]],
   ["output", "Print and copy", [["printer", "Printer"], ["copy", "Digital copy"]]],
   ["system", "System", [["storage", "Storage"], ["security", "Counters and PIN"], ["watchdog", "Watchdog"]]]];
-const HIDDEN_GROUP = ["maint", "Supplier", [["aicost", "AI cost"], ["aiload", "AI load"], ["credit", "Credit setup"], ["art", "Art maker"], ["robotface", "Robot face"], ["firewall", "Windows Firewall"], ["qrtest", "QR payment test"]]];
+const HIDDEN_GROUP = ["maint", "Supplier", [["aicost", "AI cost"], ["aiload", "AI load"], ["supplier", "Supplier server"], ["credit", "Credit setup"], ["art", "Art maker"], ["robotface", "Robot face"], ["firewall", "Windows Firewall"], ["qrtest", "QR payment test"]]];
 const TAB_VIEWS = {
   details: () => detailsView(), booth: () => boothView(), privacy: () => privacyView(),
   look: () => receiptLookView(), fonts: () => fontsView(),
   camera: () => cameraView(), tone: () => photoToneView(), stickers: () => stickersView(), robot: () => robotView(),
-  pictures: () => picturesView(), credit: () => creditView(),
+  pictures: () => picturesView(), credit: () => creditView(), supplier: () => supplierView(),
   strips: () => stripsView(), backgrounds: () => backgroundsView(), cutout: () => cutoutView(), frames: () => framesView(),
   covers: () => coversView(), video: () => videoView(), calendar: () => calendarView(),
   roast: () => smartRoastView(), balance: () => walletView(), aifun: () => aifunView("service"), aicost: () => aiCostView(), aiload: () => aiLoadView(), ailooks: () => aifunView("looks"), aichoices: () => aifunView("choices"), aiholds: () => aifunView("holds"),
@@ -934,6 +934,40 @@ function picturesView() {
     if (looks.length && off.length >= looks.length) { toast("Keep at least one look on", "bad"); return false; }
     return saveSettings({picture_mode: mode.get(), online_pay: pay.get(), look_daily_limit: lim.get(),
                          look_default: dflt.get(), look_off: off, look_prompts: prompts});
+  };
+  return {el, save};
+}
+function supplierView() {
+  const st = A.settings, o = A.supplier || {};
+  const on = fChk("Use the booth supplier's server for every AI call (the server keeps the API keys, the prices and this booth's AI load)", st.supplier_on);
+  const url = fText("Server address (starts with https://)", st.supplier_url, {max: 200, ph: "https://booth.example.com"});
+  const tok = fText("This booth's code (from the supplier's panel; leave empty to keep the saved one)", "", {type: "password", max: 128});
+  const out = h("div", {class: "hint"});
+  const fmt = r => {
+    const c = r.choices || {}, w = r.wallet;
+    out.replaceChildren(
+      h("div", {}, "Server reached." + (w ? " Balance: " + peso(w.balance_php || 0) + (w.pictures_left != null ? " (about " + w.pictures_left + " AI pictures left)" : "") + "." : "")),
+      h("div", {}, "AI pictures: " + (c.image_provider || "?") + " / " + (c.image_model || "?") + ". Smart roast: " + (c.vision_provider || "?") + " / " + (c.vision_model || "?") + "."),
+      h("div", {}, "Keys on the server: " + (Object.keys(r.ready || {}).filter(k => r.ready[k]).join(", ") || "none") + "."));
+  };
+  if (o.active && o.wallet) fmt(o);
+  else if (o.error) out.textContent = "Last problem: " + o.error;
+  const el = card("Supplier server (AI paid from the AI load kept on the server)",
+    h("p", {class: "hint"}, "The supplier gives the server address and a booth code. With this on, the booth sends its AI pictures and Smart roast checks to the server: no API key is kept on this booth, the AI service and model are the ones the supplier picked, and the AI load is the server's. Everything else keeps working without internet. The code is kept in its own file on this booth and is never shown again."),
+    on.el, url.el, tok.el,
+    h("p", {class: "hint"}, o.has_token ? "A booth code is saved (ends in " + o.token_end + ")." : "No booth code saved yet."),
+    h("div", {style: "display:flex;gap:8px;flex-wrap:wrap"},
+      h("button", {class: "ghost", onclick: () => run(async () => {
+        if (!await saveIfDirty()) return;
+        fmt(await api("/api/admin/supplier/check", {}));
+      })}, "Check the server (free)"),
+      o.has_token ? h("button", {class: "ghost", onclick: () => run(async () => { A = await api("/api/admin/supplier/token", {token: ""}); show(); }, "Booth code removed")}, "Remove booth code") : ""),
+    out,
+    h("p", {class: "hint"}, "Do not use \"Credits bought from the booth seller\" together with this: the server replaces it."));
+  const save = async () => {
+    const t = tok.get().trim();
+    if (t && !await run(async () => { A = await api("/api/admin/supplier/token", {token: t}); })) return false;
+    return saveSettings({supplier_url: url.get().trim(), supplier_on: on.get()});
   };
   return {el, save};
 }

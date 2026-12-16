@@ -486,10 +486,10 @@ def test_meter_counts_cost_in_pesos_and_topup_resets(tmp_path):
     assert m.snapshot("deepseek")["set"] is False
     m.set_rates(usd_php=60)
     m.topup(100)
-    m.add("deepseek", 1_000_000, 1_000_000)                  # 0.44 + 1.32 = 1.76 USD at 60 = 105.6 pesos
+    m.add("deepseek", 1_000_000, 1_000_000)                  # 0.30 + 1.20 = 1.50 USD at 60 = 90 pesos
     s = m.snapshot("deepseek")
-    assert s["spent_php"] == pytest.approx(105.6) and s["left_php"] == pytest.approx(-5.6) and s["checks_left"] == 0
-    assert V.Meter(tmp_path / "m.json").snapshot("deepseek")["spent_php"] == pytest.approx(105.6)   # survives restart
+    assert s["spent_php"] == pytest.approx(90.0) and s["left_php"] == pytest.approx(10.0) and s["checks_left"] == 0
+    assert V.Meter(tmp_path / "m.json").snapshot("deepseek")["spent_php"] == pytest.approx(90.0)   # survives restart
     m.topup(200)
     s = m.snapshot("deepseek")
     assert s["spent_php"] == 0 and s["left_php"] == 200 and s["checks"] == 0 and s["tokens"] == {}

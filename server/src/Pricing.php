@@ -22,7 +22,7 @@ final class Pricing
         'gpt-image-2.6-flare' => [5.0, 8.0, 30.0, 30.0],
     ];
     /** Smart roast text models, US$ per 1M tokens (in, out): the supplier can change these on the Settings page. */
-    public const TEXT_PRICES = ['anthropic' => [0.10, 0.50], 'openai' => [1.00, 5.00], 'deepseek' => [0.44, 1.32]];
+    public const TEXT_PRICES = ['anthropic' => [0.10, 0.50], 'openai' => [1.00, 5.00], 'deepseek' => [0.30, 1.20]];
     public const TOKEN_KEYS = ['in_text', 'in_image', 'out_text', 'out_image'];
 
     public static function ratesFor(string $model): ?array

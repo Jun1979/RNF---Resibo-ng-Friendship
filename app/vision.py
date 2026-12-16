@@ -27,6 +27,8 @@ from pathlib import Path
 
 from PIL import Image
 
+import supplier
+
 API_URL = "https://api.anthropic.com"
 API_VERSION = "2023-06-01"
 DEFAULT_MODEL = "claude-haiku-5-5"
@@ -70,7 +72,7 @@ def list_openai_chat_models(key: str, timeout: float = 20.0, base_url: str | Non
     req = urllib.request.Request((base_url or PROVIDER_URL["openai"]).rstrip("/") + "/v1/models", method="GET",
                                  headers={"Authorization": "Bearer " + key})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with supplier.urlopen(req, timeout=timeout) as resp:
             raw = resp.read(MAX_REPLY_BYTES * 5 + 1)
     except urllib.error.HTTPError as e:
         hint = {401: "the API key was refused", 403: "the API key has no access",
@@ -234,7 +236,7 @@ def call_anthropic(jpeg: bytes, people: int | None, key: str, model: str,
         headers={"x-api-key": key, "anthropic-version": API_VERSION,
                  "content-type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with supplier.urlopen(req, timeout=timeout) as resp:
             raw = resp.read(MAX_REPLY_BYTES + 1)
     except urllib.error.HTTPError as e:
         hint = {401: "the API key was refused", 403: "the API key has no access",
@@ -275,7 +277,7 @@ def call_openai_compatible(jpeg: bytes, people: int | None, key: str, model: str
         data=json.dumps(payload).encode("utf-8"), method="POST",
         headers={"Authorization": "Bearer " + key, "content-type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with supplier.urlopen(req, timeout=timeout) as resp:
             raw = resp.read(MAX_REPLY_BYTES + 1)
     except urllib.error.HTTPError as e:
         hint = {400: "the service refused the request (is the model name right and does it accept pictures?)",
@@ -408,10 +410,10 @@ def _atomic_write(path: Path, data: dict) -> None:
 
 # USD per 1M tokens (input, output). Estimates from the providers' public price pages checked Dec 2026; the owner can edit them
 # in Admin because providers change prices. DeepSeek is listed at its peak-hour rate (off-peak is half).
-DEFAULT_PRICES = {"anthropic": [0.10, 0.50], "openai": [1.00, 5.00], "deepseek": [0.44, 1.32], "mock": [0.0, 0.0]}
+DEFAULT_PRICES = {"anthropic": [0.10, 0.50], "openai": [1.00, 5.00], "deepseek": [0.30, 1.20], "mock": [0.0, 0.0]}
 # Starting prices of earlier versions. A saved price still equal to one of these was never edited by the owner,
 # so it follows the new default (gpt-5-mini 0.25/2.00 -> gpt-6.1-terra 1.00/5.00).
-OLD_DEFAULT_PRICES = {"openai": ([0.25, 2.00],)}
+OLD_DEFAULT_PRICES = {"openai": ([0.25, 2.00],), "deepseek": ([0.44, 1.32],)}
 DEFAULT_USD_PHP = 58.0         # placeholder exchange rate: the owner should set the real one
 
 
@@ -518,6 +520,7 @@ class KeyStore:
         import keyvault
         self.path = Path(path)
         self.files = keyvault.Mirrored(self.path, backup_dir, _vision_has_keys, _atomic_write)
+        self.remote = None          # the supplier server (supplier.Supplier) when this booth uses it: it holds the keys
 
     def _read(self) -> dict:
         return self.files.read()
@@ -527,11 +530,15 @@ class KeyStore:
         return keyvault.ends_with(self.get(provider))
 
     def get(self, provider: str = "anthropic") -> str:
+        if self.remote is not None and self.remote.active() and provider != "mock":
+            return supplier.PLACEHOLDER_KEY
         d = self._read()
         k = d.get("key", "") if provider == "anthropic" else (d.get("keys") or {}).get(provider, "")
         return k if isinstance(k, str) else ""
 
     def has_key(self, provider: str = "anthropic") -> bool:
+        if self.remote is not None and self.remote.active():
+            return self.remote.ready(provider)
         return bool(self.get(provider))
 
     def set(self, key: str, provider: str = "anthropic") -> None:
