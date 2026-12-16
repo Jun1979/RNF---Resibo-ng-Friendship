@@ -1,4 +1,4 @@
-"""Calendar booth types: one month (printed + colour backup), twelve months (twelve prints), whole year (colour only)."""
+"""Calendar booth types: one month (printed + colour backup) and whole year (colour only). The 12-months type is retired."""
 import datetime as dt
 import io
 import os
@@ -121,31 +121,32 @@ def test_tiles_show_only_what_the_owner_turned_on(env):
     st.update({"edition": "both", "cal_month_on": True, "cal_twelve_on": True})
     assert b.modes() == ["friendship", "event", "calendar"]      # ONE Calendar tile, whatever number of types is on
     st.update({"cal_year_on": True})
-    assert b.cal_kinds(st.get()) == ["cal_month", "cal_twelve"]  # the year type is only given as a digital copy: needs that switch
+    assert b.cal_kinds(st.get()) == ["cal_month"]               # the year type is only given as a digital copy: needs that switch
     st.update({"copy_enabled": True})
-    assert b.cal_kinds(st.get()) == ["cal_month", "cal_twelve", "cal_year"] and b.modes().count("calendar") == 1
+    assert b.cal_kinds(st.get()) == ["cal_month", "cal_year"] and b.modes().count("calendar") == 1
     st.update({"cal_month_on": False, "cal_twelve_on": False, "cal_year_on": False})
     assert "calendar" not in b.modes()
 
 
-def test_calendar_tile_then_pick_one_of_three_types(env):
+def test_calendar_tile_then_pick_one_of_two_types(env):
     b, st, d = env
-    cal_on(st, require_coin=True, price_pesos=10, cal_twelve_price=100, cal_year_price=0)
+    cal_on(st, require_coin=True, price_pesos=10, cal_year_price=100)
     s = b.public_state()
-    assert s["prices"]["calendar"] == 0 and s["modes"][-1] == "calendar"       # the tile starts at the cheapest type
+    assert s["prices"]["calendar"] == 10 and s["modes"][-1] == "calendar"       # the tile starts at the cheapest type
+    b.coin.give_back(10)
     b.start("calendar")
     b.set_mode("calendar")
     s = b.public_state()
     assert s["state"] == "calkind"
-    assert [(k["kind"], k["price"]) for k in s["cal_kinds"]] == [("month", 10), ("twelve", 100), ("year", 0)]
+    assert [(k["kind"], k["price"]) for k in s["cal_kinds"]] == [("month", 10), ("year", 100)]
     with pytest.raises(B.BoothError):
         b.set_calendar_kind("cal_nonsense")
-    with pytest.raises(B.BoothError, match="Insert P100"):
-        b.set_calendar_kind("cal_twelve")                       # more money needed: the customer stays on the pick
+    with pytest.raises(B.BoothError, match="Insert P90 more"):
+        b.set_calendar_kind("cal_year")                         # more money needed: the customer stays on the pick
     assert b.public_state()["state"] == "calkind"
-    b.coin.give_back(100)
-    b.set_calendar_kind("cal_twelve")
-    assert b.public_state()["state"] == "calpick" and b.paid == 100 and b.public_state()["cal"]["kind"] == "twelve"
+    b.coin.give_back(90)
+    b.set_calendar_kind("cal_year")
+    assert b.public_state()["state"] == "calpick" and b.paid == 100 and b.public_state()["cal"]["kind"] == "year"
     b.end()
     with pytest.raises(B.BoothError):
         b.set_calendar_kind("cal_month")                        # only from the pick screen
@@ -153,16 +154,16 @@ def test_calendar_tile_then_pick_one_of_three_types(env):
 
 def test_each_calendar_type_has_its_own_price_and_qr_flow(env):
     b, st, d = env
-    cal_on(st, require_coin=True, price_pesos=10, cal_twelve_price=100, cal_year_price=0, qr_enabled=True)
+    cal_on(st, require_coin=True, price_pesos=10, cal_year_price=100, qr_enabled=True)
     s = b.public_state()
-    assert s["prices"]["calendar"] == 0                         # the tile: cheapest type that is on
-    assert b.price_for("cal_month", st.get()) == 10 and b.price_for("cal_twelve", st.get()) == 100 and b.price_for("cal_year", st.get()) == 0
+    assert s["prices"]["calendar"] == 10                        # the tile: cheapest type that is on
+    assert b.price_for("cal_month", st.get()) == 10 and b.price_for("cal_year", st.get()) == 100
     with pytest.raises(B.BoothError, match="Insert P100"):
-        b.start("cal_twelve")
+        b.start("cal_year")
     b.coin.give_back(100)
-    b.start("cal_twelve")
+    b.start("cal_year")
     assert b.paid == 100
-    b.set_mode("cal_twelve")
+    b.set_mode("cal_year")
     assert b.public_state()["state"] == "calpick"
     b.end()                                                     # never shot: the money goes back as credit
     assert b.coin.state()["credit"] == 100
@@ -171,9 +172,9 @@ def test_each_calendar_type_has_its_own_price_and_qr_flow(env):
 
 def test_picking_a_cheaper_type_after_paying_gives_the_difference_back(env):
     b, st, d = env
-    cal_on(st, require_coin=True, price_pesos=10, cal_twelve_price=100)
+    cal_on(st, require_coin=True, price_pesos=10, cal_year_price=100)
     b.coin.give_back(100)
-    b.start("cal_twelve")
+    b.start("cal_year")
     b.set_mode("cal_month")
     assert b.paid == 10 and b.coin.state()["credit"] == 90
 
@@ -182,7 +183,7 @@ def test_privacy_notice_for_each_calendar_type_is_short_and_specific(env):
     b, st, d = env
     cal_on(st, privacy_notice=True)
     by = b.public_state()["privacy_by_mode"]
-    assert "Nothing is printed" in " ".join(b.privacy_for("cal_year")) and "twelve photos" in " ".join(b.privacy_for("cal_twelve"))
+    assert "Nothing is printed" in " ".join(b.privacy_for("cal_year"))
     assert "calendar page" in " ".join(b.privacy_for("cal_month"))
     assert "whole year" in " ".join(by["calendar"]) and "strip" not in " ".join(by["calendar"]).lower()
     assert "photo strip" in " ".join(by["event"]).lower()                  # the strip's own notice is unchanged
@@ -242,41 +243,53 @@ def test_period_checks(env):
         b.set_calendar(4, TODAY.year)                          # not twice
 
 
-def test_twelve_months_turn_takes_twelve_poses_and_prints_twelve_pages(env):
+def test_twelve_months_type_is_retired(env):
+    b, st, d = env
+    cal_on(st)                                                  # the old setting may still be on: it is ignored
+    assert b.cal_kinds(st.get()) == ["cal_month", "cal_year"]
+    b.start()
+    b.set_mode("calendar")
+    assert [k["kind"] for k in b.public_state()["cal_kinds"]] == ["month", "year"]
+    with pytest.raises(B.BoothError):
+        b.set_calendar_kind("cal_twelve")
+
+
+def test_calendar_gets_a_random_design_and_it_can_be_changed_after_the_snap(env):
     b, st, d = env
     cal_on(st)
-    pick(b, "cal_twelve", 7, TODAY.year)                       # the month is ignored: always January to December
+    seen = set()
+    for _ in range(12):
+        pick(b, "cal_month")
+        seen.add(b.public_state()["cal"]["design"])
+        b.end()
+    assert len(seen) >= 3 and seen <= set(CA.DESIGN_IDS)       # random, not always the same one
+    pick(b, "cal_month")
     s = b.public_state()
-    assert s["frames_total"] == 12 and s["cal"]["month"] == 1 and s["cal"]["kind"] == "twelve"
-    for i in range(12):
-        assert b.public_state()["frame_i"] == i
-        b.capture()
-    assert b.public_state()["state"] == "review"
-    sent = []
-    real = P.print_image
-    P.print_image = lambda pr, img, *a, **k: (sent.append(img.copy()), real(pr, img, *a, **k))[1]
-    try:
-        b.print()
-    finally:
-        P.print_image = real
-    assert b.public_state()["state"] == "done" and len(sent) == 12 and b.counters.snapshot()["prints"] == 1
-    assert len({im.tobytes() for im in sent}) == 12            # twelve different pages
+    assert s["cal"]["designs"] == []                            # the picker only shows on the check screen
+    with pytest.raises(B.BoothError):
+        b.set_calendar_design("night")                          # not before the photo is taken
+    take_all(b, 1)
+    s = b.public_state()
+    assert [x["id"] for x in s["cal"]["designs"]] == list(CA.DESIGN_IDS)
+    b.set_calendar_design("night")
+    assert b.public_state()["cal"]["design"] == "night"
+    with pytest.raises(B.BoothError):
+        b.set_calendar_design("nonsense")
+    prev = Image.open(io.BytesIO(b.cal_review_jpeg()))
+    assert prev.format == "JPEG" and prev.height > prev.width
+    b.print()
     tok = b.make_copy()
-    sheet = Image.open(io.BytesIO(b.copy.get(tok, kind="cal")))
-    assert sheet.width > sheet.height
+    night = Image.open(io.BytesIO(b.copy.get(tok, kind="cal"))).convert("RGB")
+    assert sum(night.getpixel((5, 5))) < 300                    # the Night design's dark page reached the phone copy
     b.end()
 
 
-def test_twelve_months_retake_one_pose(env):
-    b, st, d = env
-    cal_on(st, retakes=1)
-    pick(b, "cal_twelve")
-    take_all(b, 12)
-    b.retake(4)
-    s = b.public_state()
-    assert s["state"] == "shoot" and s["frame_i"] == 4 and s["frames_done"] == 11
-    b.capture()
-    assert b.public_state()["state"] == "review"
+def test_every_design_draws_month_and_year_pages():
+    ph = Image.new("RGB", (400, 300), (120, 170, 220))
+    for did in CA.DESIGN_IDS:
+        assert CA.render_month_page(ph, 2027, 2, size=(300, 400), design=did).size == (300, 400)
+        assert CA.render_year_page(ph, 2027, size=(300, 464), design=did).size == (300, 464)
+    assert CA.render_month_page(ph, 2027, 2, size=(300, 400), design="bogus").size == (300, 400)   # unknown id: Classic
 
 
 def test_whole_year_turn_prints_nothing_and_gives_one_big_colour_picture(env):

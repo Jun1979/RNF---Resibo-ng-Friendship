@@ -31,6 +31,9 @@ FALLBACK_MSG = "The AI picture did not work this time, so the booth's own look i
 NO_TRIES_MSG = "No more AI tries for this strip."
 
 
+# AI looks cost one paid AI picture per photo but the customer pays once, so they are only for layouts with this many photos.
+ONLINE_MAX_FRAMES = 1
+
 class OnlineLook:
     """Mixed into Booth. Needs: settings, lock, clock, rng, dir, template, frames*, bg, pframe, state, mode, journal."""
 
@@ -132,7 +135,11 @@ class OnlineLook:
         """set_template: decide once whether this strip is online. Caller holds the lock."""
         self._look_reset()
         self.frames_ai = [None] * tpl["frames"]
-        if self.look_usable(s):
+        if s["picture_mode"] == "online" and tpl["frames"] > ONLINE_MAX_FRAMES:
+            # A strip with several photos is one payment but one paid AI picture per photo, so it would lose money:
+            # the AI looks are only for single-photo layouts. Several photos always use the booth's own look.
+            self._note("look_offline", "Online look not used: this layout has several photos (AI looks are for single-photo layouts).")
+        elif self.look_usable(s):
             self.online = True
             self.bg = "none"
             self.pframe = "none"

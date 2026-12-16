@@ -80,6 +80,13 @@ class FakeRelay:
         self.srv.server_close()
 
 
+@pytest.fixture(autouse=True)
+def _allow_strips_online(monkeypatch, request):
+    """The machinery tests below use multi-photo strips; the single-photo-only rule has its own tests at the end."""
+    if "single_only" not in request.keywords:
+        monkeypatch.setattr("onlinelook.ONLINE_MAX_FRAMES", 8)
+
+
 @pytest.fixture()
 def relay():
     r = FakeRelay()
@@ -663,3 +670,18 @@ def test_enhance_setting_validates(tmp_path):
     for bad in ({"photo_enhance": "yes"}, {"photo_enhance_strength": 5}, {"photo_enhance_strength": 101}):
         with pytest.raises(ValueError):
             st.update(bad)
+
+
+@pytest.mark.single_only
+def test_ai_looks_are_only_for_single_photo_layouts(bench):
+    b, st, d = bench
+    online_mock(st)
+    b.start()
+    b.set_template("strip4")                                    # four photos for one payment: never online
+    s = b.public_state()
+    assert s["online_look"]["on"] is False and s["online_look"]["online"] is False
+    assert b.online is False
+    b.end()
+    b.start()
+    b.set_template("single")                                    # one photo: online as set
+    assert b.public_state()["online_look"]["online"] is True

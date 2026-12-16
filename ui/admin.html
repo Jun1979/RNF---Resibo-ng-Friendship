@@ -869,7 +869,7 @@ function picturesView() {
   const st = A.settings, o = A.online || {looks: [], groups: [], log: []};
   const mode = bigChoice("picmode", st.picture_mode, [
     ["offline", "Offline (the booth's own looks)", "The backgrounds, event frames and magazine covers saved on this booth. Works with no internet. No cost per photo."],
-    ["online", "Online (AI makes the picture)", "The AI redraws the whole picture from the camera photo, so the light and sharpness match and nothing looks pasted. Needs internet. Each photo costs money."]]);
+    ["online", "Online (AI makes the picture)", "The AI redraws the whole picture from the camera photo, so the light and sharpness match and nothing looks pasted. Needs internet. Each photo costs money. Only for layouts with ONE photo (Souvenir, Magazine cover, Gazette, Wanted...). Layouts with several photos always use the offline look, because they are one payment but one paid AI picture per photo."]]);
   const pay = bigChoice("picpay", st.online_pay, [
     ["own_key", "The client's own API key", "Uses the AI service, model and key saved in Online AI > AI Photo Fun. The client pays the AI service directly."],
     ["credits", "Credits bought from the booth seller", "The booth sends the photo to the seller's credit server, which makes the picture with the seller's key. One credit per photo. Your booth supplier sets it up."]]);
@@ -880,7 +880,7 @@ function picturesView() {
     const credits = pay.get() === "credits";
     payInfo.replaceChildren(credits
       ? h("span", {}, o.has_token ? "Booth code saved (ends in " + o.token_end + ")." + (o.credits != null ? " Credits left (last check): " + o.credits + "." : "") : "No booth code saved yet. Ask your booth supplier to set it up.")
-      : h("span", {}, "Service: " + o.provider + ". " + (o.has_key ? "Key saved." : "No key saved yet: save it in Online AI > AI Photo Fun.") + " " + o.price + " A strip of 4 photos: " + o.price4.replace(/^About /, "about ")));
+      : h("span", {}, "Service: " + o.provider + ". " + (o.has_key ? "Key saved." : "No key saved yet: save it in Online AI > AI Photo Fun.") + " " + o.price));
   };
   pay.on(paintPay); paintPay();
   const lim = fNum("Most online pictures per day (0 = no limit). After this the booth uses its own looks until tomorrow.", st.look_daily_limit, 0, 100000);
@@ -1030,11 +1030,10 @@ function videoView() {
   return {el, save};
 }
 
-/* ---------- Calendar: three start-screen types made from the photo strip engine ---------- */
+/* ---------- Calendar: two start-screen types made from the photo strip engine ---------- */
 function calendarView() {
   const st = A.settings;
   const kinds = [["month", "Calendar: 1 month", "One pose. A one-month calendar page is printed on the receipt printer, plus a colored copy on the phone.", false],
-                 ["twelve", "Calendar: 12 months", "Twelve poses. Twelve months are printed one after another on the receipt printer, plus one colored sheet on the phone. Set its own price: it uses much more paper.", false],
                  ["year", "Calendar: whole year", "One pose. Nothing is printed: the guest gets one big colored calendar (tabloid shape, for printing on a big printer later) on the phone. It needs Print and copy > Digital copy to be on.", true]];
   const rows = kinds.map(([k, name, about, needCopy]) => {
     const on = fChk("Offer \"" + name + "\" on the start screen", st["cal_" + k + "_on"]);
