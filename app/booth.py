@@ -425,7 +425,7 @@ class Booth(onlinelook.OnlineLook):
                                   "color is made for your phone if you scan the QR code.",
                         "year": "How it is used: your photo is made into one big colored calendar for your phone. "
                                 "Nothing is printed.",
-                        "any": "How it is used: your photo(s) are made into a calendar. The 1 month and 12 months types are "
+                        "any": "How it is used: your photo is made into a calendar. The 1 month type is "
                                "printed, and a color copy is made for your phone if you scan the QR code. The whole year "
                                "calendar is only on your phone, nothing is printed."}.get(cal, "How it is used: your photos are printed on your photo strip."))
             out.append(saved or "Saved? No. This booth does not keep your photos. They are wiped when your turn ends.")
@@ -518,7 +518,9 @@ class Booth(onlinelook.OnlineLook):
     @staticmethod
     def cal_kinds(s) -> list:
         """Calendar types the owner turned on, in order. The whole-year one is only delivered as a digital copy, so it needs that switch."""
-        return [mid for mid, kind in CAL_MODES.items() if s[f"cal_{kind}_on"] and (kind != "year" or s["copy_enabled"])]
+        return [mid for mid, kind in CAL_MODES.items()
+                if kind != "twelve"                      # the 12-poses type was retired: only 1 month and Whole year are offered
+                and s[f"cal_{kind}_on"] and (kind != "year" or s["copy_enabled"])]
 
     @staticmethod
     def price_for(mode, s) -> int:
@@ -724,7 +726,8 @@ class Booth(onlinelook.OnlineLook):
                 out["cal"] = {"kind": self.cal["kind"], "month": self.cal["month"], "year": self.cal["year"],
                               "month_name": calendar_art.MONTHS[self.cal["month"] - 1],
                               "years": [now.year - 1, now.year + 3], "ready": self.cal_preview is not None,
-                              "print": self.cal["kind"] != "year"}
+                              "print": self.cal["kind"] != "year", "design": self.cal.get("design"),
+                              "designs": calendar_art.design_list() if self.state == "review" else []}
             if self.mode == "video":
                 out["stickers_on"] = False
                 out["smart_roast"] = False
@@ -837,7 +840,8 @@ class Booth(onlinelook.OnlineLook):
         """Caller holds the lock. The customer picked a Calendar tile: ask which month / year, then take the photo(s)."""
         today = dt.date.today()
         self.mode = "event"
-        self.cal = {"kind": kind, "month": today.month, "year": today.year}
+        self.cal = {"kind": kind, "month": today.month, "year": today.year,
+                    "design": self.rng.choice(calendar_art.DESIGN_IDS)}      # a random look; the customer can change it after the snap
         self.state = "calpick"
         self.error = ""
 
@@ -861,7 +865,7 @@ class Booth(onlinelook.OnlineLook):
                 raise BoothError("Pick a year from %d to %d" % (today.year - 1, today.year + 3))
             tpl = event_mod.calendar_template(kind, year, month)
             n = tpl["frames"]
-            self.cal = {"kind": kind, "month": month, "year": year}
+            self.cal = {"kind": kind, "month": month, "year": year, "design": self.cal.get("design") or calendar_art.DEFAULT_DESIGN}
             self.template = tpl
             self.frames = [None] * n
             self.frames_raw = [None] * n
@@ -876,6 +880,29 @@ class Booth(onlinelook.OnlineLook):
             self.frame_i = 0
             self.state = "shoot"
             self._touch()
+
+    def set_calendar_design(self, design):
+        """Review screen: the customer picked another look for the colour calendar (phone copy / whole-year page)."""
+        with self.lock:
+            if not self.cal or self.state != "review":
+                raise BoothError("Not now")
+            if design not in calendar_art.DESIGNS:
+                raise BoothError("That design is not available")
+            self.cal["design"] = design
+            self._touch()
+
+    def cal_review_jpeg(self):
+        """A colour preview of the calendar page as it will look, drawn from the first photo (review screen only)."""
+        with self.lock:
+            if not self.cal or self.state != "review" or not self.frames or self.frames[0] is None:
+                return None
+            photo, cal = self.frames[0].copy(), dict(self.cal)
+        name = ""
+        if cal["kind"] == "year":
+            page = calendar_art.render_year_page(photo, cal["year"], size=(700, 1081), name=name, design=cal["design"])
+        else:
+            page = calendar_art.render_month_page(photo, cal["year"], cal["month"], size=(600, 800), name=name, design=cal["design"])
+        return calendar_art.preview_jpeg(page, 800)
 
     def cal_preview_jpeg(self):
         with self.lock:
@@ -1938,7 +1965,7 @@ class Booth(onlinelook.OnlineLook):
         s = self.settings.get()
         msg = detail = ""
         try:
-            page = calendar_art.render_year_page(photo, cal["year"], name=s["event_name"] or s["business_name"])
+            page = calendar_art.render_year_page(photo, cal["year"], name=s["event_name"] or s["business_name"], design=cal.get("design", "classic"))
             full = calendar_art.jpeg_bytes(page, copy_share.CAL_MAX_BYTES)
             small = calendar_art.preview_jpeg(page)
         except Exception as e:      # noqa: BLE001 - never leave the screen stuck on "printing"
@@ -1969,11 +1996,11 @@ class Booth(onlinelook.OnlineLook):
         if cal["kind"] == "year":
             if self.cal_jpg:
                 return self.cal_jpg
-            page = calendar_art.render_year_page(frames[0], cal["year"], name=name)
+            page = calendar_art.render_year_page(frames[0], cal["year"], name=name, design=cal.get("design", "classic"))
         elif cal["kind"] == "month":
-            page = calendar_art.render_month_page(frames[0], cal["year"], cal["month"], name=name)
+            page = calendar_art.render_month_page(frames[0], cal["year"], cal["month"], name=name, design=cal.get("design", "classic"))
         else:
-            page = calendar_art.render_sheet(frames, cal["year"], name=name)
+            page = calendar_art.render_sheet(frames, cal["year"], name=name, design=cal.get("design", "classic"))
         return calendar_art.jpeg_bytes(page, copy_share.CAL_MAX_BYTES)
 
     def _save_turn(self, mode, printed, slots, pics, plain=False) -> None:

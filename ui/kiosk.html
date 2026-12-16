@@ -453,11 +453,18 @@ body.portrait #payWait{justify-content:center}
 .calStep .val{min-width:30vmin;font-size:clamp(26px,6vmin,54px);font-weight:800;letter-spacing:-.02em}
 .calStep .arrows{display:flex;gap:2vmin;align-items:center}
 .calStep .btn{min-width:13vmin;padding:1.6vmin 3vmin}
-#calKinds{grid-template-columns:repeat(3,1fr)!important;max-width:150vmin}
+#calKinds{grid-template-columns:repeat(2,1fr)!important;max-width:110vmin}
 #calKinds .btn{min-height:22vmin;padding:2vmin 2.4vmin}
 body.portrait #calKinds{grid-template-columns:1fr!important;max-width:90vmin}
 body.portrait #calKinds .btn{min-height:20vmin}
 #calkind{justify-content:safe center;overflow-y:auto}      /* never push the title under the steps: scroll instead */
+#calDesignBox{width:100%;text-align:center}
+#calRev{max-height:30vmin;max-width:100%;border-radius:1.2vmin;box-shadow:0 .8vmin 2.4vmin rgba(15,36,64,.25);margin-bottom:1vmin}
+#calDesigns{display:flex;flex-wrap:wrap;gap:1vmin;justify-content:center;margin-bottom:1.4vmin}
+#calDesigns button{border:.5vmin solid transparent;border-radius:1.2vmin;background:#fff;padding:.6vmin .8vmin;font:inherit;font-size:2vmin;display:flex;flex-direction:column;align-items:center;gap:.4vmin;cursor:pointer;color:#0f2440}
+#calDesigns button.on{border-color:#2f6fed}
+#calDesigns i{display:flex;width:7vmin;height:2.6vmin;border-radius:.8vmin;overflow:hidden}
+#calDesigns i b{flex:1}
 #calPrev{display:none;max-height:46vmin;max-width:80vw;border-radius:1.4vmin;box-shadow:0 1vmin 3vmin rgba(15,36,64,.25)}
 </style>
 </head>
@@ -719,6 +726,7 @@ body.portrait #calKinds .btn{min-height:20vmin}
     <div id="evFrames"></div>
     <div class="side">
       <h2>Looks good?</h2>
+      <div id="calDesignBox" style="display:none"><img id="calRev" alt="Your calendar design"><div class="aiNote" style="margin:0 0 .6vmin">Pick a design</div><div id="calDesigns"></div></div>
       <button class="btn" id="printBtn">Print</button>
       <button class="btn alt" id="aiQrBtn" style="display:none">Scan QR to get it on your phone</button>
       <button class="btn ghost" id="aiAgainBtn" style="display:none">New AI picture</button>
@@ -1052,6 +1060,22 @@ function render(){
   const cal = S.cal || null, calYear = !!cal && cal.kind === "year";
   $("doneTitle").textContent = calYear ? "Your calendar is ready!" : cal ? (cal.kind === "twelve" ? "Take your 12 calendar pages!" : "Take your calendar!")
     : ai ? "Take your AI photo!" : S.mode === "event" ? "Take your photo strip!" : "Take your receipt!";
+  const dbox = $("calDesignBox"), dz = cal && cal.designs && cal.designs.length && S.state === "review";
+  dbox.style.display = dz ? "" : "none";
+  if (dz){
+    const sig = cal.design + "|" + cal.designs.length;
+    if (dbox.dataset.sig !== sig){
+      dbox.dataset.sig = sig;
+      $("calRev").src = "/api/kiosk/calendar_review.jpg?d=" + encodeURIComponent(cal.design) + "&t=" + Date.now();
+      const box = $("calDesigns"); box.textContent = "";
+      cal.designs.forEach(d => {
+        const b = document.createElement("button"); b.type = "button"; if (d.id === cal.design) b.className = "on";
+        const sw = document.createElement("i"); d.colors.forEach(c => { const x = document.createElement("b"); x.style.background = c; sw.appendChild(x); });
+        const t = document.createElement("span"); t.textContent = d.name;
+        b.append(sw, t); b.onclick = () => act("caldesign", {design: d.id}); box.appendChild(b);
+      });
+    }
+  } else dbox.dataset.sig = "";
   $("printBtn").textContent = calYear ? "Make my calendar" : "Print";
   $("printingTitle").textContent = calYear ? "Making your calendar..." : cal && cal.kind === "twelve" ? "Printing your 12 months..." : cal ? "Printing your calendar..." : "Printing your receipt...";
   if (calYear && S.state === "done" && cal.ready){ if ($("calPrev").dataset.k !== "1"){ $("calPrev").dataset.k = "1"; $("calPrev").src = "/api/kiosk/calendar.jpg?t=" + Date.now(); } $("calPrev").style.display = "block"; }
