@@ -19,7 +19,8 @@ from settings import Settings  # noqa: E402
 
 CODE = "RNF-ABCD-EFGH-JKMN-PQRS-TUVW"
 WALLET = {"booth": "Testing", "active": True, "balance_php": 100.0, "empty": False, "low": False, "blocked": False,
-          "pictures_blocked": False, "pictures_left": 50, "loads": [{"at": "2026-12-16 10:00", "php": 100.0}]}
+          "pictures_blocked": False, "pictures_left": 50, "loads": [{"at": "2026-12-16 10:00", "php": 100.0}],
+          "rates": {"roast_php": 0.9, "picture_php": 9.0, "estimate": False}}
 CONFIG = {"wallet": WALLET, "providers_ready": {"gemini": True, "openai": False, "anthropic": True, "deepseek": True},
           "choices": {"image_provider": "gemini", "image_model": "gemini-3.1-flash-image",
                       "vision_provider": "deepseek", "vision_model": "deepseek-flash"}}
@@ -120,6 +121,7 @@ def test_config_makes_keys_wallet_and_choices_follow_the_server(env):
         ("gemini", "deepseek", "deepseek-flash", "own_key")
     pub = b.wallet_public()
     assert pub["on"] and pub["balance_php"] == 100.0 and pub["pictures_left"] == 50 and pub["server"]
+    assert pub["rates"] == {"roast_php": 0.9, "picture_php": 9.0, "estimate": False}
     assert b.ai_load_ok()
     assert fake.calls[0][:3] == ("GET", "/api/v1/config", "Bearer " + CODE)
 

@@ -919,7 +919,7 @@ function picturesView() {
     card("Photo strip pictures: Online or Offline", mode.el, status,
       h("p", {class: "hint"}, "This is for the photo strip and the magazine cover layout. The Friendship Receipt and AI Photo Fun do not change. With no internet, no key or credit, or when today's limit is used, the booth uses its own looks by itself, so the booth never stops at an event. If the AI fails during a turn, the strip gets the booth's own look and the customer may try the AI once more (one try per retake).")),
     card("How online pictures are paid", (A.supplier && A.supplier.active)
-        ? h("p", {class: "hint"}, "Paid from the AI load kept on the supplier's server (Supplier > Supplier server). The server's AI service and model are used, and no key or credits are needed on this booth. To change this, turn the supplier server off in that tab.")
+        ? h("div", {}, ratesCard(A.wallet), h("p", {class: "hint"}, "Paid from the AI load kept on the supplier's server (Supplier > Supplier server). The server's AI service and model are used, and no key or credits are needed on this booth. To change this, turn the supplier server off in that tab."))
         : pay.el, (A.supplier && A.supplier.active) ? "" : payInfo, lim.el,
       h("p", {class: "hint"}, "Today: " + (o.today || 0) + " online picture(s). A strip of 4 photos makes 4 pictures.")),
     card("Looks the customer can pick (online)", h("p", {class: "hint"}, "One look per former background, event frame and magazine cover. Switch off what you do not want and change the words if you like. The rules (keep the real people and faces, no extra people, family-friendly, no text except on covers) are always added."),
@@ -1078,12 +1078,25 @@ function loadWarn(w) {
   if (w.low) return h("p", {class: "bad"}, "The AI load is running low. Ask your booth supplier to add load soon.");
   return "";
 }
+function ratesCard(w) {
+  const r = (w && w.rates) || null;
+  if (!r) return "";
+  const money = x => x == null ? "not known yet (shown after the first one)" : peso(x);
+  const row = (name, what, x, extra) => h("tr", {}, h("td", {}, h("b", {}, name), h("div", {class: "hint"}, what)), h("td", {style: "text-align:right;white-space:nowrap"}, money(x), extra ? h("div", {class: "hint"}, extra) : ""));
+  return card("What each AI use costs",
+    h("table", {class: "tbl"},
+      row("Friendship Receipt (online)", "One online photo check that writes the receipt jokes.", r.roast_php),
+      row("AI picture", "One AI photo: AI Photo Fun, or one online picture of a photo strip or magazine cover.", r.picture_php,
+        r.picture_php != null ? "A strip of 4 photos = " + peso(r.picture_php * 4) : "")),
+    h("p", {class: "hint"}, "These amounts are taken from the AI load every time. " + (r.estimate ? "They are an estimate until this booth has made some AI pictures; then they follow what was really taken. " : "They follow the last AI uses of this booth. ") + "Offline receipts and strips cost nothing."));
+}
 function walletView() {
   const w = A.wallet;
   if (!w) return card("AI expense", h("p", {class: "hint"}, "The AI load is not available on this booth."));
   if (!w.on) return card("AI expense", h("p", {class: "hint"}, "No AI load is set up on this booth yet. Your booth supplier loads it."));
   const loads = w.loads || [];
   return h("div", {},
+    ratesCard(w),
     card("AI expense", loadBar(w), loadWarn(w),
       h("p", {class: "hint"}, "Every AI picture (AI Photo Fun, online strip looks, tests) and every Smart roast check is taken from this load when it is made. Receipts and photo strips without AI do not use it.")),
     card("Loads",

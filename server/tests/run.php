@@ -125,6 +125,12 @@ test('booths', function () {
     ok($b->get($id)['pictures'] == 1, 'Smart roast is not a picture');
     $v = $b->publicView($b->get($id));
     ok(!array_key_exists('markup', $v) && !array_key_exists('used', $v) && !array_key_exists('pic_used', $v), 'client view has no cost');
+    ok($v['rates']['picture_php'] == 9.0 && $v['rates']['roast_php'] == 0.9 && $v['rates']['estimate'] === false, 'client sees the price of one picture and one roast: ' . json_encode($v['rates']));
+    $id2 = $b->add('Booth 2')[0];
+    $b->setOptions($id2, ['markup' => 3]);
+    $r2 = $b->publicView($b->get($id2))['rates'];
+    ok($r2['picture_php'] == 18.0 && $r2['roast_php'] == 1.8 && $r2['estimate'] === true, 'new booth gets an estimate with its own multiplier: ' . json_encode($r2));
+    $b->delete($id2);
     ok($v['pictures_left'] === 165, 'pictures left ' . json_encode($v['pictures_left']));
     ok($b->setBalance($id, 0) == 0.0 && Booths::blocked($b->get($id)), 'empty load blocks');
     $b->setOptions($id, ['stop_empty' => false]);

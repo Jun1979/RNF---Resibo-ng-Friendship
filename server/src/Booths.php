@@ -227,7 +227,35 @@ final class Booths
             'pictures_blocked' => !$b['active'] || self::blocked($b, true),
             'pictures_left' => ($each > 0 && $balance > 0) ? (int)floor($balance / $each) : null,
             'loads' => $loads,
+            'rates' => $this->rates($b),
         ];
+    }
+
+    /**
+     * What one AI use costs this booth (pesos, multiplier included): the Friendship Receipt online check and one AI
+     * picture. From this booth's last calls; with none yet, from other booths' real cost times this booth's multiplier
+     * (estimate = true). Null when nothing is known yet.
+     */
+    public function rates(array $b): array
+    {
+        $out = ['estimate' => false];
+        foreach (['roast_php' => "c.part = 'roast'", 'picture_php' => "c.part IN ('aifun', 'look') AND c.picture = 1"] as $key => $where) {
+            $own = $this->db->one("SELECT AVG(php) AS a FROM (SELECT c.php AS php FROM calls c WHERE c.booth_id = ? AND $where
+                AND c.php > 0 ORDER BY c.id DESC LIMIT 30)", [(int)$b['id']]);
+            if ($own !== null && $own['a'] !== null) {
+                $out[$key] = round((float)$own['a'], 2);
+                continue;
+            }
+            $all = $this->db->one("SELECT AVG(php) AS a FROM (SELECT c.php / bo.markup AS php FROM calls c JOIN booths bo ON bo.id = c.booth_id
+                WHERE $where AND c.php > 0 AND bo.markup > 0 ORDER BY c.id DESC LIMIT 60)");
+            if ($all !== null && $all['a'] !== null) {
+                $out[$key] = round((float)$all['a'] * (float)$b['markup'], 2);
+                $out['estimate'] = true;
+            } else {
+                $out[$key] = null;
+            }
+        }
+        return $out;
     }
 
     /** Count one booth call this minute; false when the booth asked for more than $limit in the last minute. */
