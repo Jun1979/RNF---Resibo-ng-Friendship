@@ -918,7 +918,9 @@ function picturesView() {
     st.edition === "friendship" ? h("div", {class: "warn"}, "This booth offers the Friendship Receipt only, so customers do not see photo strips. Change it in Shop > Booth.") : "",
     card("Photo strip pictures: Online or Offline", mode.el, status,
       h("p", {class: "hint"}, "This is for the photo strip and the magazine cover layout. The Friendship Receipt and AI Photo Fun do not change. With no internet, no key or credit, or when today's limit is used, the booth uses its own looks by itself, so the booth never stops at an event. If the AI fails during a turn, the strip gets the booth's own look and the customer may try the AI once more (one try per retake).")),
-    card("How online pictures are paid", pay.el, payInfo, lim.el,
+    card("How online pictures are paid", (A.supplier && A.supplier.active)
+        ? h("p", {class: "hint"}, "Paid from the AI load kept on the supplier's server (Supplier > Supplier server). The server's AI service and model are used, and no key or credits are needed on this booth. To change this, turn the supplier server off in that tab.")
+        : pay.el, (A.supplier && A.supplier.active) ? "" : payInfo, lim.el,
       h("p", {class: "hint"}, "Today: " + (o.today || 0) + " online picture(s). A strip of 4 photos makes 4 pictures.")),
     card("Looks the customer can pick (online)", h("p", {class: "hint"}, "One look per former background, event frame and magazine cover. Switch off what you do not want and change the words if you like. The rules (keep the real people and faces, no extra people, family-friendly, no text except on covers) are always added."),
       dflt.el, ...rows),
