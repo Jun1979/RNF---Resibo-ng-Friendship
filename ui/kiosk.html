@@ -1115,7 +1115,7 @@ function render(){
   $("pfBtn2").style.display = S.mode === "event" && S.pf_on && S.state === "review" ? "" : "none";
   $("pfBtn2").textContent = S.magazine ? "Change cover" : "Change frame";
   const ol = S.mode === "event" && S.online_look ? S.online_look : null;      // photo strip: the AI makes the look
-  $("lookBtn2").style.display = ol && ol.on && S.state === "review" && ol.tries_left > 0 && ol.count > 1 ? "" : "none";
+  $("lookBtn2").style.display = false ? "" : "none";
   $("lookBtn2").textContent = "Change AI look" + (ol && ol.tries_left > 1 ? " (" + ol.tries_left + ")" : "");
   $("lookRetry").style.display = ol && ol.online && ol.fallback && S.state === "review" && ol.tries_left > 0 ? "" : "none";
   $("lookNote").textContent = ol && ol.fallback && S.state === "review" ? (ol.error || "") : "";
