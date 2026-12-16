@@ -453,7 +453,11 @@ body.portrait #payWait{justify-content:center}
 .calStep .val{min-width:30vmin;font-size:clamp(26px,6vmin,54px);font-weight:800;letter-spacing:-.02em}
 .calStep .arrows{display:flex;gap:2vmin;align-items:center}
 .calStep .btn{min-width:13vmin;padding:1.6vmin 3vmin}
-#calKinds{grid-template-columns:1fr!important;max-width:90vmin}
+#calKinds{grid-template-columns:repeat(3,1fr)!important;max-width:150vmin}
+#calKinds .btn{min-height:22vmin;padding:2vmin 2.4vmin}
+body.portrait #calKinds{grid-template-columns:1fr!important;max-width:90vmin}
+body.portrait #calKinds .btn{min-height:20vmin}
+#calkind{justify-content:safe center;overflow-y:auto}      /* never push the title under the steps: scroll instead */
 #calPrev{display:none;max-height:46vmin;max-width:80vw;border-radius:1.4vmin;box-shadow:0 1vmin 3vmin rgba(15,36,64,.25)}
 </style>
 </head>
@@ -1024,6 +1028,7 @@ async function act(name, body){
   if (got) { try { render(); } catch (e){ banner(e.message); } }
 }
 
+let starting = 0;     // a tile tapped on the first screen is still being sent: the pick must not be forgotten meanwhile
 function render(){
   if (!S) return;
   document.body.classList.toggle("ev", S.mode === "event");
@@ -1033,7 +1038,11 @@ function render(){
   const both = (S.modes || []).length > 1;          // more than one type: the first screen IS the choices
   $("title").textContent = S.edition === "event" && !both ? (S.event_name || "Photo Strip") : both ? (S.business || "Photo Booth") : "Friendship Receipt";
   $("idleModes").style.display = both ? "flex" : "none";
-  modeTiles($("idleModes"), m => { pendingMode = m; consented = false; act(tileCan(m) ? "start" : "pay_qr", {mode: m}); });
+  modeTiles($("idleModes"), async m => {
+    pendingMode = m; consented = false; starting++;
+    try { await act(tileCan(m) ? "start" : "pay_qr", {mode: m}); }
+    finally { starting--; if (S && S.state === "idle") pendingMode = null; }
+  });
   // second screen (more than one type, none picked yet): the pick comes first, then the notice for that type
   modeTiles($("modeTiles"), m => { if (S.privacy_on && !consented){ pendingMode = m; render(); } else act("mode", {mode: m}); });
   const ai = S.mode === "aifun" && S.ai;
@@ -1102,7 +1111,7 @@ function render(){
 
   switch (S.state){
     case "pay": renderPay(); show("pay"); break;
-    case "idle": pendingMode = null; consented = false; soloPick = false; ideaTxt = ""; show("idle"); counting = false; clearTimeout(autoEnd); autoEnd = null; break;
+    case "idle": if (!starting) pendingMode = null; consented = false; soloPick = false; ideaTxt = ""; show("idle"); counting = false; clearTimeout(autoEnd); autoEnd = null; break;
     case "mode": case "template": case "people": case "ai_scene": case "ai_look":
       if (S.privacy_on && !consented && S.state === "mode" && !pendingMode) show("mode");
       else if (S.privacy_on && !consented){
