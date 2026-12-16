@@ -150,6 +150,7 @@ def test_deepseek_404_does_not_ask_for_a_model_list(oa):
 def test_meter_moves_an_untouched_old_price_but_keeps_an_edited_one(tmp_path):
     p = tmp_path / "m.json"
     p.write_text(json.dumps({"prices": {"openai": [0.25, 2.0], "deepseek": [0.44, 1.32]}}))
+    assert V.Meter(p).d["prices"]["deepseek"] == [0.30, 1.20]
     assert V.Meter(p).d["prices"]["openai"] == [1.0, 5.0]
     p.write_text(json.dumps({"prices": {"openai": [0.30, 2.5]}}))
     assert V.Meter(p).d["prices"]["openai"] == [0.30, 2.5]

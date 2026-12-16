@@ -37,6 +37,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps, ImageStat
 
 import aispend
+import supplier
 
 PROVIDERS = ("gemini", "openai", "mock")
 PROVIDER_LABEL = {"gemini": "Gemini (Google)", "openai": "GPT Image (OpenAI)", "mock": "Test picture (no internet)"}
@@ -1033,7 +1034,7 @@ def _note_usage(data: dict) -> None:
 
 def _http(req: urllib.request.Request, timeout: float, hints: dict) -> dict:
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with supplier.urlopen(req, timeout=timeout) as resp:
             raw = resp.read(MAX_REPLY_BYTES + 1)
     except urllib.error.HTTPError as e:
         try:
@@ -1332,7 +1333,8 @@ def generate(photo: Image.Image, prompt: str, *, provider: str, key: str, model:
     """Never raises: a Result with the picture, or with an error text. `aspect` (width / height) asks the service
     for the nearest picture shape it can make (AI Photo Fun keeps the square). `what` says which booth part paid,
     for the cost history."""
-    with spending(what, provider, effective_model(provider, model) if provider in ("gemini", "openai") else provider):
+    with supplier.part(what if what in supplier.PARTS else "aifun"), \
+            spending(what, provider, effective_model(provider, model) if provider in ("gemini", "openai") else provider):
         res = _generate(photo, prompt, provider=provider, key=key, model=model, timeout=timeout, base_url=base_url,
                         quality=quality, labels=labels, size=size, aspect=aspect)
         res.cost = last_cost()
@@ -1397,6 +1399,7 @@ class KeyStore:
         import keyvault
         self.path = Path(path)
         self.files = keyvault.Mirrored(self.path, backup_dir, _aifun_has_keys, _atomic_write)
+        self.remote = None          # the supplier server (supplier.Supplier) when this booth uses it: it holds the keys
 
     def _read(self) -> dict:
         d = self.files.read()
@@ -1407,10 +1410,14 @@ class KeyStore:
         return keyvault.ends_with(self.get(provider))
 
     def get(self, provider: str) -> str:
+        if self.remote is not None and self.remote.active() and provider != "mock":
+            return supplier.PLACEHOLDER_KEY
         k = self._read()["keys"].get(provider, "")
         return k if isinstance(k, str) else ""
 
     def has_key(self, provider: str) -> bool:
+        if self.remote is not None and self.remote.active():
+            return self.remote.ready(provider)
         return bool(self.get(provider))
 
     def set(self, key: str, provider: str) -> None:

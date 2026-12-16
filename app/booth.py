@@ -49,6 +49,8 @@ import vision as vision_mod  # noqa: E402
 import aifun as aifun_mod  # noqa: E402
 import aispend  # noqa: E402
 import aiwallet  # noqa: E402
+import ailook  # noqa: E402
+import supplier as supplier_mod  # noqa: E402
 import onlinelook  # noqa: E402
 import enhance as enhance_mod  # noqa: E402
 import qrpay as qrpay_mod  # noqa: E402
@@ -208,7 +210,15 @@ class Booth(onlinelook.OnlineLook):
         aifun_mod.LEDGER = self.ai_spend
         # AI expense balance: prepaid load that every paid AI answer is taken from (set in the super-admin screen)
         self.ai_wallet = aiwallet.Wallet(self.dir / "ai_wallet.json")
-        self.ai_spend.on_add = lambda e: self.ai_wallet.charge(e, self.settings.get()["aifun_usd_php"])
+        # Supplier-server mode: the booth seller's server holds the AI keys, prices and this booth's load
+        self.supplier_token = ailook.TokenStore(self.dir / "supplier_token.json", key_backup_dir)
+        self.supplier = supplier_mod.Supplier(lambda: self.settings.get(), self.supplier_token)
+        supplier_mod.ACTIVE = self.supplier
+        self.aifun_key.remote = self.supplier
+        self.vision_key.remote = self.supplier
+        settings.overlay = self._supplier_overlay
+        self.ai_spend.on_add = lambda e: (None if self.supplier.active()
+                                          else self.ai_wallet.charge(e, self.settings.get()["aifun_usd_php"]))
         self.aifun_openai_models = []                  # picture models the saved OpenAI key may use (asked from OpenAI; RAM)
         self.journal = None             # the watchdog's event journal (set by the kiosk app); None in tests
         self.aifun_log = collections.deque(maxlen=20)  # recent AI pictures (time, ok, seconds, picks, error); memory only, no photos
@@ -527,9 +537,32 @@ class Booth(onlinelook.OnlineLook):
             return mode                         # a single calendar type by name (the kiosk goes through the Calendar tile)
         return mode if isinstance(mode, str) and mode in self.modes(s) else None
 
-    def ai_load_ok(self) -> bool:
+    def _supplier_overlay(self, d: dict) -> None:
+        """In supplier mode the server decides which AI service and model make pictures and check photos."""
+        sup = self.supplier
+        if not (d.get("supplier_on") and d.get("supplier_url") and sup.tokens.has()):
+            return
+        d["online_pay"] = "own_key"                  # the credits relay is not used when the supplier server is
+        c = sup.choices()
+        ip, im = c.get("image_provider"), c.get("image_model")
+        if ip in ("gemini", "openai"):
+            d["aifun_provider"] = ip
+            if isinstance(im, str):
+                d["aifun_model"] = im
+        vp, vm = c.get("vision_provider"), c.get("vision_model")
+        if vp in ("anthropic", "openai", "deepseek"):
+            d["vision_provider"] = vp
+            if isinstance(vm, str):
+                d["vision_model"] = vm
+
+    def ai_load_ok(self, pictures: bool = True) -> bool:
         """False when the AI expense balance is used up and the booth must stop asking the AI."""
+        if self.supplier.active():
+            return not self.supplier.blocked(pictures)
         return not self.ai_wallet.blocked()
+
+    def wallet_public(self) -> dict:
+        return self.supplier.public() if self.supplier.active() else self.ai_wallet.public()
 
     def aifun_ready(self, s=None) -> bool:
         s = s or self.settings.get()
@@ -548,6 +581,8 @@ class Booth(onlinelook.OnlineLook):
             return False
         if s["aifun_provider"] == "mock" or self.aifun_base_url:
             return True
+        if self.supplier.active():
+            return not self.supplier.error           # only the supplier server needs to be reachable
         host = aifun_mod.HOSTS.get(s["aifun_provider"], "")
         n = self._ai_net
         if n["host"] != host:
@@ -1032,7 +1067,8 @@ class Booth(onlinelook.OnlineLook):
 
         def work():
             try:
-                res = aifun_mod.generate(src, prompt, **args)
+                with supplier_mod.part("aifun"):
+                    res = aifun_mod.generate(src, prompt, **args)
             except Exception as e:      # noqa: BLE001 - generate never raises, but the customer must never be left waiting
                 res = aifun_mod.Result(None, f"unexpected problem ({type(e).__name__})", 0.0)
             self._ai_done(job, res, pick)
@@ -1590,6 +1626,8 @@ class Booth(onlinelook.OnlineLook):
             return False
         if s["vision_provider"] == "mock" or self.vision_base_url:       # test or local stand-in: no internet involved
             return True
+        if self.supplier.active():
+            return not self.supplier.error
         host = self.HOSTS.get(s["vision_provider"], "")
         n = self._net
         if not n["busy"] and time.monotonic() - n["t"] > 20:
@@ -1607,7 +1645,7 @@ class Booth(onlinelook.OnlineLook):
     def _vision_ready(self, s) -> bool:
         if s["vision_provider"] == "mock":
             return bool(s.get("smart_roast"))
-        return bool(s.get("smart_roast")) and self.vision_key.has_key(s["vision_provider"]) and self.ai_load_ok()
+        return bool(s.get("smart_roast")) and self.vision_key.has_key(s["vision_provider"]) and self.ai_load_ok(False)
 
     def _start_vision(self, photo, people, s):
         """Begin the online photo check while the customer looks at the review screen."""
@@ -1625,7 +1663,8 @@ class Booth(onlinelook.OnlineLook):
             tile = photo.copy()
 
             def work():
-                handle["result"] = vision_mod.analyze(tile, **args)
+                with supplier_mod.part("roast"):
+                    handle["result"] = vision_mod.analyze(tile, **args)
                 handle["done"].set()
             threading.Thread(target=work, daemon=True).start()
         elif s.get("smart_roast") and self._vision_ready(s):

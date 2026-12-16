@@ -580,7 +580,8 @@ class App:
                        "log": [{k: v for k, v in e.items() if k != "php"} for e in self.booth.vision_log],
                        "tokens_in": self.booth.vision_tokens[0], "tokens_out": self.booth.vision_tokens[1],
                        "default_prompt": __import__("vision").DEFAULT_STYLE},
-            "wallet": self.booth.ai_wallet.public(),
+            "wallet": self.booth.wallet_public(),
+            "supplier": self._supplier_info(s),
             "privacy_default": self.booth.privacy_paragraphs({**self.settings.get(), "privacy_text": ""}),
             "privacy_by_mode": {m: self.booth.privacy_for(m, s) for m in self.booth.modes(s)},
             "aifun": self._aifun_info(s),
@@ -629,6 +630,30 @@ class App:
                 "openai_retired": list(A.OPENAI_RETIRED),
                 "openai_usable": list(b.aifun_openai_models),
                 "openai_using": A.pick_openai_model(s["aifun_model"], b.aifun_openai_models)}
+
+    def _supplier_info(self, s) -> dict:
+        """For the Supplier server tab: what is set and what the server last said. Never the booth code."""
+        b = self.booth
+        sup = b.supplier
+        return {"on": bool(s.get("supplier_on")), "url": s.get("supplier_url", ""), "has_token": b.supplier_token.has(),
+                "token_end": b.supplier_token.ends_with(), "active": sup.active(), "error": sup.error,
+                "choices": sup.choices(), "ready": dict((sup.cfg or {}).get("providers_ready") or {}),
+                "wallet": sup.public() if sup.wallet is not None else None}
+
+    def admin_supplier_token(self, body: dict) -> dict:
+        """Save (or remove, with empty text) this booth's code for the supplier server. The code is never sent back."""
+        self.booth.supplier_token.set(body.get("token", ""))
+        self.booth.supplier.forget()
+        return self.admin_state()
+
+    def admin_supplier_check(self, body: dict) -> dict:
+        """Free check: asks the server for this booth's config (balance and the AI choices). No AI call is made."""
+        sup = self.booth.supplier
+        try:
+            sup.fetch_config()
+        except __import__("supplier").SupplierError as e:
+            raise ValueError(str(e)) from None
+        return self._supplier_info(self.settings.get())
 
     def admin_settings(self, body: dict) -> dict:
         # the exchange rate sets what the AI load is charged: only the supplier's screen changes it
@@ -986,10 +1011,11 @@ class App:
             raise ValueError("The AI load is used up. Ask your booth supplier to add load.")
         if not self.booth.vision_limit.take(s["vision_daily_limit"]):
             raise ValueError("Daily limit reached")
-        res = V.analyze(R.demo_photo(), people=2, provider=s["vision_provider"],
-                        key=self.booth.vision_key.get(s["vision_provider"]), model=s["vision_model"],
-                        timeout=float(s["vision_timeout"]) + 4, base_url=self.booth.vision_base_url,
-                        prompt=s["vision_prompt"])
+        with __import__("supplier").part("test"):
+            res = V.analyze(R.demo_photo(), people=2, provider=s["vision_provider"],
+                            key=self.booth.vision_key.get(s["vision_provider"]), model=s["vision_model"],
+                            timeout=float(s["vision_timeout"]) + 4, base_url=self.booth.vision_base_url,
+                            prompt=s["vision_prompt"])
         self.booth.vision_error = res.error if not res.lines else res.note
         self.booth.note_tokens(res)
         return {"lines": res.lines, "error": res.error, "tokens_in": res.tokens_in, "tokens_out": res.tokens_out,
@@ -1394,7 +1420,7 @@ ADMIN_POST = {
     "photo/preview": "admin_photo_preview", "camera/rescan": "admin_camera_rescan", "vision/key": "admin_vision_key", "vision/test": "admin_vision_test", "vision/models": "admin_vision_models",
     "aifun/key": "admin_aifun_key", "aifun/test": "admin_aifun_test", "aifun/compare": "admin_aifun_compare",
     "aifun/models": "admin_aifun_models",
-    "credit/token": "admin_credit_token", "credit/balance": "admin_credit_balance", "look/test": "admin_look_test",
+    "credit/token": "admin_credit_token", "supplier/token": "admin_supplier_token", "supplier/check": "admin_supplier_check", "credit/balance": "admin_credit_balance", "look/test": "admin_look_test",
     "art/state": "admin_art_state", "art/start": "admin_art_start", "art/status": "admin_art_status",
     "art/keep": "admin_art_keep", "art/discard": "admin_art_discard", "art/stop": "admin_art_stop",
     "art/reset": "admin_art_reset",

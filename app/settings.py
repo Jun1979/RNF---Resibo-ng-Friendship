@@ -116,6 +116,8 @@ DEFAULTS: dict = {
     "picture_mode": "offline",    # photo strip / magazine cover: offline = the booth's own backgrounds, frames, covers; online = the AI makes the picture
     "online_pay": "own_key",      # online pictures paid by: own_key = the client's own API key (Admin > AI Photo Fun), credits = credits bought from the booth seller
     "relay_url": "",              # credits only: the booth seller's credit server (https). The booth code is in its own key file
+    "supplier_on": False,         # use the booth seller's server for every AI call (keys, prices and load live there)
+    "supplier_url": "",           # that server (https). The booth code is in its own key file, never here
     "look_prompts": {},           # online looks: the owner's edited descriptions {look name: text}; a look not here uses the built-in text
     "look_off": [],               # online looks switched off (names)
     "look_default": "",           # the look a new strip starts with (empty = first look, random cover on the magazine layout)
@@ -439,6 +441,13 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             if v not in ("own_key", "credits"):
                 raise ValueError("online_pay: own_key or credits")
             out[key] = v
+        elif key == "supplier_on":
+            if not isinstance(v, bool):
+                raise ValueError("supplier_on: true or false")
+            out[key] = v
+        elif key == "supplier_url":
+            import supplier
+            out[key] = supplier.check_url(v)
         elif key == "relay_url":
             import ailook
             out[key] = ailook.check_url(v)
@@ -683,6 +692,7 @@ class Settings:
         self.logo_path = self.dir / "logo.png"
         self.themes = tuple(themes)
         self.lock = threading.RLock()
+        self.overlay = None          # optional fn(dict) applied to every get() (supplier mode)
         self.data = self._load()
 
     def _load(self) -> dict:
@@ -713,6 +723,11 @@ class Settings:
         lock = locked_edition()
         if lock:
             d["edition"] = lock          # a unit installed as "Friendship only" etc. cannot be switched from the screen
+        if self.overlay is not None:
+            try:
+                self.overlay(d)          # supplier mode: the server decides the AI service and model
+            except Exception:      # noqa: BLE001 - settings must always load
+                pass
         return d
 
     def update(self, patch: dict) -> dict:

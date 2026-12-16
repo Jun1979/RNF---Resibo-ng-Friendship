@@ -2,7 +2,7 @@
 
 The supplier server keeps the AI keys, the prices and each booth's AI load in one place on the web host. Booths ask the AI through it, so a price or key change is made once on the server instead of at every machine.
 
-Phase 1 (this) is the server alone. Phase 2 switches the booth app to use it. Until Phase 2, booths keep working as they do today.
+Phase 1 is the server. Phase 2 (the booth app uses it) is built: on the booth, open the hidden supplier screen (Ctrl+Shift+Alt+S) > Supplier > Supplier server, type the server address and the booth code, tick the box, press Save, then "Check the server (free)". Booths that do not tick the box keep working as before.
 
 ## What it holds
 
@@ -56,7 +56,7 @@ To change the password later: `php server/bin/setup.php password`.
 ## Known limits
 
 - Shared hosting may stop a request that runs longer than its own time limit. AI pictures usually answer within a minute; the server waits up to 110 seconds. If pictures time out on the host, the timeout or the host plan has to change.
-- AI needs the server online. When the server or the internet is down, booths cannot make AI pictures or roasts until Phase 2 adds a clear message for that.
+- AI needs the server online. When the server or the internet is down, the booth hides AI Photo Fun, uses its own look for online strips and prints the normal jokes; everything else keeps working.
 - Photos pass through the server on the way to the AI service; they are not saved there.
 
 ## Tests
