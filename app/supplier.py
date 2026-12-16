@@ -103,7 +103,8 @@ class Supplier:
         return {"on": bool(w.get("active", True)) and self.wallet is not None, "balance_php": w.get("balance_php", 0),
                 "stop_when_empty": True, "empty": bool(w.get("empty")), "low": bool(w.get("low")),
                 "blocked": bool(w.get("blocked") or w.get("pictures_blocked")), "pictures_left": w.get("pictures_left"),
-                "since": "", "loads": list(w.get("loads") or []), "server": True}
+                "since": "", "loads": list(w.get("loads") or []), "server": True,
+                "rates": dict(w.get("rates") or {})}
 
     # -- talking to the server --------------------------------------------
     def _open(self, method: str, path: str, body: dict | None, timeout: float):
