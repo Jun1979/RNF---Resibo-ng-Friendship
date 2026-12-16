@@ -301,7 +301,7 @@ const GROUPS = [
   ["receipt", "Receipt", [["look", "Receipt look"], ["fonts", "Fonts and preview"], ["humor", "Humor lines"]]],
   ["photo", "Photo", [["camera", "Camera"], ["tone", "Photo tone"], ["stickers", "Stickers"], ["robot", "Robot greeter"]]],
   ["event", "Event", [["pictures", "Online or offline"], ["strips", "Event strips"], ["backgrounds", "Backgrounds"], ["cutout", "Cut-out and blending"],
-    ["frames", "Frames"], ["covers", "Magazine covers"], ["video", "Video Guestbook"]]],
+    ["frames", "Frames"], ["covers", "Magazine covers"], ["video", "Video Guestbook"], ["calendar", "Calendar"]]],
   ["online", "Online AI", [["roast", "Smart roast"], ["balance", "AI expense"], ["aifun", "AI Photo Fun"],
     ["ailooks", "Ready-made looks"], ["aichoices", "AI choices"], ["aiholds", "Things per character"], ["aitest", "AI notice and test"]]],
   ["money", "Payment", [["coin", "Price and coins"], ["qr", "QR payment"]]],
@@ -314,7 +314,7 @@ const TAB_VIEWS = {
   camera: () => cameraView(), tone: () => photoToneView(), stickers: () => stickersView(), robot: () => robotView(),
   pictures: () => picturesView(), credit: () => creditView(),
   strips: () => stripsView(), backgrounds: () => backgroundsView(), cutout: () => cutoutView(), frames: () => framesView(),
-  covers: () => coversView(), video: () => videoView(),
+  covers: () => coversView(), video: () => videoView(), calendar: () => calendarView(),
   roast: () => smartRoastView(), balance: () => walletView(), aifun: () => aifunView("service"), aicost: () => aiCostView(), aiload: () => aiLoadView(), ailooks: () => aifunView("looks"), aichoices: () => aifunView("choices"), aiholds: () => aifunView("holds"),
   aitest: () => aifunView("test"),
   coin: () => coinView(), qr: () => qrView(), printer: () => printerView(), copy: () => copyView(),
@@ -990,6 +990,33 @@ function videoView() {
     const kind = pk.get();
     const price = kind === "same" ? -1 : kind === "free" ? 0 : own.get();
     return saveSettings({video_enabled: on.get(), video_price: price, video_seconds: secs.get(), video_qr_seconds: qrs.get(), video_prompt: prompt.get()});
+  };
+  return {el, save};
+}
+
+/* ---------- Calendar: three start-screen types made from the photo strip engine ---------- */
+function calendarView() {
+  const st = A.settings;
+  const kinds = [["month", "Calendar: 1 month", "One pose. A one-month calendar page is printed on the receipt printer, plus a colored copy on the phone.", false],
+                 ["twelve", "Calendar: 12 months", "Twelve poses. Twelve months are printed one after another on the receipt printer, plus one colored sheet on the phone. Set its own price: it uses much more paper.", false],
+                 ["year", "Calendar: whole year", "One pose. Nothing is printed: the guest gets one big colored calendar (tabloid shape, for printing on a big printer later) on the phone. It needs Print and copy > Digital copy to be on.", true]];
+  const rows = kinds.map(([k, name, about, needCopy]) => {
+    const on = fChk("Offer \"" + name + "\" on the start screen", st["cal_" + k + "_on"]);
+    const priceKind = st["cal_" + k + "_price"] < 0 ? "same" : st["cal_" + k + "_price"] === 0 ? "free" : "own";
+    const pk = fSel("Price", priceKind, [["same", "Same as the photo price (Payment > Price and coins)"], ["free", "Free"], ["own", "Its own price"]]);
+    const own = fNum("Price (pesos, 1 to 1000)", st["cal_" + k + "_price"] > 0 ? st["cal_" + k + "_price"] : st.price_pesos, 1, 1000);
+    const showOwn = () => { own.el.style.display = pk.get() === "own" ? "" : "none"; };
+    pk.sel.addEventListener("change", showOwn); showOwn();
+    return {k, on, pk, own, el: h("div", {style: "border-top:1px solid var(--chip);padding-top:10px;margin-top:10px"}, on.el, h("p", {class: "hint"}, about),
+      needCopy && !st.copy_enabled ? h("p", {class: "hint", style: "color:var(--bad)"}, "Digital copy is OFF, so this type is hidden until you turn it on.") : "", pk.el, own.el)};
+  });
+  const el = card("Calendar",
+    h("p", {class: "hint"}, "Calendar types add tiles to the start screen. The guest picks the month (the current month is already chosen) or the year, then takes the photo(s). Philippine holidays are not marked. The colored copy is shown as a QR on the screen; payment uses the normal coin or QR flow with the price you set here."),
+    ...rows.map(r => r.el));
+  const save = () => {
+    const v = {};
+    for (const r of rows) { v["cal_" + r.k + "_on"] = r.on.get(); const kind = r.pk.get(); v["cal_" + r.k + "_price"] = kind === "same" ? -1 : kind === "free" ? 0 : r.own.get(); }
+    return saveSettings(v);
   };
   return {el, save};
 }

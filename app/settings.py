@@ -171,6 +171,12 @@ DEFAULTS: dict = {
     "copy_filters": True,         # preset colour filters on the phone page
     "video_enabled": False,       # Video Guestbook: a session type with no receipt, the guest records a short video greeting
     "video_price": -1,            # -1 = same as the photo price, 0 = free, otherwise its own price in pesos
+    "cal_month_on": False,        # Calendar types (first screen tiles): one month, printed on the POS printer + colour backup copy
+    "cal_twelve_on": False,       # ... twelve months, twelve poses, twelve prints (usually priced higher)
+    "cal_year_on": False,         # ... the whole year on one big page, one pose, colour copy only (no print)
+    "cal_month_price": -1,        # -1 = same as the photo price, 0 = free, otherwise its own price in pesos
+    "cal_twelve_price": -1,
+    "cal_year_price": -1,
     "video_seconds": 20,          # longest recording; the guest can tap Done to stop sooner
     "video_qr_seconds": 120,      # how long the QR screen (and the phone link) stays up after the video
     "video_prompt": "",           # short line on the record screen; empty = built-in
@@ -548,7 +554,9 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             out[key] = _bool(v, key)
         elif key == "video_enabled":
             out[key] = _bool(v, key)
-        elif key == "video_price":
+        elif key in ("cal_month_on", "cal_twelve_on", "cal_year_on"):
+            out[key] = _bool(v, key)
+        elif key in ("video_price", "cal_month_price", "cal_twelve_price", "cal_year_price"):
             out[key] = _int(v, key, -1, 1000)     # -1 = same as the photo price, 0 = free
         elif key == "video_seconds":
             out[key] = _int(v, key, 5, 60)

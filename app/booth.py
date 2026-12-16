@@ -33,6 +33,7 @@ import camera as camera_mod  # noqa: E402
 import companions as companions_mod  # noqa: E402
 import robot as robot_mod  # noqa: E402
 import coin as coin_mod  # noqa: E402
+import calendar_art  # noqa: E402
 import copy_share  # noqa: E402
 import event as event_mod  # noqa: E402
 import humor as H  # noqa: E402
@@ -62,8 +63,12 @@ MAX_ZOOM = 3.0                  # review screen: how far the customer can zoom a
 AI_STATES = ("ai_look", "ai_idea", "ai_scene", "ai_char", "ai_prop", "ai_consent", "ai_wait", "ai_fail")
 AI_FAIL_IDLE = 120          # the "AI did not work" screen waits at least this long for the customer to choose
 VIDEO_STATES = ("video", "video_save")
-ACTIVE_STATES = ("mode", "template", "people", "shoot", "review", "look_wait") + AI_STATES + VIDEO_STATES   # coin credit is given back if the turn ends here
+ACTIVE_STATES = ("mode", "template", "calkind", "calpick", "people", "shoot", "review", "look_wait") + AI_STATES + VIDEO_STATES   # coin credit is given back if the turn ends here
 VIDEO_SAVE_MAX = videoshare.CONVERT_TIMEOUT + 30    # a video still being saved after this long goes back to the record screen
+# Calendar booth types: tile id on the first screen -> calendar kind (see calendar_art). Inside a turn the booth runs
+# as an "event" (photo strip) turn with a calendar template, so taking, retaking and reviewing pictures is the same code.
+CAL_MODES = {"cal_month": "month", "cal_twelve": "twelve", "cal_year": "year"}
+CAL_WORDS = {"month": "calendar page", "twelve": "twelve calendar pages", "year": "calendar"}
 AI_NEXT = {"ai_scene": ("scene", "ai_char"), "ai_char": ("character", "ai_prop"), "ai_prop": ("prop", "ai_consent")}
 AI_BACK = {"ai_char": "ai_scene", "ai_prop": "ai_char", "ai_consent": "ai_prop"}
 
@@ -246,6 +251,9 @@ class Booth(onlinelook.OnlineLook):
         self.pframe = "none"            # event mode: the event frame laid on each photo ("none" = no frame)
         self.pay = None                 # QR payment screen: {status, amount, ref, png, test, until, paid_at, ...}
         self.strip_cache = None
+        self.cal = None                 # Calendar types: {"kind": month|twelve|year, "month": int, "year": int}
+        self.cal_jpg = None             # whole-year calendar: the finished colour picture (JPEG bytes, RAM only)
+        self.cal_preview = None         # whole-year calendar: smaller JPEG shown on the kiosk screen (RAM only)
         self.frame_i = 0                # event mode: which frame is being taken now
         self.companion = None           # name of the made-up companion stuck on a solo photo
         self.buddy = False              # a solo customer chose to bring the robot buddy into the photo
@@ -367,6 +375,9 @@ class Booth(onlinelook.OnlineLook):
         """The notice for the booth type the customer picked: only what that type collects and where it goes,
         so it stays short. The owner's own text is filtered by the words each line starts with."""
         s = s or self.settings.get()
+        cal = CAL_MODES.get(mode) or ("any" if mode == "calendar" else None)
+        if cal:
+            mode = "event"                 # a calendar turn is a photo strip turn: same wiping, same filters on the owner's text
         if mode not in self.PRIVACY_LEADS:
             return self.privacy_paragraphs(s)
         if s["privacy_text"]:
@@ -381,6 +392,8 @@ class Booth(onlinelook.OnlineLook):
             return out or self.privacy_paragraphs(s)
         names = {"friendship": "Friendship Receipt photo and receipt", "event": "photo strip",
                  "aifun": "AI picture", "video": "video"}
+        if cal:
+            names = {**names, "event": "calendar photos"}
         saved = (f"Saved? Yes. This booth keeps a copy of your {names[mode]} on its own computer {self.keep_words(s)}. "
                  "It is not uploaded to the internet.") if mode in self.saver.active_modes(s) else ""
         copy = (f"Digital copy: only if you choose it, your photo is kept for {s['copy_seconds']} seconds so you can "
@@ -393,13 +406,23 @@ class Booth(onlinelook.OnlineLook):
                        "is deleted from the screen. It is not sent over the internet.")
             out.append(saved or "Saved? No. This booth does not keep your video after your turn.")
         elif mode == "event":
-            out.append("What we collect: the photos for your strip, taken when the booth counts down. "
-                       "The live camera view is not recorded. Nothing is collected before you tap Start.")
-            out.append("How it is used: your photos are printed on your photo strip.")
+            out.append(("What we collect: the photo(s) for your calendar, taken when the booth counts down. " if cal else
+                        "What we collect: the photos for your strip, taken when the booth counts down. ")
+                       + "The live camera view is not recorded. Nothing is collected before you tap Start.")
+            out.append({"month": "How it is used: your photo is printed on your calendar page, and the same page in color "
+                                 "is made for your phone if you scan the QR code.",
+                        "twelve": "How it is used: your twelve photos are printed one for each month, and the calendar in "
+                                  "color is made for your phone if you scan the QR code.",
+                        "year": "How it is used: your photo is made into one big colored calendar for your phone. "
+                                "Nothing is printed.",
+                        "any": "How it is used: your photo(s) are made into a calendar. The 1 month and 12 months types are "
+                               "printed, and a color copy is made for your phone if you scan the QR code. The whole year "
+                               "calendar is only on your phone, nothing is printed."}.get(cal, "How it is used: your photos are printed on your photo strip."))
             out.append(saved or "Saved? No. This booth does not keep your photos. They are wiped when your turn ends.")
             if copy:
                 out.append(copy)
-            out.append(self.look_privacy(s) or "Photo strip: your photos stay on this booth and are not sent over the internet.")
+            out.append("Calendar: your photos stay on this booth and are not sent over the internet." if cal else
+                       self.look_privacy(s) or "Photo strip: your photos stay on this booth and are not sent over the internet.")
         elif mode == "aifun":
             label = aifun_mod.PROVIDER_LABEL.get(s["aifun_provider"], "an AI service")
             out.append("What we collect: one photo of you, taken when you press Snap. The live camera view is not recorded.")
@@ -478,16 +501,30 @@ class Booth(onlinelook.OnlineLook):
             out = out + ["aifun"]
         if s["video_enabled"]:
             out = out + ["video"]
+        if self.cal_kinds(s):
+            out = out + ["calendar"]            # ONE Calendar tile; the three types are offered after it is picked
         return out
+
+    @staticmethod
+    def cal_kinds(s) -> list:
+        """Calendar types the owner turned on, in order. The whole-year one is only delivered as a digital copy, so it needs that switch."""
+        return [mid for mid, kind in CAL_MODES.items() if s[f"cal_{kind}_on"] and (kind != "year" or s["copy_enabled"])]
 
     @staticmethod
     def price_for(mode, s) -> int:
         """Price of one turn of this booth type. Video Guestbook may have its own price (or be free)."""
         if mode == "video" and s["video_price"] >= 0:
             return int(s["video_price"])
+        if mode in CAL_MODES and s[f"cal_{CAL_MODES[mode]}_price"] >= 0:
+            return int(s[f"cal_{CAL_MODES[mode]}_price"])
+        if mode == "calendar":                  # the tile starts at the cheapest type that is on; the pick adjusts the price
+            kinds = Booth.cal_kinds(s)
+            return min((Booth.price_for(m, s) for m in kinds), default=int(s["price_pesos"]))
         return int(s["price_pesos"])
 
     def _mode_ok(self, mode, s):
+        if isinstance(mode, str) and mode in CAL_MODES and mode in self.cal_kinds(s):
+            return mode                         # a single calendar type by name (the kiosk goes through the Calendar tile)
         return mode if isinstance(mode, str) and mode in self.modes(s) else None
 
     def ai_load_ok(self) -> bool:
@@ -647,6 +684,12 @@ class Booth(onlinelook.OnlineLook):
                 if self.look_active():                 # the AI redraws the whole picture: nothing is laid on the photos
                     out["bg_on"] = out["pf_on"] = out["stickers_on"] = False
                 out["copy_gif"] = True                 # the digital copy of a strip is a colour GIF of its photos
+            if self.cal:
+                now = dt.date.today()
+                out["cal"] = {"kind": self.cal["kind"], "month": self.cal["month"], "year": self.cal["year"],
+                              "month_name": calendar_art.MONTHS[self.cal["month"] - 1],
+                              "years": [now.year - 1, now.year + 3], "ready": self.cal_preview is not None,
+                              "print": self.cal["kind"] != "year"}
             if self.mode == "video":
                 out["stickers_on"] = False
                 out["smart_roast"] = False
@@ -654,6 +697,9 @@ class Booth(onlinelook.OnlineLook):
                                 "qr_seconds": s["video_qr_seconds"], "max_bytes": videoshare.max_bytes(s["video_seconds"]),
                                 "saving": self.state == "video_save",
                                 "camera": self.preview.name or ""}     # the booth camera's name, so the screen picks the same one
+            if self.state == "calkind":
+                out["cal_kinds"] = [{"id": m, "kind": CAL_MODES[m], "price": (self.price_for(m, s) if s["require_coin"] else 0)}
+                                    for m in self.cal_kinds(s)]
             out["can_start"] = (not s["require_coin"]) or cs["credit"] >= s["price_pesos"]
             qr_on = self.qr_ready(s) and self.qr_online(s)
             out["qr_on"] = qr_on
@@ -703,7 +749,7 @@ class Booth(onlinelook.OnlineLook):
         with self.lock:
             if self.state != "mode":
                 raise BoothError("Not now")
-            if mode not in self.modes(s):
+            if self._mode_ok(mode, s) is None:
                 raise BoothError("Pick one")
             if mode == "aifun" and not self.aifun_online(s):
                 raise BoothError("AI Photo Fun is not available right now. Please pick another one.")
@@ -716,12 +762,89 @@ class Booth(onlinelook.OnlineLook):
                 elif price < paid:
                     self.coin.give_back(paid - price)
                 self.paid = price
+            if mode == "calendar":
+                self.mode, self.state = "friendship", "calkind"
+                self.error = ""
+                self._touch()
+                return
+            if mode in CAL_MODES:
+                self._begin_calendar(CAL_MODES[mode])
+                self._touch()
+                return
             self.mode = mode
             self.state = {"event": "template", "aifun": self._ai_first(s), "video": "video"}.get(mode, "people")
             if mode == "video":
                 self.preview.pause()        # the touch screen records the video; one program at a time can hold the webcam
                 self.error = ""
             self._touch()
+
+    # -- Calendar types --------------------------------------------------------
+    def set_calendar_kind(self, kind):
+        """The customer tapped the Calendar tile and now picks one of the three types (1 month, 12 months, whole year)."""
+        s = self.settings.get()
+        with self.lock:
+            if self.state != "calkind":
+                raise BoothError("Not now")
+            if kind not in self.cal_kinds(s):
+                raise BoothError("Pick one")
+            if s["require_coin"]:                 # the types can cost different amounts: take the difference, or give it back
+                price, paid = self.price_for(kind, s), int(getattr(self, "paid", 0) or 0)
+                if price > paid:
+                    if not self.coin.take(price - paid):
+                        raise BoothError(f"This one is P{price}. Insert P{price - paid} more, or pick another one.")
+                elif price < paid:
+                    self.coin.give_back(paid - price)
+                self.paid = price
+            self._begin_calendar(CAL_MODES[kind])
+            self._touch()
+
+    def _begin_calendar(self, kind):
+        """Caller holds the lock. The customer picked a Calendar tile: ask which month / year, then take the photo(s)."""
+        today = dt.date.today()
+        self.mode = "event"
+        self.cal = {"kind": kind, "month": today.month, "year": today.year}
+        self.state = "calpick"
+        self.error = ""
+
+    def set_calendar(self, month=None, year=None):
+        """The customer chose the month (one-month type) and the year. Sets up the photo frames and starts shooting."""
+        s = self.settings.get()
+        today = dt.date.today()
+        with self.lock:
+            if self.state != "calpick" or not self.cal:
+                raise BoothError("Not now")
+            kind = self.cal["kind"]
+            month = self.cal["month"] if month is None else month
+            year = self.cal["year"] if year is None else year
+            if kind != "month":
+                month = 1                                  # twelve / year pages always run January to December
+            try:
+                calendar_art.check_period(year, month)
+            except ValueError:
+                raise BoothError("Pick a month and a year") from None
+            if not today.year - 1 <= year <= today.year + 3:
+                raise BoothError("Pick a year from %d to %d" % (today.year - 1, today.year + 3))
+            tpl = event_mod.calendar_template(kind, year, month)
+            n = tpl["frames"]
+            self.cal = {"kind": kind, "month": month, "year": year}
+            self.template = tpl
+            self.frames = [None] * n
+            self.frames_raw = [None] * n
+            self.frames_stk = [None] * n
+            self.frames_alpha = [None] * n
+            self.frames_full = [None] * n
+            self.frames_view = [(1.0, 0.5, event_mod.FIT_CENTER_Y)] * n
+            self.bg = self._start_bg(s)
+            self.pframe = self._start_frame(s, tpl)
+            self._look_reset()                             # a calendar is never redrawn by the online AI looks
+            self.frames_ai = [None] * n
+            self.frame_i = 0
+            self.state = "shoot"
+            self._touch()
+
+    def cal_preview_jpeg(self):
+        with self.lock:
+            return self.cal_preview if self.state in ("done", "printing") else None
 
     # -- Video Guestbook ------------------------------------------------------
     def video_upload(self, data: bytes) -> None:
@@ -1604,6 +1727,24 @@ class Booth(onlinelook.OnlineLook):
 
     def print(self):
         with self.lock:
+            if self.cal and self.cal["kind"] == "year" and self.state == "review" and self.frames and self.frames[0] is not None:
+                # whole-year calendar: nothing is printed. The colour page is made (a few seconds) and shown, then the QR.
+                self.state = "printing"
+                self.printing_since = self.clock()
+                job = self._job
+                self.error = ""
+                self._touch()
+                photo, cal = self.frames[0].copy(), dict(self.cal)
+                year_job = True
+            else:
+                year_job = False
+        if year_job:
+            if self.sync_print:
+                self._year_job(photo, cal, job)
+            else:
+                threading.Thread(target=self._year_job, args=(photo, cal, job), daemon=True).start()
+            return
+        with self.lock:
             if self.mode == "event" and self.state == "review" and self.frames and all(f is not None for f in self.frames):
                 self.state = "printing"
                 self.printing_since = self.clock()
@@ -1663,10 +1804,35 @@ class Booth(onlinelook.OnlineLook):
                 tagline = strip[2] if len(strip) > 2 else s["event_tagline"]
                 self.counters.take_number()
                 slots: list = []
-                img = event_mod.render_strip(tpl, photos, dt.datetime.now(), name=s["event_name"] or s["business_name"],
-                                             tagline=tagline, footer=s["event_footer"],
-                                             width=s["paper_width"], look=self.look(), brand=self.brand(), slots=slots)
+                if tpl.get("cal_kind") == "twelve":
+                    # twelve calendar pages, January to December, one print each. The first page is the one the
+                    # simulator shows and the one kept for the "printed" record; the screen's watchdog is told the
+                    # printer is still working after each page.
+                    when = dt.datetime.now()
+                    img = None
+                    for i in range(12):
+                        page_slots: list = []
+                        page = event_mod.render_strip({**tpl, "cal_month": i + 1}, [photos[i]], when,
+                                                      name=s["event_name"] or s["business_name"], tagline=tagline,
+                                                      footer=s["event_footer"], width=s["paper_width"], look=self.look(),
+                                                      brand=self.brand(), slots=page_slots)
+                        if getattr(self.printer, "wants_image", False):
+                            self.printer.send_image(copy_share.color_receipt(page, page_slots, [photos[i]], scale=2))
+                        else:
+                            printer_mod.print_image(self.printer, page, s["paper_width"], s["printer"]["cut"])
+                        with self.lock:
+                            if job is None or job == self._job:
+                                self.printing_since = self.clock()
+                        if img is None:
+                            img, slots = page, page_slots
+                    printed_all = True
+                else:
+                    img = event_mod.render_strip(tpl, photos, dt.datetime.now(), name=s["event_name"] or s["business_name"],
+                                                 tagline=tagline, footer=s["event_footer"],
+                                                 width=s["paper_width"], look=self.look(), brand=self.brand(), slots=slots)
+                    printed_all = False
             else:
+                printed_all = False
                 try:
                     pool = H.load_pool(custom=self.humor, theme=s["theme"] or None)
                 except ValueError as e:      # a bad humor line is not a printer problem
@@ -1681,7 +1847,9 @@ class Booth(onlinelook.OnlineLook):
                 slots = []
                 img = R.render(r, photo, s["layout"], s["paper_width"], self.brand(), look=self.look(),
                                companion=companion if s["print_sticker_names"] else None, slots=slots)
-            if getattr(self.printer, "wants_image", False):
+            if printed_all:
+                pass                                    # the twelve calendar pages were already printed above
+            elif getattr(self.printer, "wants_image", False):
                 # Photo printer: the receipt look in full colour, twice the size so the text stays sharp.
                 pics = list(strip[1]) if strip is not None else [photo]
                 self.printer.send_image(copy_share.color_receipt(img, slots, pics, scale=2))
@@ -1725,6 +1893,49 @@ class Booth(onlinelook.OnlineLook):
                     self.paid = 0
                 self.state = "review"                     # photo kept so they can try again
             self._touch()
+
+    def _year_job(self, photo, cal, job):
+        """Whole-year calendar: draw the big colour page, keep it (RAM only) for the screen and the phone copy."""
+        s = self.settings.get()
+        msg = detail = ""
+        try:
+            page = calendar_art.render_year_page(photo, cal["year"], name=s["event_name"] or s["business_name"])
+            full = calendar_art.jpeg_bytes(page, copy_share.CAL_MAX_BYTES)
+            small = calendar_art.preview_jpeg(page)
+        except Exception as e:      # noqa: BLE001 - never leave the screen stuck on "printing"
+            full = small = None
+            msg, detail = "Something went wrong. Please tell the owner.", repr(e)
+        with self.lock:
+            if job is not None and job != self._job:
+                return                          # the customer left, or the watchdog released the screen
+            self.printing_since = None
+            if full is not None:
+                self.cal_jpg, self.cal_preview = full, small
+                self.state = "done"
+                self.last_print_ok = True
+                self.done_at = self.clock()
+                self.counters.bump("prints")
+            else:
+                self.error = msg
+                self.last_error_detail = detail
+                if getattr(self, "paid", 0):
+                    self.coin.give_back(self.paid)
+                    self.paid = 0
+                self.state = "review"
+            self._touch()
+
+    def _cal_copy_bytes(self, cal, frames, s) -> bytes:
+        """The colour calendar for the phone: the made page (year) or drawn now from the photos (month, twelve)."""
+        name = s["event_name"] or s["business_name"]
+        if cal["kind"] == "year":
+            if self.cal_jpg:
+                return self.cal_jpg
+            page = calendar_art.render_year_page(frames[0], cal["year"], name=name)
+        elif cal["kind"] == "month":
+            page = calendar_art.render_month_page(frames[0], cal["year"], cal["month"], name=name)
+        else:
+            page = calendar_art.render_sheet(frames, cal["year"], name=name)
+        return calendar_art.jpeg_bytes(page, copy_share.CAL_MAX_BYTES)
 
     def _save_turn(self, mode, printed, slots, pics, plain=False) -> None:
         """Owner's choice: keep this served turn on the PC's drive (Admin > Storage). The pictures are encoded in the
@@ -1808,11 +2019,25 @@ class Booth(onlinelook.OnlineLook):
             photo = self.photo.copy() if self.photo is not None else None
             frames = [f.copy() for f in self.frames if f is not None] if event else []
             printed = self.printed
+            cal = dict(self.cal) if self.cal else None
             want = (s["copy_photo"], s["copy_gif"], s["copy_receipt"], s["copy_receipt_gif"])
         pics = frames or ([photo] if photo is not None else [])
         multi = len(pics) >= 2
         main = pics[0]
         files: dict = {}
+        if cal:
+            # Calendar types: the colour calendar is the copy (plus the plain photo for month / twelve if the owner offers it)
+            files["cal"] = self._cal_copy_bytes(cal, frames, s)
+            if want[0] and cal["kind"] != "year":
+                files["jpeg"] = copy_share.soften(main)
+            token = self.copy.add(**files)
+            self.copy.set_window(token, s["copy_seconds"])
+            with self.lock:
+                self.token = token
+                self.copy_at = self.clock()
+                self.counters.bump("copies")
+                self._touch()
+            return token
         if want[0]:
             files["jpeg"] = copy_share.soften(main)
         if want[1] and multi:

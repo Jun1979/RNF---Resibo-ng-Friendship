@@ -28,6 +28,7 @@ import videoshare
 
 MAX_SIDE = 1280
 MAX_BYTES = 2_000_000
+CAL_MAX_BYTES = 3_000_000          # a calendar page is bigger than a photo: it is meant to be printed large
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{16,32}$")
 
 
@@ -140,11 +141,12 @@ KINDS = {
     "gif": ("photos.gif", "image/gif", "Animated photos", "Your pictures one after another"),
     "rjpg": ("receipt.jpg", "image/jpeg", "Receipt, in color", "The full receipt look with your colored photo"),
     "rgif": ("receipt.gif", "image/gif", "Receipt, animated", "The full receipt look, the pictures swap frame by frame"),
+    "cal": ("calendar.jpg", "image/jpeg", "Calendar, in color", "Your calendar page with your colored photo, big enough to print"),
 }
-_KIND_ORDER = ("jpg", "gif", "rjpg", "rgif")
+_KIND_ORDER = ("jpg", "gif", "rjpg", "rgif", "cal")
 
 
-def filter_bytes(data: bytes, kind: str, fid: str, side: int | None = None) -> bytes:
+def filter_bytes(data: bytes, kind: str, fid: str, side: int | None = None, limit: int = MAX_BYTES) -> bytes:
     """The stored copy with a colour filter applied (JPEG or GIF in, same type out). side = shrink to that many pixels
     on the long edge (used for the small filter chips on the page)."""
     import filters
@@ -168,7 +170,7 @@ def filter_bytes(data: bytes, kind: str, fid: str, side: int | None = None) -> b
     for q in (90, 82, 72, 60):
         b = io.BytesIO()
         out.save(b, "JPEG", quality=q, optimize=True, subsampling=0)
-        if b.tell() <= MAX_BYTES:
+        if b.tell() <= limit:
             return b.getvalue()
     raise ValueError("picture too large")
 
@@ -206,8 +208,10 @@ class CopyStore:
                 del self.fcache[k]
 
     def add(self, jpeg: bytes | None = None, gif: bytes | None = None, rjpg: bytes | None = None,
-            rgif: bytes | None = None) -> str:
-        if not (jpeg or gif or rjpg or rgif):
+            rgif: bytes | None = None, cal: bytes | None = None) -> str:
+        if not (jpeg or gif or rjpg or rgif or cal):
+            raise ValueError("bad picture")
+        if cal is not None and (not cal.startswith(b"\xff\xd8") or len(cal) > CAL_MAX_BYTES):
             raise ValueError("bad picture")
         if (jpeg is not None and (not jpeg or len(jpeg) > MAX_BYTES)) or \
            (gif is not None and (not gif.startswith(b"GIF8") or len(gif) > MAX_BYTES)):
@@ -220,7 +224,7 @@ class CopyStore:
             while len(self.items) >= self.max_items:      # drop the oldest
                 del self.items[min(self.items, key=lambda t: self.items[t]["exp"])]
             token = secrets.token_urlsafe(12)
-            self.items[token] = {"jpg": jpeg, "gif": gif, "rjpg": rjpg, "rgif": rgif,
+            self.items[token] = {"jpg": jpeg, "gif": gif, "rjpg": rjpg, "rgif": rgif, "cal": cal,
                                  "exp": self.clock() + self.ttl, "n": 0}
             return token
 
@@ -264,7 +268,8 @@ class CopyStore:
         if key not in self.fcache:
             if len(self.fcache) >= 40:
                 del self.fcache[next(iter(self.fcache))]
-            self.fcache[key] = filter_bytes(v[kind], kind, fid or "original", side)
+            self.fcache[key] = filter_bytes(v[kind], kind, fid or "original", side,
+                                            CAL_MAX_BYTES if kind == "cal" else MAX_BYTES)
         return self.fcache[key]
 
     def get(self, token: str, count: bool = True, kind: str = "jpg", fid: str = "original", side: int | None = None):
@@ -458,7 +463,7 @@ def make_handler(store: CopyStore, note: str = "Link expires in a few minutes.",
                     return self._video(path)
                 except (BrokenPipeError, ConnectionResetError):
                     return None
-            m = re.match(r"^/c/([A-Za-z0-9_-]+?)(\.jpg|\.gif|-receipt\.jpg|-receipt\.gif|/get|/th)?$", path)
+            m = re.match(r"^/c/([A-Za-z0-9_-]+?)(\.jpg|\.gif|-receipt\.jpg|-receipt\.gif|-calendar\.jpg|/get|/th)?$", path)
             if not m or not _TOKEN.match(m.group(1)):
                 return self._send(404, b"Not found", "text/plain; charset=utf-8")
             token, ext = m.group(1), m.group(2)
@@ -473,7 +478,7 @@ def make_handler(store: CopyStore, note: str = "Link expires in a few minutes.",
                 data = store.get(token, count=False, kind=have[0], fid=fid, side=160)
                 if data is None:
                     return self._send(404, *gone)
-                return self._send(200, data, "image/jpeg" if have[0] in ("jpg", "rjpg") else "image/gif")
+                return self._send(200, data, "image/jpeg" if have[0] in ("jpg", "rjpg", "cal") else "image/gif")
             if ext == "/get":                                 # the form: one pick = that file, several = one zip
                 picked = [k for k in q.get("k", []) if k in KINDS][:4]
                 if self.command == "HEAD":
@@ -488,7 +493,8 @@ def make_handler(store: CopyStore, note: str = "Link expires in a few minutes.",
                     return self._file(files[0][1], KINDS[kind][1], files[0][0])
                 return self._file(make_zip(files), "application/zip", "photos.zip")
             if ext:
-                kind = {".jpg": "jpg", ".gif": "gif", "-receipt.jpg": "rjpg", "-receipt.gif": "rgif"}[ext]
+                kind = {".jpg": "jpg", ".gif": "gif", "-receipt.jpg": "rjpg", "-receipt.gif": "rgif",
+                        "-calendar.jpg": "cal"}[ext]
                 preview = "p" in q
                 data = store.get(token, count=not preview, kind=kind, fid=fid)
                 if data is None:
@@ -498,7 +504,8 @@ def make_handler(store: CopyStore, note: str = "Link expires in a few minutes.",
             if not have:
                 return self._send(404, *gone)
             url = {"jpg": f"/c/{token}.jpg", "gif": f"/c/{token}.gif",
-                   "rjpg": f"/c/{token}-receipt.jpg", "rgif": f"/c/{token}-receipt.gif"}
+                   "rjpg": f"/c/{token}-receipt.jpg", "rgif": f"/c/{token}-receipt.gif",
+                   "cal": f"/c/{token}-calendar.jpg"}
             fq = "" if fid == "original" else f"&f={fid}"
             cards = []
             for k in have:

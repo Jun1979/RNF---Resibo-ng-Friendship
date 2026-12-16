@@ -446,6 +446,15 @@ body.portrait #payWait{justify-content:center}
 #vidSaving .box::before{content:"";display:block;width:10vmin;height:10vmin;border:1.2vmin solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite}
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+/* calendar types */
+.calBox{display:flex;gap:3vmin;align-items:center;justify-content:center;flex-wrap:wrap}
+.calStep{display:flex;flex-direction:column;align-items:center;gap:1.6vmin}
+.calStep .lab{font-size:clamp(13px,2.4vmin,20px);color:var(--muted);font-weight:600}
+.calStep .val{min-width:30vmin;font-size:clamp(26px,6vmin,54px);font-weight:800;letter-spacing:-.02em}
+.calStep .arrows{display:flex;gap:2vmin;align-items:center}
+.calStep .btn{min-width:13vmin;padding:1.6vmin 3vmin}
+#calKinds{grid-template-columns:1fr!important;max-width:90vmin}
+#calPrev{display:none;max-height:46vmin;max-width:80vw;border-radius:1.4vmin;box-shadow:0 1vmin 3vmin rgba(15,36,64,.25)}
 </style>
 </head>
 <body data-step="0">
@@ -627,6 +636,24 @@ body.portrait #payWait{justify-content:center}
     </div>
   </section>
 
+  <section class="screen col hasSteps" id="calkind">
+    <h2>Pick your calendar</h2>
+    <div class="people" id="calKinds"></div>
+    <button class="btn ghost" id="calKindBack">Cancel</button>
+  </section>
+
+  <section class="screen col hasSteps" id="calpick">
+    <h2 id="calTitle">Pick your month</h2>
+    <p class="small" id="calSub"></p>
+    <div class="calBox">
+      <div class="calStep" id="calMonthBox"><span class="lab">Month</span>
+        <div class="arrows"><button class="btn ghost" id="calMPrev" aria-label="Earlier month">-</button><span class="val" id="calMonth"></span><button class="btn ghost" id="calMNext" aria-label="Later month">+</button></div></div>
+      <div class="calStep"><span class="lab">Year</span>
+        <div class="arrows"><button class="btn ghost" id="calYPrev" aria-label="Earlier year">-</button><span class="val" id="calYear"></span><button class="btn ghost" id="calYNext" aria-label="Later year">+</button></div></div>
+    </div>
+    <div class="row"><button class="btn" id="calGo">Next</button><button class="btn ghost" id="calBack">Cancel</button></div>
+  </section>
+
   <section class="screen col hasSteps" id="solo">
     <h2>Just you?</h2>
     <p id="soloText">It is more fun with company. Call a friend over, or go ahead.</p>
@@ -703,13 +730,14 @@ body.portrait #payWait{justify-content:center}
 
   <section class="screen col hasSteps" id="printing">
     <div class="printer"><div class="paper"></div><div class="slot"></div></div>
-    <h2>Printing your receipt...</h2>
+    <h2 id="printingTitle">Printing your receipt...</h2>
     <p class="small">One moment please</p>
   </section>
 
   <section class="screen col hasSteps" id="done">
     <svg class="okmark" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="26"/><path d="M15 27l8 8 15-17"/></svg>
     <h2 id="doneTitle">Take your receipt!</h2>
+    <img id="calPrev" alt="Your calendar">
     <p>Thank you!</p>
     <button class="btn alt" id="simBtn" style="display:none">See the receipt (simulated printer)</button>
     <button class="btn alt" id="copyBtn">Get a colored copy on your phone</button>
@@ -764,6 +792,12 @@ const MODE_INFO = {
   event: ["Photo Strip", "Several photos on one strip"],
   aifun: ["AI Photo Fun", "Be a king, an astronaut and more"],
   video: ["Video Guestbook", "Record a short video greeting"],
+  calendar: ["Calendar", "Your photo on a calendar"],
+};
+const CAL_KIND_INFO = {
+  month: ["1 month", "One pose. One month is printed, plus a colored copy on your phone"],
+  twelve: ["12 months", "Twelve poses. All twelve months are printed one by one"],
+  year: ["Whole year", "One pose. One big colored calendar on your phone, not printed"],
 };
 function tileCan(m){ return S.mode_can && m in S.mode_can ? S.mode_can[m] : S.can_start; }
 function tileQr(m){ return S.mode_qr && m in S.mode_qr ? S.mode_qr[m] : S.can_pay_qr; }
@@ -919,7 +953,7 @@ function show(name){
   document.querySelectorAll(".screen").forEach(e => e.classList.toggle("on", e.id === name));
   shown = name;
   robotSync();
-  const STEP = {notice:0, mode:1, template:1, people:1, solo:1, aipick:1, aiidea:1, aiconsent:1, shoot:2, video:2, aiwait:3, lookwait:3, aifail:3, review:3, printing:4, done:4, copy:4}[name] || 0;
+  const STEP = {notice:0, mode:1, template:1, people:1, solo:1, aipick:1, aiidea:1, aiconsent:1, calkind:1, calpick:1, shoot:2, video:2, aiwait:3, lookwait:3, aifail:3, review:3, printing:4, done:4, copy:4}[name] || 0;
   document.body.dataset.step = STEP;
   document.querySelectorAll("#steps li").forEach((li, i) => { li.classList.toggle("done", i + 1 < STEP); li.classList.toggle("cur", i + 1 === STEP); });
   if (name === "shoot"){ $("cam").classList.toggle("mirror", !!(S && S.mirror)); $("cam").src = "/camera.mjpg?t=" + Date.now(); $("camProblem").classList.remove("on"); camWatch(); }
@@ -959,6 +993,26 @@ async function api(path, body){
   return j;
 }
 
+let calSel = null, calKey = "";
+function calBuild(){
+  const c = S.cal; if (!c) return;
+  const key = c.kind + "/" + c.year + "/" + c.month;
+  if (!calSel || calKey !== c.kind){ calSel = {month: c.month, year: c.year}; calKey = c.kind; }
+  const one = c.kind === "month", lo = c.years[0], hi = c.years[1];
+  $("calMonthBox").style.display = one ? "" : "none";
+  $("calTitle").textContent = one ? "Pick your month" : c.kind === "twelve" ? "Pick the year" : "Pick the year";
+  $("calSub").textContent = one ? "Today's month is already chosen. Change it if you like." : c.kind === "twelve" ? "You will pose 12 times, one for each month." : "One big colored calendar. Nothing is printed.";
+  $("calMonth").textContent = c.month_names ? c.month_names[calSel.month - 1] : ["January","February","March","April","May","June","July","August","September","October","November","December"][calSel.month - 1];
+  $("calYear").textContent = calSel.year;
+  $("calYPrev").disabled = calSel.year <= lo; $("calYNext").disabled = calSel.year >= hi;
+}
+function calMove(dm, dy){
+  if (!S || !S.cal || !calSel) return;
+  const lo = S.cal.years[0], hi = S.cal.years[1];
+  if (dm){ let m = calSel.month + dm, y = calSel.year; if (m < 1){ m = 12; y--; } if (m > 12){ m = 1; y++; } if (y < lo || y > hi) return; calSel = {month: m, year: y}; }
+  if (dy){ const y = calSel.year + dy; if (y >= lo && y <= hi) calSel.year = y; }
+  calBuild();
+}
 async function act(name, body){
   if (busy) return;
   busy = true;
@@ -984,9 +1038,15 @@ function render(){
   modeTiles($("modeTiles"), m => { if (S.privacy_on && !consented){ pendingMode = m; render(); } else act("mode", {mode: m}); });
   const ai = S.mode === "aifun" && S.ai;
   const vid = S.mode === "video";
-  const stepNames = ai ? ["Pick", "Photo", "AI", "Print"] : vid ? ["Start", "Record", "Save", "Phone"] : ["Who", "Photo", "Check", "Print"];
+  const stepNames = S.cal ? ["Pick", "Photo", "Check", S.cal.kind === "year" ? "Phone" : "Print"] : ai ? ["Pick", "Photo", "AI", "Print"] : vid ? ["Start", "Record", "Save", "Phone"] : ["Who", "Photo", "Check", "Print"];
   document.querySelectorAll("#steps li").forEach((li, i) => { if (li.textContent !== stepNames[i]) li.textContent = stepNames[i]; });
-  $("doneTitle").textContent = ai ? "Take your AI photo!" : S.mode === "event" ? "Take your photo strip!" : "Take your receipt!";
+  const cal = S.cal || null, calYear = !!cal && cal.kind === "year";
+  $("doneTitle").textContent = calYear ? "Your calendar is ready!" : cal ? (cal.kind === "twelve" ? "Take your 12 calendar pages!" : "Take your calendar!")
+    : ai ? "Take your AI photo!" : S.mode === "event" ? "Take your photo strip!" : "Take your receipt!";
+  $("printBtn").textContent = calYear ? "Make my calendar" : "Print";
+  $("printingTitle").textContent = calYear ? "Making your calendar..." : cal && cal.kind === "twelve" ? "Printing your 12 months..." : cal ? "Printing your calendar..." : "Printing your receipt...";
+  if (calYear && S.state === "done" && cal.ready){ if ($("calPrev").dataset.k !== "1"){ $("calPrev").dataset.k = "1"; $("calPrev").src = "/api/kiosk/calendar.jpg?t=" + Date.now(); } $("calPrev").style.display = "block"; }
+  else { $("calPrev").style.display = "none"; $("calPrev").dataset.k = ""; }
   $("idlePerf").style.display = $("idleTotal").style.display = $("startBtn").style.display = both ? "none" : "";
   $("idleTag").textContent = both ? "Tap what you want" : "Official friendship receipt";
   $("bizLine").style.display = both ? "none" : "";
@@ -1029,7 +1089,7 @@ function render(){
   $("retakeLeft").textContent = S.retakes_left > 1 ? "(" + S.retakes_left + ")" : "";
   $("copyBtn").style.display = S.copy_enabled ? "" : "none";
   $("copyBtn").textContent = "Get your colored copy on your phone";
-  $("simBtn").style.display = S.sim_receipt ? "" : "none";
+  $("simBtn").style.display = S.sim_receipt && !calYear ? "" : "none";
   if (!S.sim_receipt) $("simView").style.display = "none";
   $("ssid").textContent = S.ssid || "";
   const aiTxt = S.smart_roast ? "The photo is checked online for the receipt jokes. " + (S.save_line || "It is not saved on this booth.") : "";
@@ -1056,6 +1116,21 @@ function render(){
       else if (S.state === "ai_scene" || S.state === "ai_look") { buildAiPick(); show("aipick"); }
       else show(soloPick ? "solo" : "people");
       break;
+    case "calkind": {
+      const box = $("calKinds"), kinds = S.cal_kinds || [], sig = JSON.stringify([kinds, S.require_coin]);
+      if (box.dataset.sig !== sig){
+        box.dataset.sig = sig;
+        box.replaceChildren(...kinds.map(k => {
+          const info = CAL_KIND_INFO[k.kind] || [k.kind, ""], b = document.createElement("button"); b.className = "btn";
+          const sm = document.createElement("small"); sm.textContent = info[1]; b.append(info[0], sm);
+          if (S.require_coin){ const pr = document.createElement("small"); pr.className = "tilePrice"; pr.textContent = k.price > 0 ? "P" + k.price : "Free"; b.append(pr); }
+          b.onclick = () => act("calkind", {kind: k.id});
+          return b;
+        }));
+      }
+      show("calkind"); break;
+    }
+    case "calpick": calBuild(); show("calpick"); break;
     case "ai_char": case "ai_prop": buildAiPick(); show("aipick"); break;
     case "ai_idea": ideaKeysBuild(); ideaShow(); show("aiidea"); break;
     case "ai_consent": {
@@ -1428,7 +1503,8 @@ function evShoot(first){
   const key = S.frame_i + "/" + S.frames_done;
   if (evKey === key) return;
   evKey = key; counting = false; clearTimeout(evT);
-  const label = "Photo " + (S.frame_i + 1) + " of " + S.frames_total;
+  const MN = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  const label = "Photo " + (S.frame_i + 1) + " of " + S.frames_total + (S.cal && S.cal.kind === "twelve" ? " - " + MN[S.frame_i] : "");
   $("shootTip").textContent = label + " - fit inside the frame and smile!"; $("shootTip").style.opacity = 1;
   $("stk").classList.remove("locked"); updateStkUi();
   const pickFirst = !!(S.online_look && S.online_look.on && S.online_look.count > 1);   // online strip: time to pick the AI look
@@ -1949,6 +2025,11 @@ $("robotDemoGreet").onclick = async () => {
 };
 /*ENDROBOTDEMO*/
 $("soloNo").onclick = () => { soloPick = false; show("people"); };
+$("calMPrev").onclick = () => calMove(-1, 0); $("calMNext").onclick = () => calMove(1, 0);
+$("calYPrev").onclick = () => calMove(0, -1); $("calYNext").onclick = () => calMove(0, 1);
+$("calGo").onclick = () => act("calendar", {month: calSel.month, year: calSel.year});
+$("calBack").onclick = () => act("end");
+$("calKindBack").onclick = () => act("end");
 $("printBtn").onclick = async () => { await flushReframe(); act("print"); };
 $("retakeBtn").onclick = () => { counting = false; act("retake"); };
 $("copyBtn").onclick = () => act("copy");
