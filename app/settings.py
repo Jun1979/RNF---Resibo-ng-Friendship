@@ -693,6 +693,7 @@ class Settings:
         self.themes = tuple(themes)
         self.lock = threading.RLock()
         self.overlay = None          # optional fn(dict) applied to every get() (supplier mode)
+        self.license_edition = None  # optional fn() -> friendship/event/both from a valid license key, else None
         self.data = self._load()
 
     def _load(self) -> dict:
@@ -717,10 +718,23 @@ class Settings:
                     pass
         return data
 
+    def edition_lock(self) -> tuple[str | None, str | None]:
+        """(edition, "license" | "installer") when the booth type is fixed, else (None, None).
+        A valid license key decides first (it is signed); then the installer's edition.lock."""
+        if self.license_edition is not None:
+            try:
+                ed = self.license_edition()
+            except Exception:      # noqa: BLE001 - settings must always load
+                ed = None
+            if ed in ("friendship", "event", "both"):
+                return ed, "license"
+        lock = locked_edition()
+        return (lock, "installer") if lock else (None, None)
+
     def get(self) -> dict:
         with self.lock:
             d = json.loads(json.dumps(self.data))
-        lock = locked_edition()
+        lock = self.edition_lock()[0]
         if lock:
             d["edition"] = lock          # a unit installed as "Friendship only" etc. cannot be switched from the screen
         if self.overlay is not None:

@@ -306,7 +306,7 @@ const GROUPS = [
     ["ailooks", "Ready-made looks"], ["aichoices", "AI choices"], ["aiholds", "Things per character"], ["aitest", "AI notice and test"]]],
   ["money", "Payment", [["coin", "Price and coins"], ["qr", "QR payment"]]],
   ["output", "Print and copy", [["printer", "Printer"], ["copy", "Digital copy"]]],
-  ["system", "System", [["storage", "Storage"], ["security", "Counters and PIN"], ["watchdog", "Watchdog"]]]];
+  ["system", "System", [["storage", "Storage"], ["security", "Counters and PIN"], ["watchdog", "Watchdog"], ["license", "License"]]]];
 const HIDDEN_GROUP = ["maint", "Supplier", [["aicost", "AI cost"], ["aiload", "AI load"], ["supplier", "Supplier server"], ["credit", "Credit setup"], ["art", "Art maker"], ["robotface", "Robot face"], ["firewall", "Windows Firewall"], ["qrtest", "QR payment test"]]];
 const TAB_VIEWS = {
   details: () => detailsView(), booth: () => boothView(), privacy: () => privacyView(),
@@ -318,7 +318,7 @@ const TAB_VIEWS = {
   roast: () => smartRoastView(), balance: () => walletView(), aifun: () => aifunView("service"), aicost: () => aiCostView(), aiload: () => aiLoadView(), ailooks: () => aifunView("looks"), aichoices: () => aifunView("choices"), aiholds: () => aifunView("holds"),
   aitest: () => aifunView("test"),
   coin: () => coinView(), qr: () => qrView(), printer: () => printerView(), copy: () => copyView(),
-  storage: () => storageView(), security: () => securityView(), watchdog: () => watchdogView(),
+  storage: () => storageView(), security: () => securityView(), watchdog: () => watchdogView(), license: () => licenseView(),
   robotface: () => robotToolsCard(), firewall: () => firewallView(), qrtest: () => qrTestView()};
 let group = "shop";
 const subOf = {};                       // last open tab of each group
@@ -823,7 +823,10 @@ function coversView() { const r = coverControls(A.settings); return {el: card("M
 /* the booth type: Friendship Receipt, Event (photo strip) or both */
 function editionField(st) {
   const lockNames = {friendship: "Friendship Receipt only", event: "Event type only", both: "Both types"};
-  return A.edition_locked ? {el: h("p", {class: "hint"}, "This copy was installed as: " + lockNames[A.edition_locked] + ". The type is fixed by the installer."), get: () => A.edition_locked}
+  const lockText = A.edition_locked_by === "license"
+    ? "Your license key sets this booth to: " + lockNames[A.edition_locked] + ". See System > License."
+    : "This copy was installed as: " + lockNames[A.edition_locked] + ". The type is fixed by the installer.";
+  return A.edition_locked ? {el: h("p", {class: "hint"}, lockText), get: () => A.edition_locked}
     : fSel("What does this booth offer?", st.edition, [["friendship", "Friendship Receipt only (joke receipt with a photo)"],
     ["event", "Event type only (photo strip with several frames)"], ["both", "Both: the customer chooses"]]);
 }
@@ -2233,6 +2236,33 @@ function securityView() {
         if (n1.get() !== n2.get()) throw new Error("New PINs do not match");
         setToken((await api("/api/admin/setpin", {old: old.get(), new: n1.get()})).token); show();
       }, "PIN changed")}, "Change PIN"))));
+}
+
+/* ---------- License key: activated once online, then checked offline; it sets the booth type ---------- */
+function licenseView() {
+  const L = A.license || {};
+  const typeNames = {friendship: "Friendship Receipt only", event: "Photo Strip only", both: "Friendship Receipt and Photo Strip"};
+  const row = (k, v) => h("tr", {}, h("th", {style: "text-align:left;padding:4px 16px 4px 0;font-weight:600"}, k), h("td", {}, v));
+  const until = L.expires_at === "never" ? "No expiry" : (L.expires_at || "").slice(0, 10) + " (" + L.days_left + " days left)";
+  const rows = L.licensed
+    ? [row("Status", "Licensed"), row("Licensed to", L.client_name || "-"), row("Booth type", typeNames[L.tier] || L.tier_label || "-"),
+       row("Key", L.key || "-"), row("Valid until", until)]
+    : [row("Status", "Not licensed"), row("Details", L.message || "-")];
+  rows.push(row("This booth", L.machine || "-"));
+  const key = fText("License key", "", {max: 60, ph: "RNF-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"});
+  const act = (path, okMsg) => run(async () => { A = await api(path, {key: key.get()}); show(); }, okMsg);
+  return h("div", {"data-nodirty": "1"},
+    card("License", h("table", {id: "licTable"}, rows),
+      L.licensed ? h("p", {class: "hint"}, "The booth type follows this license. Without a license the booth keeps the type set in Shop > Booth.") :
+        h("p", {class: "hint"}, "Without a license the booth works as before. A license key sets the booth type that was bought.")),
+    card("Activate a key", key.el,
+      h("p", {class: "hint"}, "Activation needs the internet once. After that the booth checks the license offline."),
+      h("div", {class: "ctrl"},
+        h("button", {class: "primary", id: "licActivate", onclick: () => { if (!key.get().trim()) { toast("Type the license key first", "bad"); return; } act("/api/admin/license/activate", "License activated"); }}, "Activate"),
+        h("button", {class: "ghost", id: "licRefresh", disabled: !L.has_file, onclick: () => act("/api/admin/license/refresh", "License refreshed")}, "Refresh"),
+        h("button", {class: "ghost", id: "licRemove", disabled: !L.has_file, onclick: () => {
+          if (confirm("Remove the license from this booth? You can activate the same key on this booth again later.")) act("/api/admin/license/remove", "License removed");
+        }}, "Remove"))));
 }
 
 /* ---------- Humor (lines, preview, backup) ---------- */
