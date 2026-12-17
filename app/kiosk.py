@@ -46,6 +46,7 @@ import companions as companions_mod  # noqa: E402
 import copy_share  # noqa: E402
 import humor as H  # noqa: E402
 import humor_api  # noqa: E402
+import licensing  # noqa: E402
 import printer as printer_mod  # noqa: E402
 import watchdog as wd  # noqa: E402
 import winfirewall  # noqa: E402
@@ -181,6 +182,7 @@ class App:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self._code_stamp0 = code_stamp()
         self.settings = Settings(self.data_dir, themes_list())
+        self.settings.license_edition = lambda: licensing.edition_from(licensing.current(self.data_dir))
         self.auth = Auth(self.data_dir, iterations=pin_iterations)
         # second PIN for the supplier's hidden screen (AI cost, AI load, maintenance). Only asked after the admin login.
         self.super_auth = Auth(self.data_dir, iterations=pin_iterations, filename="super_auth.json")
@@ -533,11 +535,38 @@ class App:
         camera_mod.list_cameras(rescan=True)
         return self.admin_state()
 
+    def license_view(self) -> dict:
+        st = licensing.current(self.data_dir)
+        st["has_file"] = os.path.exists(licensing.path(self.data_dir))
+        return st
+
+    def _license_do(self, fn) -> dict:
+        try:
+            fn()
+        except licensing.LicenseError as e:
+            raise ValueError(str(e)) from None
+        return self.admin_state()
+
+    def admin_license_activate(self, body: dict) -> dict:
+        """Activate a license key on this booth (needs the internet once)."""
+        key = body.get("key") if isinstance(body.get("key"), str) else ""
+        return self._license_do(lambda: licensing.activate(self.data_dir, key[:80]))
+
+    def admin_license_refresh(self, body: dict) -> dict:
+        """Ask the license server again, for example after the term was renewed."""
+        return self._license_do(lambda: licensing.refresh(self.data_dir))
+
+    def admin_license_remove(self, body: dict) -> dict:
+        """Remove the license from this booth. The same key can be activated here again."""
+        return self._license_do(lambda: licensing.remove(self.data_dir))
+
     def admin_state(self) -> dict:
         s = self.settings.get()
         return {
             "settings": s,
-            "edition_locked": settings_mod.locked_edition(),
+            "edition_locked": self.settings.edition_lock()[0],
+            "edition_locked_by": self.settings.edition_lock()[1],
+            "license": self.license_view(),
             "themes": list(themes_list()),
             "has_logo": self.settings.get_logo() is not None,
             "companions": {"own": self.booth.companions.names(), "builtin": [], "accessories": []},
@@ -1410,6 +1439,8 @@ def A_pick_model(s, booth) -> str:
 
 
 ADMIN_POST = {
+    "license/activate": "admin_license_activate", "license/refresh": "admin_license_refresh",
+    "license/remove": "admin_license_remove",
     "settings": "admin_settings", "logo": "admin_logo", "logo/clear": "admin_logo_clear",
     "companion/add": "admin_companion_add", "companion/remove": "admin_companion_remove",
     "background/add": "admin_background_add", "background/remove": "admin_background_remove",
