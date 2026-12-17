@@ -24,7 +24,7 @@ CFG = bl.LicenseConfig(
     app="rnf", app_name="Resibo ng Friendship", key_prefix="RNF-",
     server_url="https://bynai.xyz/license/rnf/index.php",
     public_key_pem=PUBLIC_KEY_PEM,
-    tiers={"friendship": "Friendship Receipt", "event": "Photo Strip", "both": "Friendship + Photo Strip"},
+    tiers={"friendship": "Friendship Receipt", "event": "Photo Strip", "both": "Friendship Receipt and Photo Strip"},
     addons={},
 )
 

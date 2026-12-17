@@ -820,12 +820,15 @@ function cutoutView() { const r = bgControls(A.settings, "cutout"); return {el: 
 function framesView() { const r = frameControls(A.settings); return {el: card("Event frames", r.el), save: () => saveSettings(r.patch())}; }
 function coversView() { const r = coverControls(A.settings); return {el: card("Magazine covers", r.el), save: () => saveSettings(r.patch())}; }
 
+/* the booth type names, one wording for the Shop screen and the License tab */
+const BOOTH_TYPE_NAMES = {friendship: "Friendship Receipt only", event: "Photo Strip only", both: "Friendship Receipt and Photo Strip"};
+
 /* the booth type: Friendship Receipt, Event (photo strip) or both */
 function editionField(st) {
-  const lockNames = {friendship: "Friendship Receipt only", event: "Event type only", both: "Both types"};
+  const lockName = BOOTH_TYPE_NAMES[A.edition_locked] || A.edition_locked;
   const lockText = A.edition_locked_by === "license"
-    ? "Your license key sets this booth to: " + lockNames[A.edition_locked] + ". See System > License."
-    : "This copy was installed as: " + lockNames[A.edition_locked] + ". The type is fixed by the installer.";
+    ? "Your license key sets this booth to: " + lockName + ". See System > License."
+    : "This copy was installed as: " + lockName + ". The type is fixed by the installer.";
   return A.edition_locked ? {el: h("p", {class: "hint"}, lockText), get: () => A.edition_locked}
     : fSel("What does this booth offer?", st.edition, [["friendship", "Friendship Receipt only (joke receipt with a photo)"],
     ["event", "Event type only (photo strip with several frames)"], ["both", "Both: the customer chooses"]]);
@@ -2241,11 +2244,10 @@ function securityView() {
 /* ---------- License key: activated once online, then checked offline; it sets the booth type ---------- */
 function licenseView() {
   const L = A.license || {};
-  const typeNames = {friendship: "Friendship Receipt only", event: "Photo Strip only", both: "Friendship Receipt and Photo Strip"};
   const row = (k, v) => h("tr", {}, h("th", {style: "text-align:left;padding:4px 16px 4px 0;font-weight:600"}, k), h("td", {}, v));
   const until = L.expires_at === "never" ? "No expiry" : (L.expires_at || "").slice(0, 10) + " (" + L.days_left + " days left)";
   const rows = L.licensed
-    ? [row("Status", "Licensed"), row("Licensed to", L.client_name || "-"), row("Booth type", typeNames[L.tier] || L.tier_label || "-"),
+    ? [row("Status", "Licensed"), row("Licensed to", L.client_name || "-"), row("Booth type", BOOTH_TYPE_NAMES[L.tier] || L.tier_label || "-"),
        row("Key", L.key || "-"), row("Valid until", until)]
     : [row("Status", "Not licensed"), row("Details", L.message || "-")];
   rows.push(row("This booth", L.machine || "-"));
