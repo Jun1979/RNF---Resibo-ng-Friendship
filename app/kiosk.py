@@ -67,6 +67,7 @@ ASSETS = {"/assets/DMSans-var.woff2": ("DMSans-var.woff2", "font/woff2")}   # of
 DEFAULT_PORT = 8765
 MAX_BODY = 1_000_000
 MAX_LOGO_BODY = 3_300_000
+MAX_PAINTING_BODY = 11_000_000      # a painting file (8 MB) sent as base64 text
 HOTSPOT_CMD = ["sudo", "-n", "/usr/local/sbin/rnf-hotspot-apply"]
 
 CSP = ("default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob: mediastream:; style-src 'self' 'unsafe-inline'; "
@@ -356,6 +357,15 @@ class App:
         backdrops_mod.thumb(bg_id, b.backgrounds, (240, 180)).save(buf, "PNG")
         return buf.getvalue()
 
+    def masterpiece_jpeg(self, pid: str, admin: bool = False) -> bytes:
+        """Small picture of a painting (no customer data in it). The kiosk only gets paintings that are offered."""
+        b = self.booth
+        s = self.settings.get()
+        ids = {p.id for p in (b.masterpieces.all() if admin else b.masterpieces.ready(s["mp_off"]))}
+        if pid not in ids:
+            raise LookupError("no such painting")
+        return b.masterpieces.thumb_jpeg(pid, 560 if admin else 240)
+
     def looks_list(self) -> dict:
         """Online strip: the AI looks the customer may pick for this layout (no customer data in it)."""
         import ailook
@@ -432,6 +442,8 @@ class App:
             b.set_calendar_kind(body.get("kind"))
         elif name == "caldesign":
             b.set_calendar_design(body.get("design"))
+        elif name == "masterpiece":
+            b.set_masterpiece(body.get("id"))
         elif name == "calendar":
             b.set_calendar(body.get("month"), body.get("year"))
         elif name == "people":
@@ -576,6 +588,8 @@ class App:
             "pframes": {"own": self.booth.pframes.names(), "builtin": list(photoframes_mod.BUILTIN),
                         "captions": {}},
             "covers": {"own": self.booth.covers.names(), "max": photoframes_mod.MAX_OWN},
+            "masterpieces": {"all": [p.public() for p in self.booth.masterpieces.all()],
+                             "finder": self.booth.faces.available(), "max": __import__("masterpiece").MAX_OWN},
             "counters": self.booth.counters.snapshot(),
             "coin": {"credit": self.booth.coin.state()["credit"],
                      "total_pesos": self.booth.coin.total_pesos,
@@ -909,6 +923,29 @@ class App:
         both.paste(before, (0, 0))
         both.paste(after, (frame.width + 8, 0))
         return camera_mod.to_jpeg(both, 85, both.width)
+
+    def admin_mp_add(self, body: dict) -> dict:
+        """The owner adds a painting. Its face points are found by themselves when they can be."""
+        try:
+            raw = base64.b64decode(str(body.get("data_b64", "")), validate=True)
+        except Exception:      # noqa: BLE001
+            raise ValueError("could not read the file") from None
+        b = self.booth
+        added = b.masterpieces.add(raw, str(body.get("title", "")), str(body.get("artist", "")), str(body.get("year", "")),
+                                   finder=b.faces if b.faces.available() else None)
+        return {**self.admin_state(), "added": added}
+
+    def admin_mp_points(self, body: dict) -> dict:
+        """The owner tapped where the painting's eyes and mouth are."""
+        try:
+            self.booth.masterpieces.set_points(str(body.get("id", "")), body.get("points"))
+        except KeyError:
+            raise ValueError("no such painting") from None
+        return self.admin_state()
+
+    def admin_mp_remove(self, body: dict) -> dict:
+        self.booth.masterpieces.remove(str(body.get("id", "")))
+        return self.admin_state()
 
     def admin_background_remove(self, body: dict) -> dict:
         self.booth.backgrounds.remove(str(body.get("name", "")))
@@ -1444,6 +1481,7 @@ ADMIN_POST = {
     "settings": "admin_settings", "logo": "admin_logo", "logo/clear": "admin_logo_clear",
     "companion/add": "admin_companion_add", "companion/remove": "admin_companion_remove",
     "background/add": "admin_background_add", "background/remove": "admin_background_remove",
+    "mp/add": "admin_mp_add", "mp/points": "admin_mp_points", "mp/remove": "admin_mp_remove",
     "pframe/add": "admin_pframe_add", "pframe/remove": "admin_pframe_remove",
     "cover/add": "admin_cover_add", "cover/remove": "admin_cover_remove", "chroma/calibrate": "admin_chroma_calibrate",
     "printer/test": "admin_printer_test", "printer/receipt": "admin_receipt_test",
@@ -1467,7 +1505,7 @@ SUPER_POST = {"cost": "super_cost", "wallet": "super_wallet", "prices": "super_p
 SUPER_ONLY_SETTINGS = ("aifun_usd_php",)
 HUMOR_POST = {"add": "add", "delete": "delete", "disable": "disable",
               "settings": "settings", "import": "import_"}
-KIOSK_POST = ("start", "mode", "template", "calkind", "calendar", "caldesign", "people", "capture", "retake", "background", "pframe", "reframe", "print", "copy", "end", "ping",
+KIOSK_POST = ("start", "mode", "template", "calkind", "calendar", "caldesign", "masterpiece", "people", "capture", "retake", "background", "pframe", "reframe", "print", "copy", "end", "ping",
               "ai_pick", "ai_idea", "ai_how", "ai_back", "ai_agree", "ai_retry", "ai_plain", "pay_qr", "pay_continue", "pay_cancel",
               "video_problem", "look", "look_retry")
 
@@ -1606,6 +1644,8 @@ def make_handler(app: App, allowed_hosts: set):
                     if png is None:
                         raise LookupError("no qr")
                     return self._send(200, png, "image/png")
+                if p.startswith("/api/kiosk/mp/") and p.endswith(".jpg"):
+                    return self._send(200, app.masterpiece_jpeg(unquote(p[len("/api/kiosk/mp/"):-4])), "image/jpeg")
                 if p == "/api/kiosk/calendar.jpg":
                     jpg = app.booth.cal_preview_jpeg()
                     if jpg is None:
@@ -1635,6 +1675,8 @@ def make_handler(app: App, allowed_hosts: set):
                         return self._send(200, buf.getvalue(), "image/png")
                     if p.startswith("/api/admin/background/") and p.endswith(".png"):
                         return self._send(200, app.background_png(unquote(p[len("/api/admin/background/"):-4]), admin=True), "image/png")
+                    if p.startswith("/api/admin/mp/") and p.endswith(".jpg"):
+                        return self._send(200, app.masterpiece_jpeg(unquote(p[len("/api/admin/mp/"):-4]), admin=True), "image/jpeg")
                     if p.startswith("/api/admin/look/") and p.endswith(".png"):
                         return self._send(200, app.look_png(unquote(p[len("/api/admin/look/"):-4]), admin=True), "image/png")
                     if p.startswith("/api/admin/pframe/") and p.endswith(".png"):
@@ -1714,6 +1756,8 @@ def make_handler(app: App, allowed_hosts: set):
                 return self._video_upload(n)
             limit = MAX_LOGO_BODY if p in ("/api/admin/logo", "/api/admin/companion/add", "/api/admin/background/add",
                                            "/api/admin/pframe/add", "/api/admin/cover/add") else MAX_BODY
+            if p == "/api/admin/mp/add":
+                limit = MAX_PAINTING_BODY
             if n < 0 or n > limit:
                 self.close_connection = True
                 return self._json(413, {"error": "file too big"})

@@ -53,6 +53,8 @@ import ailook  # noqa: E402
 import supplier as supplier_mod  # noqa: E402
 import onlinelook  # noqa: E402
 import enhance as enhance_mod  # noqa: E402
+import facefind  # noqa: E402
+import masterpiece as mp_mod  # noqa: E402
 import qrpay as qrpay_mod  # noqa: E402
 import videoshare  # noqa: E402
 import storage as storage_mod  # noqa: E402
@@ -71,6 +73,10 @@ VIDEO_SAVE_MAX = videoshare.CONVERT_TIMEOUT + 30    # a video still being saved 
 # as an "event" (photo strip) turn with a calendar template, so taking, retaking and reviewing pictures is the same code.
 CAL_MODES = {"cal_month": "month", "cal_twelve": "twelve", "cal_year": "year"}
 CAL_WORDS = {"month": "calendar page", "twelve": "twelve calendar pages", "year": "calendar"}
+# Masterpiece Me: first-screen tile id. Like a calendar, the turn runs as a one-photo "event" turn whose template is
+# the painting's shape; the photo is the painting with the customer's face in it (see masterpiece.py).
+MP_MODE = "masterpiece"
+MP_MISSES = 2                   # snaps with no face found before the booth places the face by itself (middle of the photo)
 AI_NEXT = {"ai_scene": ("scene", "ai_char"), "ai_char": ("character", "ai_prop"), "ai_prop": ("prop", "ai_consent")}
 AI_BACK = {"ai_char": "ai_scene", "ai_prop": "ai_char", "ai_consent": "ai_prop"}
 
@@ -177,6 +183,8 @@ class Booth(onlinelook.OnlineLook):
         self.segmenter = segment_mod.Segmenter()
         self.pframes = photoframes_mod.Store(self.dir / "photoframes")
         self.covers = photoframes_mod.Store(self.dir / "covers")      # magazine covers (Art maker or imported PNGs)
+        self.masterpieces = mp_mod.Gallery(self.dir / "masterpieces")  # Masterpiece Me paintings (built-in + owner's)
+        self.faces = facefind.default()
         self.picker = H.Picker(self.dir / "history.json")
         self.copy = copy_store or copy_share.CopyStore()
         self.videos = video_store or videoshare.VideoStore()     # Video Guestbook: the guest's video, RAM only
@@ -264,6 +272,7 @@ class Booth(onlinelook.OnlineLook):
         self.cal = None                 # Calendar types: {"kind": month|twelve|year, "month": int, "year": int}
         self.cal_jpg = None             # whole-year calendar: the finished colour picture (JPEG bytes, RAM only)
         self.cal_preview = None         # whole-year calendar: smaller JPEG shown on the kiosk screen (RAM only)
+        self.mp = None                  # Masterpiece Me: {"id": painting, "style", "misses", "face": eye/mouth points}
         self.frame_i = 0                # event mode: which frame is being taken now
         self.companion = None           # name of the made-up companion stuck on a solo photo
         self.buddy = False              # a solo customer chose to bring the robot buddy into the photo
@@ -378,7 +387,7 @@ class Booth(onlinelook.OnlineLook):
 
     # Words that start a line meant for one booth type only. The built-in notice uses them, and an owner's own
     # notice can use them too: a line that starts with another type's words is left out for this customer.
-    PRIVACY_LEADS = {"friendship": ("friendship receipt", "receipt jokes"), "event": ("photo strip",),
+    PRIVACY_LEADS = {"friendship": ("friendship receipt", "receipt jokes"), "event": ("photo strip", "masterpiece me"),
                      "aifun": ("ai photo fun",), "video": ("video guestbook",)}
 
     def privacy_for(self, mode, s=None) -> list:
@@ -386,8 +395,9 @@ class Booth(onlinelook.OnlineLook):
         so it stays short. The owner's own text is filtered by the words each line starts with."""
         s = s or self.settings.get()
         cal = CAL_MODES.get(mode) or ("any" if mode == "calendar" else None)
-        if cal:
-            mode = "event"                 # a calendar turn is a photo strip turn: same wiping, same filters on the owner's text
+        mp = mode == MP_MODE
+        if cal or mp:
+            mode = "event"                 # a calendar / painting turn is a photo strip turn: same wiping, same filters on the owner's text
         if mode not in self.PRIVACY_LEADS:
             return self.privacy_paragraphs(s)
         if s["privacy_text"]:
@@ -404,6 +414,8 @@ class Booth(onlinelook.OnlineLook):
                  "aifun": "AI picture", "video": "video"}
         if cal:
             names = {**names, "event": "calendar photos"}
+        if mp:
+            names = {**names, "event": "Masterpiece Me picture"}
         saved = (f"Saved? Yes. This booth keeps a copy of your {names[mode]} on its own computer {self.keep_words(s)}. "
                  "It is not uploaded to the internet.") if mode in self.saver.active_modes(s) else ""
         copy = (f"Digital copy: only if you choose it, your photo is kept for {s['copy_seconds']} seconds so you can "
@@ -417,6 +429,7 @@ class Booth(onlinelook.OnlineLook):
             out.append(saved or "Saved? No. This booth does not keep your video after your turn.")
         elif mode == "event":
             out.append(("What we collect: the photo(s) for your calendar, taken when the booth counts down. " if cal else
+                        "What we collect: one photo of you, taken when the booth counts down. " if mp else
                         "What we collect: the photos for your strip, taken when the booth counts down. ")
                        + "The live camera view is not recorded. Nothing is collected before you tap Start.")
             out.append({"month": "How it is used: your photo is printed on your calendar page, and the same page in color "
@@ -427,11 +440,14 @@ class Booth(onlinelook.OnlineLook):
                                 "Nothing is printed.",
                         "any": "How it is used: your photo is made into a calendar. The 1 month type is "
                                "printed, and a color copy is made for your phone if you scan the QR code. The whole year "
-                               "calendar is only on your phone, nothing is printed."}.get(cal, "How it is used: your photos are printed on your photo strip."))
+                               "calendar is only on your phone, nothing is printed."}.get(cal, "How it is used: your photos are printed on your photo strip.")
+                       if not mp else "How it is used: the booth finds your face in the photo and puts it into a famous "
+                                      "old painting, which is printed.")
             out.append(saved or "Saved? No. This booth does not keep your photos. They are wiped when your turn ends.")
             if copy:
                 out.append(copy)
             out.append("Calendar: your photos stay on this booth and are not sent over the internet." if cal else
+                       "Masterpiece Me: your photo stays on this booth and is not sent over the internet." if mp else
                        self.look_privacy(s) or "Photo strip: your photos stay on this booth and are not sent over the internet.")
         elif mode == "aifun":
             label = aifun_mod.PROVIDER_LABEL.get(s["aifun_provider"], "an AI service")
@@ -513,7 +529,14 @@ class Booth(onlinelook.OnlineLook):
             out = out + ["video"]
         if self.cal_kinds(s):
             out = out + ["calendar"]            # ONE Calendar tile; the three types are offered after it is picked
+        if self.mp_visible(s):
+            out = out + [MP_MODE]
         return out
+
+    def mp_visible(self, s=None) -> bool:
+        """Masterpiece Me is on and at least one painting is ready (face points set, not switched off)."""
+        s = s or self.settings.get()
+        return bool(s["mp_on"]) and bool(self.masterpieces.ready(s["mp_off"]))
 
     @staticmethod
     def cal_kinds(s) -> list:
@@ -529,6 +552,8 @@ class Booth(onlinelook.OnlineLook):
             return int(s["video_price"])
         if mode in CAL_MODES and s[f"cal_{CAL_MODES[mode]}_price"] >= 0:
             return int(s[f"cal_{CAL_MODES[mode]}_price"])
+        if mode == MP_MODE and s["mp_price"] >= 0:
+            return int(s["mp_price"])
         if mode == "calendar":                  # the tile starts at the cheapest type that is on; the pick adjusts the price
             kinds = Booth.cal_kinds(s)
             return min((Booth.price_for(m, s) for m in kinds), default=int(s["price_pesos"]))
@@ -721,6 +746,18 @@ class Booth(onlinelook.OnlineLook):
                 if self.look_active():                 # the AI redraws the whole picture: nothing is laid on the photos
                     out["bg_on"] = out["pf_on"] = out["stickers_on"] = False
                 out["copy_gif"] = True                 # the digital copy of a strip is a colour GIF of its photos
+            if self.mp:
+                out["bg_on"] = out["pf_on"] = out["stickers_on"] = False
+                out["frame_aspect"] = 0                 # the whole camera picture is used (the face is found in it)
+                out["copy_gif"] = False                # one picture: the phone copy is the painting itself
+                try:
+                    painting = self.masterpieces.get(self.mp["id"])
+                    title, line = painting.plaque()
+                except KeyError:
+                    title, line = "", ""
+                out["mp"] = {"id": self.mp["id"], "title": title, "line": line, "misses": self.mp["misses"],
+                             "pick": bool(s["mp_pick"]),
+                             "paintings": self.mp_paintings(s) if self.state == "review" and s["mp_pick"] else []}
             if self.cal:
                 now = dt.date.today()
                 out["cal"] = {"kind": self.cal["kind"], "month": self.cal["month"], "year": self.cal["year"],
@@ -775,6 +812,8 @@ class Booth(onlinelook.OnlineLook):
             modes = self.modes(s)
             if len(modes) > 1:
                 self.mode, self.state = "friendship", "mode"
+            elif modes[0] == MP_MODE:
+                self._begin_masterpiece(s)
             else:
                 self.mode = modes[0]
                 self.state = {"event": "template", "aifun": self._ai_first(s)}.get(self.mode, "people")
@@ -807,6 +846,10 @@ class Booth(onlinelook.OnlineLook):
                 return
             if mode in CAL_MODES:
                 self._begin_calendar(CAL_MODES[mode])
+                self._touch()
+                return
+            if mode == MP_MODE:
+                self._begin_masterpiece(s)
                 self._touch()
                 return
             self.mode = mode
@@ -907,6 +950,111 @@ class Booth(onlinelook.OnlineLook):
     def cal_preview_jpeg(self):
         with self.lock:
             return self.cal_preview if self.state in ("done", "printing") else None
+
+    # -- Masterpiece Me ------------------------------------------------------
+    def _mp_template(self, pid):
+        """The one-frame template of a painting: its own shape, and its plaque lines."""
+        p = self.masterpieces.get(pid)
+        w, h = self.masterpieces.load(pid).size
+        title, line = p.plaque()
+        return event_mod.masterpiece_template(h / w, title, line)
+
+    def _begin_masterpiece(self, s, pid=None):
+        """Caller holds the lock. A random painting (the customer can change it after the snap), then the photo."""
+        ready = [p.id for p in self.masterpieces.ready(s["mp_off"])]
+        if not ready:
+            raise BoothError("Masterpiece Me has no paintings right now. Please pick another one.")
+        pid = pid if pid in ready else self.rng.choice(ready)
+        tpl = self._mp_template(pid)
+        self.mode = "event"
+        self.mp = {"id": pid, "style": s["mp_style"], "misses": 0, "face": None}
+        self.template = tpl
+        self.frames = [None]
+        self.frames_raw = [None]
+        self.frames_stk = [None]
+        self.frames_alpha = [None]
+        self.frames_full = [None]
+        self.frames_view = [(1.0, 0.5, event_mod.FIT_CENTER_Y)]
+        self.bg = "none"
+        self.pframe = "none"
+        self._look_reset()                             # a painting is never redrawn by the online AI looks
+        self.frames_ai = [None]
+        self.frame_i = 0
+        self.state = "shoot"
+        self.error = ""
+
+    @staticmethod
+    def _mp_guess(photo) -> dict:
+        """Where a face usually is when someone stands in front of the booth: a little above the middle."""
+        w, h = photo.size
+        gap = 0.11 * min(w, h * 4 / 3)
+        cx, ey = w / 2, h * 0.42
+        return {"eye_l": (cx - gap / 2, ey), "eye_r": (cx + gap / 2, ey), "mouth": (cx, ey + gap * 1.05)}
+
+    def _mp_compose(self, s=None):
+        """Caller holds the lock. Paint the kept face into the chosen painting (frame 0)."""
+        pid, raw, face = self.mp["id"], self.frames_raw[0], self.mp["face"]
+        painting = self.masterpieces.load(pid)
+        pts = self.masterpieces.points_px(pid, painting.size)
+        self.frames_full[0] = mp_mod.compose(painting, pts, raw, face, self.mp["style"])
+        self.frames_view[0] = (1.0, 0.5, event_mod.FIT_CENTER_Y)
+        self.frames[0] = self._view(0, s)
+        self.strip_cache = None
+
+    def _capture_masterpiece(self, photo, s):
+        """Find the face in the camera photo and put it in the painting. No face: snap again (no retake is used);
+        after MP_MISSES tries the booth places the face itself, so a turn is never stuck."""
+        face = None
+        try:
+            f = self.faces.biggest(photo) if self.faces.available() else None
+        except Exception:                                  # noqa: BLE001
+            f = None
+        if f is not None:
+            face = {k: getattr(f, k) for k in ("eye_l", "eye_r", "mouth")}
+        with self.lock:
+            if self.state != "shoot" or not self.mp:
+                raise BoothError("Not now")
+            if face is None:
+                self.mp["misses"] += 1
+                if self.mp["misses"] <= MP_MISSES:
+                    self.error = ("We could not see your face. Look straight at the camera, come a little closer, "
+                                  "and snap again.")
+                    self._touch()
+                    return
+                face = self._mp_guess(photo)
+            self.mp["face"] = face
+            self.frames_raw[0] = photo
+            self.frames_stk[0] = []
+            self.frames_alpha[0] = None
+            self._mp_compose(s)
+            self.state = "review"
+            self.error = ""
+            self._touch()
+
+    def set_masterpiece(self, pid):
+        """Review screen: the customer picked another painting. Their face goes into it at once."""
+        s = self.settings.get()
+        with self.lock:
+            if not self.mp or self.state != "review" or not s["mp_pick"]:
+                raise BoothError("Not now")
+            if pid not in {p.id for p in self.masterpieces.ready(s["mp_off"])}:
+                raise BoothError("That painting is not available")
+            if pid == self.mp["id"]:
+                return
+            old = (self.mp["id"], self.template)
+            self.mp["id"] = pid
+            try:
+                self.template = self._mp_template(pid)
+                self._mp_compose(s)
+            except (OSError, ValueError, KeyError):
+                self.mp["id"], self.template = old
+                raise BoothError("That painting could not be used. Please pick another one.") from None
+            self._touch()
+
+    def mp_paintings(self, s=None) -> list:
+        """Paintings the customer can pick from (title and painter only)."""
+        s = s or self.settings.get()
+        return [{"id": p.id, "title": p.title, "artist": p.artist} for p in self.masterpieces.ready(s["mp_off"])]
 
     # -- Video Guestbook ------------------------------------------------------
     def video_upload(self, data: bytes) -> None:
@@ -1272,6 +1420,8 @@ class Booth(onlinelook.OnlineLook):
                 if online and not self._look_capture_check(src, s):
                     return                             # black / blank photo: not kept, the customer snaps again
             src = self._enhanced(src, s)
+            if self.mp:
+                return self._capture_masterpiece(src, s)
             placed, _names = self._placed_stickers(stickers, s, flipped) if not online else ([], [])
             return self._capture_frame(src, placed)
         if self.mode == "aifun":
@@ -1376,7 +1526,7 @@ class Booth(onlinelook.OnlineLook):
     # -- event backgrounds and frames ------------------------------------
     def bg_enabled(self, s=None) -> bool:
         s = s or self.settings.get()
-        if not s["event_bg"]:
+        if not s["event_bg"] or self.mp:
             return False
         return s["event_cut"] == "green" or self.segmenter.available()
 
@@ -1424,6 +1574,8 @@ class Booth(onlinelook.OnlineLook):
         """The customer may change the frame of this strip (only when there is a frame to pick besides "No frame").
         A magazine layout always lets the customer change the cover when there are two or more."""
         s = s or self.settings.get()
+        if self.mp:                                    # a painting has its own gallery frame
+            return False
         if self.is_magazine():
             return len(self.pf_items(s)) > 1
         return bool(s["event_frame_pick"]) and self.pf_allowed() and len(self.pf_items(s)) > 1
@@ -1570,7 +1722,7 @@ class Booth(onlinelook.OnlineLook):
             raise BoothError("Bad picture position")
         view = (min(MAX_ZOOM, max(1.0, z)), min(1.0, max(0.0, ox)), min(1.0, max(0.0, oy)))
         with self.lock:
-            if self.state != "review":
+            if self.state != "review" or self.mp:      # a painting is shown whole
                 raise BoothError("Not now")
             if self.mode == "event":
                 if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(self.frames) \

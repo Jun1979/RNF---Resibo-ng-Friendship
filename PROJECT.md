@@ -725,3 +725,33 @@ Phase 1 is a plain PHP server in `server/` (PHP 8.3, SQLite, no Composer) that h
 - **Calendar designs.** `calendar_art.DESIGNS` (Classic, Sunset, Ocean, Garden, Candy, Night, Paper): background colour and pattern, accent, text and cell colours. A random design is chosen at the start of each calendar turn (`self.cal["design"]`). On the Check screen the customer sees a live colour preview (`/api/kiosk/calendar_review.jpg`) and a row of design buttons (`caldesign` action, `Booth.set_calendar_design`). The chosen design is used for the phone copy and the Whole-year page. The printed 1-month page on the receipt printer stays black and white.
 - **AI / online looks are for ONE-photo layouts only** (`onlinelook.ONLINE_MAX_FRAMES = 1`). A strip of 4 photos is one payment but 4 paid AI pictures, so any layout with 2+ photos always uses the offline look. Tests in `test_ailook.py` raise the limit by fixture to exercise the machinery; `test_ai_looks_are_only_for_single_photo_layouts` runs with the real rule.
 - Pricing guide: charge per AI picture = real cost (about P4.35) x booth multiplier. With multiplier 3 that is about P13 per AI picture, so an online single-photo layout should be priced at least that much (P20 or more is comfortable).
+
+## Masterpiece Me (Dec 18, 2026, client request)
+
+New booth type: the guest's face is laid into a famous old painting and printed in a gallery frame with a plaque.
+
+- **Paintings**: only public-domain works by painters who died long ago, from museum open-access collections (no
+  living people, no photos of real people, no modern art). Starter set of 8 in `content/masterpieces/`
+  (`paintings.json` with face points, `CREDITS.md` with museum page and rights for each). The owner can add more in
+  Admin (Event > Masterpiece Me > Add a painting); those stay on the booth in `data/masterpieces/` and the screen asks
+  for public-domain pictures only. Built-in face points can be fixed by the owner (kept in
+  `data/masterpieces/points.json`); built-ins can be switched off but not removed.
+- **Face finder** (`app/facefind.py`): MediaPipe BlazeFace short-range, run in plain numpy from
+  `app/models/face_detect.npz` (offline, no new library, in every edition). Finds two eyes and the mouth.
+- **Compositing** (`app/masterpiece.py`): the photo is warped so its eyes and mouth land on the painting's, then
+  two looks: "Painted in" (soft face mask, the painting's colours, light and fine brush texture) or "Cut-out"
+  (sharp eye band and nose-mouth box, like the internet meme). About 0.1 s per picture.
+- **Booth turn**: tile "Masterpiece Me" (`mp_on`, needs at least one ready painting), own price `mp_price` (-1 = booth
+  price). Random painting, one snap. No face found: the guest is asked to snap again (2 times), then the booth
+  places the face itself so a turn is never stuck. On the Check screen the guest can try another painting with the
+  same face (`mp_pick`). Retake works. Prints in the new `masterpiece` event style (frame, plaque "after <painter>,
+  <year>", footer); the digital copy works like an event copy. No background changer, frames, stickers or online AI
+  looks on this turn. Privacy notice: one photo, face put into a painting, stays on the booth.
+- **Settings**: `mp_on`, `mp_price`, `mp_style` (blend/cutout), `mp_pick`, `mp_off` (painting ids switched off).
+- **Admin**: tab Event > Masterpiece Me: on/off, price, look, picker, paintings with Offer switch, "Set/Check face
+  points" editor (tap left eye, right eye, mouth), Add a painting (Browse), Remove (own only).
+- **Tests**: `app/test_masterpiece.py` (warp, masks, compositing only touches the face, gallery add/fix/remove and
+  limits, built-in set complete and credited with points on the painted faces, settings, booth turn incl. misses,
+  picker, retake, print, copy, privacy, kiosk and admin endpoints with PIN) and `app/test_facefind.py`. Test faces
+  are drawn by the tests; no photo of a real person is in the repo.
+

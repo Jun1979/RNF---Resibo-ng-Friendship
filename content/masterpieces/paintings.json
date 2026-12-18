@@ -1,0 +1,178 @@
+[
+ {
+  "id": "girl-with-a-pearl-earring",
+  "file": "girl-with-a-pearl-earring.jpg",
+  "title": "Girl with a Pearl Earring",
+  "artist": "Johannes Vermeer",
+  "year": "c. 1665",
+  "museum": "Mauritshuis, The Hague",
+  "source": "https://www.mauritshuis.nl/en/our-collection/artworks/670-girl-with-a-pearl-earring/",
+  "license": "Public domain",
+  "eye_l": [
+   0.3737,
+   0.3991
+  ],
+  "eye_r": [
+   0.4719,
+   0.399
+  ],
+  "mouth": [
+   0.3904,
+   0.5197
+  ]
+ },
+ {
+  "id": "study-of-a-young-woman",
+  "file": "study-of-a-young-woman.jpg",
+  "title": "Study of a Young Woman",
+  "artist": "Johannes Vermeer",
+  "year": "c. 1665-67",
+  "museum": "The Metropolitan Museum of Art",
+  "source": "https://www.metmuseum.org/art/collection/search/437879",
+  "license": "Public domain (Open Access, CC0)",
+  "eye_l": [
+   0.3896,
+   0.3865
+  ],
+  "eye_r": [
+   0.508,
+   0.3875
+  ],
+  "mouth": [
+   0.4307,
+   0.5058
+  ]
+ },
+ {
+  "id": "ginevra-de-benci",
+  "file": "ginevra-de-benci.jpg",
+  "title": "Ginevra de' Benci",
+  "artist": "Leonardo da Vinci",
+  "year": "c. 1474-78",
+  "museum": "National Gallery of Art, Washington",
+  "source": "https://www.nga.gov/collection/art-object-page.50724.html",
+  "license": "Public domain (Open Access, CC0)",
+  "eye_l": [
+   0.4937,
+   0.411
+  ],
+  "eye_r": [
+   0.6284,
+   0.4089
+  ],
+  "mouth": [
+   0.5812,
+   0.5525
+  ]
+ },
+ {
+  "id": "merry-drinker",
+  "file": "merry-drinker.jpg",
+  "title": "The Merry Drinker",
+  "artist": "Frans Hals",
+  "year": "c. 1628-30",
+  "museum": "Rijksmuseum, Amsterdam",
+  "source": "https://www.rijksmuseum.nl/en/collection/SK-A-135",
+  "license": "Public domain (CC0)",
+  "eye_l": [
+   0.4257,
+   0.3501
+  ],
+  "eye_r": [
+   0.5334,
+   0.3677
+  ],
+  "mouth": [
+   0.4531,
+   0.448
+  ]
+ },
+ {
+  "id": "rembrandt-self-portrait",
+  "file": "rembrandt-self-portrait.jpg",
+  "title": "Self-Portrait",
+  "artist": "Rembrandt van Rijn",
+  "year": "1660",
+  "museum": "The Metropolitan Museum of Art",
+  "source": "https://www.metmuseum.org/art/collection/search/437397",
+  "license": "Public domain (Open Access, CC0)",
+  "eye_l": [
+   0.4357,
+   0.3657
+  ],
+  "eye_r": [
+   0.5458,
+   0.3716
+  ],
+  "mouth": [
+   0.4973,
+   0.4533
+  ]
+ },
+ {
+  "id": "madame-grand",
+  "file": "madame-grand.jpg",
+  "title": "Madame Grand",
+  "artist": "Elisabeth Louise Vigee Le Brun",
+  "year": "1783",
+  "museum": "The Metropolitan Museum of Art",
+  "source": "https://www.metmuseum.org/art/collection/search/437898",
+  "license": "Public domain (Open Access, CC0)",
+  "eye_l": [
+   0.4443,
+   0.2946
+  ],
+  "eye_r": [
+   0.5238,
+   0.3232
+  ],
+  "mouth": [
+   0.4332,
+   0.3757
+  ]
+ },
+ {
+  "id": "self-portrait-straw-hat",
+  "file": "self-portrait-straw-hat.jpg",
+  "title": "Self-Portrait with a Straw Hat",
+  "artist": "Vincent van Gogh",
+  "year": "1887",
+  "museum": "The Metropolitan Museum of Art",
+  "source": "https://www.metmuseum.org/art/collection/search/436532",
+  "license": "Public domain (Open Access, CC0)",
+  "eye_l": [
+   0.359,
+   0.4097
+  ],
+  "eye_r": [
+   0.5095,
+   0.3993
+  ],
+  "mouth": [
+   0.4139,
+   0.5687
+  ]
+ },
+ {
+  "id": "hidalgo-self-portrait",
+  "file": "hidalgo-self-portrait.jpg",
+  "title": "Self-Portrait",
+  "artist": "Felix Resurreccion Hidalgo",
+  "year": "1901",
+  "museum": "Wikimedia Commons",
+  "source": "https://commons.wikimedia.org/wiki/File:Self_portrait_Hidalgo.jpg",
+  "license": "Public domain (painter died 1913)",
+  "eye_l": [
+   0.4593,
+   0.3257
+  ],
+  "eye_r": [
+   0.6334,
+   0.3149
+  ],
+  "mouth": [
+   0.5454,
+   0.4537
+  ]
+ }
+]
