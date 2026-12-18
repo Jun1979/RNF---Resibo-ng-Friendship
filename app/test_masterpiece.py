@@ -135,6 +135,21 @@ def test_compose_changes_only_the_face(style):
     assert np.abs(a[280:400, 230:370] - b[280:400, 230:370]).mean() > 3   # the face itself changed
 
 
+def test_blend_takes_the_painting_skin_colour_and_keeps_the_guest_features():
+    painting, pts = drawn_painting()
+    pp = {k: (v[0] * painting.width, v[1] * painting.height) for k, v in pts.items()}
+    photo = drawn_face(skin=(250, 200, 215))                         # pink skin, far from the painting's ochre
+    out = np.asarray(M.compose(painting, pp, photo, PHOTO_PTS, "blend"), np.float64)
+    src = np.asarray(painting, np.float64)
+    cheek = (slice(320, 360), slice(260, 290))                     # plain skin between eye and mouth
+    painted = src[cheek].reshape(-1, 3).mean(0)
+    got = out[cheek].reshape(-1, 3).mean(0)
+    assert np.abs(got - painted).max() < 25                       # cheek keeps the painting's colour
+    assert np.abs(got - np.array([250, 200, 215])).max() > 40       # not the photo's pink
+    eye = out[296:305, 246:255].mean()                              # guest's dark pupil lands on the painted eye
+    assert eye < src[cheek].mean() - 40
+
+
 def test_compose_with_an_unknown_style_uses_the_blend_and_a_tiny_face_is_refused():
     painting, pts = drawn_painting()
     pp = {k: (v[0] * painting.width, v[1] * painting.height) for k, v in pts.items()}

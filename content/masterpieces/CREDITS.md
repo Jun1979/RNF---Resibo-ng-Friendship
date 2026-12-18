@@ -25,7 +25,7 @@ The booth only lays the guest's face into the painting. It never says the guest 
 
 Each new painting gets a row here in the same change that adds its file to `paintings.json`. The pictures were
 downloaded by the owner from the pages above and resized to at most 1400 pixels on the long side; the Rijksmuseum
-picture was trimmed to the painting's edge. Face points were found by the booth's own face finder and checked by eye.
+picture was trimmed to the painting's edge. Face points (eyes and mouth) were set by hand on each painting and checked by eye.
 
 ## Paintings the owner adds
 

@@ -209,11 +209,52 @@ def compose(painting: Image.Image, paint_pts: dict, photo: Image.Image, face_pts
         mask = cutout_mask((rw, rh), (x0, y0), paint_pts) * valid
         out = _paint_in(region, face, mask, d, colour=0.35, texture=0.25, shade=0.0)
     else:
-        mask = face_mask((rw, rh), (x0, y0), paint_pts) * valid
-        out = _paint_in(region, face, mask, d, colour=0.9, texture=0.75, shade=0.7)
+        # the face area is drawn on the PHOTO's face and bent with it, so on a turned head it follows the turn
+        # and always covers the painting's own eyes and mouth (no second mouth or ghost eye left behind)
+        fm = face_mask(photo.size, (0, 0), face_pts)
+        fm = Image.fromarray((fm * 255).astype(np.uint8)).transform((rw, rh), Image.AFFINE, coef,
+                                                                    resample=Image.BILINEAR)
+        mask = np.maximum(np.asarray(fm, np.float32) / 255.0 * valid, 0)
+        out = _blend_in(region, face, mask, d)
     result = painting.copy()
     result.paste(Image.fromarray(out), (x0, y0))
     return result
+
+
+def _blend_in(region: np.ndarray, face: np.ndarray, mask: np.ndarray, d: float) -> np.ndarray:
+    """"Painted in": the painting gives the skin colour and the light (its soft, blurred layer), the photo gives
+    only the features (eyes, nose, mouth, smile lines) on top, then the painting's own brush strokes and cracks."""
+    P, F = to_lab(region), to_lab(face)
+    core = mask > 0.6
+    if core.sum() < 30:
+        return region
+    # Keep the face on the painted skin: where the guest's (often wider, front-on) face spills over dark background
+    # or hair, fade it out, or it shows as a grey patch beside a turned head.
+    med = float(np.median(P[..., 0][core]))
+    t = np.clip((P[..., 0] - med * 0.4) / max(1.0, med * 0.2), 0.0, 1.0)
+    on_skin = blur(t * t * (3 - 2 * t), max(1.0, d * 0.12))
+    mask = mask * on_skin
+    core = mask > 0.6
+    if core.sum() < 30:
+        return region
+    s = max(2.0, d * 0.3)
+    w = blur(mask, s)[..., None] + 1e-4
+    Pl = blur(P * mask[..., None], s) / w              # the painting's skin colour and light, features blurred away
+    Fl = blur(F * mask[..., None], s) / w
+    det = F - Fl                                       # the guest's features, without their own light and skin tone
+    pd = (P[..., 0] - Pl[..., 0])[core].std()
+    fd = det[..., 0][core].std() + 1e-3
+    gain = float(np.clip(pd / fd, 0.6, 1.15))          # as much contrast in the features as the painter used
+    G = Pl.copy()
+    G[..., 0] += det[..., 0] * gain
+    G[..., 1:] += det[..., 1:] * 0.35                  # lips and cheeks keep a little of their own colour
+    soft = blur(G, max(0.6, d / 90))                   # a touch softer than a camera, like paint
+    G = G + (soft - G) * 0.5
+    fine = P[..., 0] - blur(P[..., 0], max(1.0, d / 28))
+    G[..., 0] += 3.5 * np.tanh(fine / 3.5) * 0.85     # the painting's strokes and cracks across the face
+    G[..., 0] = np.clip(G[..., 0], 0, 100)
+    m = mask[..., None]
+    return from_lab(P * (1 - m) + G * m)
 
 
 def _paint_in(region: np.ndarray, face: np.ndarray, mask: np.ndarray, d: float, *, colour: float, texture: float,
