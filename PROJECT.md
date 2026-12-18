@@ -739,8 +739,16 @@ New booth type: the guest's face is laid into a famous old painting and printed 
 - **Face finder** (`app/facefind.py`): MediaPipe BlazeFace short-range, run in plain numpy from
   `app/models/face_detect.npz` (offline, no new library, in every edition). Finds two eyes and the mouth.
 - **Compositing** (`app/masterpiece.py`): the photo is warped so its eyes and mouth land on the painting's, then
-  two looks: "Painted in" (soft face mask, the painting's colours, light and fine brush texture) or "Cut-out"
-  (sharp eye band and nose-mouth box, like the internet meme). About 0.1 s per picture.
+  two looks: "Painted in" or "Cut-out" (sharp eye band and nose-mouth box, like the internet meme).
+  "Painted in" (`_blend_in`, Dec 18 fix after a client test looked pasted on): the soft face mask is drawn on the
+  photo's face and warped with it, so it follows a turned head. Inside it the painting's own skin colour and light
+  (blurred painting) are kept, and only the guest's features (photo minus its blur, contrast matched to the
+  painting) are laid on top, softened a little, with the painting's fine brush texture over it. Where the
+  guest's front-on face is wider than a turned painted head, the mask fades out over dark background so no grey
+  patch shows beside the cheek. About 0.35 s.
+- **Built-in face points were set by hand** (Dec 18). The face finder's points were far off on several paintings
+  (Pearl Earring, Madame Grand, Merry Drinker, Van Gogh), which left the painting's own mouth or eye showing.
+  `test_built_in_face_points_sit_on_the_painted_faces` still checks them against the finder's face box.
 - **Booth turn**: tile "Masterpiece Me" (`mp_on`, needs at least one ready painting), own price `mp_price` (-1 = booth
   price). Random painting, one snap. No face found: the guest is asked to snap again (2 times), then the booth
   places the face itself so a turn is never stuck. On the Check screen the guest can try another painting with the
