@@ -301,7 +301,7 @@ const GROUPS = [
   ["receipt", "Receipt", [["look", "Receipt look"], ["fonts", "Fonts and preview"], ["humor", "Humor lines"]]],
   ["photo", "Photo", [["camera", "Camera"], ["tone", "Photo tone"], ["stickers", "Stickers"], ["robot", "Robot greeter"]]],
   ["event", "Event", [["pictures", "Online or offline"], ["strips", "Event strips"], ["backgrounds", "Backgrounds"], ["cutout", "Cut-out and blending"],
-    ["frames", "Frames"], ["covers", "Magazine covers"], ["video", "Video Guestbook"], ["calendar", "Calendar"]]],
+    ["frames", "Frames"], ["covers", "Magazine covers"], ["video", "Video Guestbook"], ["calendar", "Calendar"], ["masterpiece", "Masterpiece Me"]]],
   ["online", "Online AI", [["roast", "Smart roast"], ["balance", "AI expense"], ["aifun", "AI Photo Fun"],
     ["ailooks", "Ready-made looks"], ["aichoices", "AI choices"], ["aiholds", "Things per character"], ["aitest", "AI notice and test"]]],
   ["money", "Payment", [["coin", "Price and coins"], ["qr", "QR payment"]]],
@@ -314,7 +314,7 @@ const TAB_VIEWS = {
   camera: () => cameraView(), tone: () => photoToneView(), stickers: () => stickersView(), robot: () => robotView(),
   pictures: () => picturesView(), credit: () => creditView(), supplier: () => supplierView(),
   strips: () => stripsView(), backgrounds: () => backgroundsView(), cutout: () => cutoutView(), frames: () => framesView(),
-  covers: () => coversView(), video: () => videoView(), calendar: () => calendarView(),
+  covers: () => coversView(), video: () => videoView(), calendar: () => calendarView(), masterpiece: () => masterpieceView(),
   roast: () => smartRoastView(), balance: () => walletView(), aifun: () => aifunView("service"), aicost: () => aiCostView(), aiload: () => aiLoadView(), ailooks: () => aifunView("looks"), aichoices: () => aifunView("choices"), aiholds: () => aifunView("holds"),
   aitest: () => aifunView("test"),
   coin: () => coinView(), qr: () => qrView(), printer: () => printerView(), copy: () => copyView(),
@@ -1058,6 +1058,108 @@ function calendarView() {
     const v = {};
     for (const r of rows) { v["cal_" + r.k + "_on"] = r.on.get(); const kind = r.pk.get(); v["cal_" + r.k + "_price"] = kind === "same" ? -1 : kind === "free" ? 0 : r.own.get(); }
     return saveSettings(v);
+  };
+  return {el, save};
+}
+
+/* ---------- Masterpiece Me: the guest's face put into a famous old painting (offline) ---------- */
+let mpOpen = null;
+function masterpieceView() {
+  const st = A.settings, M = A.masterpieces || {all: [], finder: false, max: 30};
+  const on = fChk("Offer \"Masterpiece Me\" on the start screen", st.mp_on);
+  const priceKind = st.mp_price < 0 ? "same" : st.mp_price === 0 ? "free" : "own";
+  const pk = fSel("Price", priceKind, [["same", "Same as the photo price (Payment > Price and coins)"], ["free", "Free"], ["own", "Its own price"]]);
+  const own = fNum("Price (pesos, 1 to 1000)", st.mp_price > 0 ? st.mp_price : st.price_pesos, 1, 1000);
+  const showOwn = () => { own.el.style.display = pk.get() === "own" ? "" : "none"; };
+  pk.sel.addEventListener("change", showOwn); showOwn();
+  const style = fSel("Look", st.mp_style, [["blend", "Painted in: the face takes the painting's colors and brush strokes"],
+                                           ["cutout", "Cut-out: a sharp band over the eyes and a box over the mouth (the funny look)"]]);
+  const pick = fChk("Guests can change the painting after the photo", st.mp_pick);
+  const ready = M.all.filter(p => p.ready && !(st.mp_off || []).includes(p.id));
+  const warn = st.mp_on && !ready.length ? h("p", {class: "bad"}, "No painting is ready, so the tile is hidden. Add a painting below and check its face points.") : "";
+  const boxes = [];
+  const tile = p => {
+    const box = h("input", {type: "checkbox", class: "sw", checked: !(st.mp_off || []).includes(p.id), "aria-label": "Offer " + p.title});
+    boxes.push({id: p.id, box});
+    const img = h("img", {alt: p.title, style: "width:120px;height:150px;object-fit:contain;background:#eef2f7;border-radius:8px"});
+    loadBlob("/api/admin/mp/" + encodeURIComponent(p.id) + ".jpg").then(u => img.src = u).catch(() => {});
+    const line = [p.artist, p.year].filter(Boolean).join(", ");
+    return h("div", {style: "display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px;border:1px solid var(--line);border-radius:10px;width:150px;font-size:12px;text-align:center"},
+      img, h("b", {}, p.title), line ? h("span", {class: "hint"}, line) : "",
+      p.ready ? "" : h("span", {class: "bad"}, "Face points not set"),
+      h("label", {class: "check", style: "font-size:12px"}, box, h("span", {}, "Offer")),
+      h("button", {class: "ghost", type: "button", onclick: () => pointsEditor(p)}, p.ready ? "Check face points" : "Set face points"),
+      p.own ? h("button", {class: "ghost", type: "button", onclick: async () => {
+        if (!confirm("Remove the painting \"" + p.title + "\"?")) return;
+        if (!(await saveIfDirty())) return;
+        run(async () => { A = await api("/api/admin/mp/remove", {id: p.id}); show(); }, "Removed"); }}, "Remove") : "");
+  };
+  const editor = h("div", {});
+  function pointsEditor(p) {
+    const names = ["the eye on the LEFT side of the picture", "the eye on the RIGHT side of the picture", "the middle of the mouth"];
+    const keys = ["eye_l", "eye_r", "mouth"];
+    let pts = p.points ? {...p.points} : {}, step = p.points ? 3 : 0;
+    const img = h("img", {alt: p.title, style: "display:block;max-width:100%;max-height:70vh"});
+    const layer = h("div", {style: "position:absolute;inset:0;pointer-events:none"});
+    const wrap = h("div", {style: "position:relative;display:inline-block;cursor:crosshair;touch-action:none"}, img, layer);
+    const say = h("p", {style: "font-weight:700"});
+    const draw = () => {
+      layer.replaceChildren(...keys.filter(k => pts[k]).map((k, i) => h("div", {style: "position:absolute;left:" + (pts[k][0] * 100) + "%;top:" + (pts[k][1] * 100) +
+        "%;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;border:3px solid #fff;background:" + ["#e33", "#36f", "#2a2"][keys.indexOf(k)] + ";box-shadow:0 0 0 2px #000"})));
+      say.textContent = step < 3 ? "Tap " + names[step] + "." : "All three points are set. Save them, or tap Start again to redo.";
+    };
+    wrap.addEventListener("click", ev => {
+      if (step >= 3) return;
+      const r = img.getBoundingClientRect();
+      const x = (ev.clientX - r.left) / r.width, y = (ev.clientY - r.top) / r.height;
+      if (x < 0 || x > 1 || y < 0 || y > 1) return;
+      pts[keys[step]] = [Math.round(x * 10000) / 10000, Math.round(y * 10000) / 10000]; step++; draw();
+    });
+    loadBlob("/api/admin/mp/" + encodeURIComponent(p.id) + ".jpg").then(u => img.src = u).catch(() => {});
+    const again = h("button", {class: "ghost", type: "button", onclick: () => { pts = {}; step = 0; draw(); }}, "Start again");
+    const saveBtn = h("button", {class: "primary", type: "button", onclick: () => {
+      if (step < 3) return toast("Tap all three points first", "bad");
+      run(async () => { A = await api("/api/admin/mp/points", {id: p.id, points: pts}); show(); }, "Face points saved");
+    }}, "Save face points");
+    const close = h("button", {class: "ghost", type: "button", onclick: () => editor.replaceChildren()}, "Close");
+    editor.replaceChildren(card("Face points: " + p.title,
+      h("p", {class: "hint"}, "The guest's eyes and mouth are placed on these three points. Red = left eye, blue = right eye, green = mouth (left and right as you look at the picture)."),
+      say, wrap, h("div", {style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"}, saveBtn, again, close)));
+    draw();
+    editor.scrollIntoView({behavior: "smooth", block: "start"});
+  }
+  const file = h("input", {type: "file", accept: "image/*"});
+  const title = fText("Painting title", "", {max: 60}), artist = fText("Painter", "", {max: 60}), year = fText("Year", "", {max: 24});
+  const add = h("button", {class: "primary", type: "button", onclick: async () => {
+    const f = file.files && file.files[0];
+    if (!f) return toast("Browse for the painting's picture first", "bad");
+    if (!title.get().trim()) return toast("Give the painting a title", "bad");
+    if (!(await saveIfDirty())) return;
+    let b64; try { b64 = await pictureB64(f, 1400, 1400); } catch (e) { return toast(e.message, "bad"); }
+    const r = await run(() => api("/api/admin/mp/add", {data_b64: b64, title: title.get(), artist: artist.get(), year: year.get()}));
+    if (r) { A = r; mpOpen = r.added ? r.added.id : null; show();
+      toast(r.added && r.added.ready ? "Added. Its face was found by itself, check the points." : "Added. Now tap its face points.", "ok"); }
+  }}, "Add painting");
+  const el = h("div", {},
+    card("Masterpiece Me",
+      h("p", {class: "hint"}, "Adds a tile to the start screen. The guest takes one photo; the booth finds the face and puts it into a famous old painting, with no internet. The print shows the painting in a drawn gallery frame with its title. The colored copy on the phone is the painting itself."),
+      on.el, warn, pk.el, own.el, style.el, pick.el,
+      M.finder ? "" : h("p", {class: "bad"}, "The face finder file is missing, so every face is placed in the middle of the photo. Reinstall the booth software.")),
+    card("Paintings",
+      h("p", {class: "hint"}, "Switch off the ones you do not want. Built-in paintings are old works whose painters died long ago (public domain); their sources are listed in the booth's credits file."),
+      M.all.length ? h("div", {style: "display:flex;flex-wrap:wrap;gap:8px"}, ...M.all.map(tile)) : h("p", {class: "hint"}, "No paintings yet. Add one below.")),
+    editor,
+    card("Add a painting",
+      h("p", {class: "hint"}, "Use only pictures you are free to use: old paintings in the public domain, for example from a museum's free-download (open access) collection. No photos of real people and no modern artwork. A portrait facing the front works best. Up to " + M.max + " of your own."),
+      h("div", {}, h("label", {class: "f"}, "Picture"), file), title.el, artist.el, year.el, h("div", {style: "margin-top:10px"}, add)));
+  if (mpOpen) {                                   // just added: open its face points at once
+    const p = M.all.find(x => x.id === mpOpen); mpOpen = null;
+    if (p) setTimeout(() => pointsEditor(p), 0);
+  }
+  const save = () => {
+    const kind = pk.get();
+    return saveSettings({mp_on: on.get(), mp_price: kind === "same" ? -1 : kind === "free" ? 0 : own.get(), mp_style: style.get(), mp_pick: pick.get(),
+                         mp_off: boxes.filter(b => !b.box.checked).map(b => b.id)});
   };
   return {el, save};
 }

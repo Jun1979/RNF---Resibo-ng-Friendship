@@ -100,8 +100,9 @@ def wanted(rel: Path, edition: str) -> bool:
     if parts[0] == "app":
         if rel.name.startswith("test_") or rel.name == ".gitkeep":
             return False
-        if parts[1:2] == ("models",) and edition == "friendship":
-            return False                                      # the background changer is an Event feature
+        if parts[1:2] == ("models",) and edition == "friendship" and rel.name.startswith("selfie_seg"):
+            return False                                      # the background changer is an Event feature (the face
+                                                              # finder for Masterpiece Me is in every edition)
     if parts[0] == "content" and "review" in parts:
         return False
     if parts[0] == "content" and rel.name == "README.md":

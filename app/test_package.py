@@ -36,13 +36,19 @@ def test_each_package_has_only_what_it_needs_and_its_lock(pk):
         assert f"{folder}/edition.lock" in n and f"{folder}/Install_RNF.bat" in n and f"{folder}/run_windows.bat" in n
         assert f"{folder}/README.txt" in n and f"{folder}/THIRD_PARTY.md" in n and f"{folder}/app/kiosk.py" in n
         assert zipfile.ZipFile(z).read(f"{folder}/edition.lock").decode().strip() == ed
-        bad = [x for x in n if "/test_" in x or "__pycache__" in x or "/data/" in x or "/review/" in x or x.endswith((".jpg", ".key", ".env"))]
+        bad = [x for x in n if "/test_" in x or "__pycache__" in x or "/data/" in x or "/review/" in x or x.endswith((".key", ".env"))
+               or x.endswith(".jpg") and "/content/masterpieces/" not in x]        # only the public-domain paintings are JPEGs
         assert not bad, bad
         assert f"{folder}/ui/kiosk.html" in n and f"{folder}/ui/admin.html" in n and f"{folder}/content/humor/items.txt" in n
     assert "RNF-Friendship/app/models/selfie_seg.onnx" not in names(zips["friendship"])        # no background changer for the receipt-only unit
     assert "RNF-Event/app/models/selfie_seg.onnx" in names(zips["event"])
     assert "RNF-Event/app/models/LICENSE-mediapipe-Apache-2.0.txt" in names(zips["event"])
     assert "RNF-Both/app/models/selfie_seg.onnx" in names(zips["both"])
+    for ed, z in zips.items():                    # Masterpiece Me's offline face finder and its credits go in every edition
+        folder = "RNF-" + MP.NAMES[ed]
+        assert f"{folder}/app/models/face_detect.npz" in names(z) and f"{folder}/app/facefind.py" in names(z)
+        assert f"{folder}/app/models/LICENSE-mediapipe-Apache-2.0.txt" in names(z)
+        assert f"{folder}/content/masterpieces/paintings.json" in names(z) and f"{folder}/content/masterpieces/CREDITS.md" in names(z)
 
 
 def test_batch_files_use_windows_line_endings_and_the_setup_hook(pk):

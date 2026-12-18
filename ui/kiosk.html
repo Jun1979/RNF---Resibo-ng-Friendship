@@ -458,6 +458,15 @@ body.portrait #payWait{justify-content:center}
 body.portrait #calKinds{grid-template-columns:1fr!important;max-width:90vmin}
 body.portrait #calKinds .btn{min-height:20vmin}
 #calkind{justify-content:safe center;overflow-y:auto}      /* never push the title under the steps: scroll instead */
+/* Masterpiece Me: the painting big on the review screen, and the paintings to pick from */
+body.mp #evFrames img{height:58vmin;max-width:62vmin;object-fit:contain;border:1.4vmin solid #6b4a22;border-radius:.4vmin;box-shadow:0 0 0 .5vmin #c9a45c,0 1vmin 3vmin rgba(0,0,0,.35)}
+body.mp.portrait #evFrames img{height:44vmin;max-width:80vmin}
+#mpTitle{font-weight:700;text-align:center;font-size:clamp(14px,2.6vmin,22px)}
+#mpLine{text-align:center;color:var(--muted);font-style:italic;font-size:clamp(12px,2.2vmin,18px);margin-bottom:.6vmin}
+#mpPick{display:grid;grid-template-columns:repeat(4,1fr);gap:1vmin;max-height:34vmin;overflow-y:auto;padding:.4vmin}
+#mpPick button{padding:0;border:.4vmin solid transparent;border-radius:1vmin;background:none;cursor:pointer;overflow:hidden;aspect-ratio:3/4}
+#mpPick button.on{border-color:var(--accent,#ff5a36)}
+#mpPick img{width:100%;height:100%;object-fit:cover;display:block}
 #calDesignBox{width:100%;text-align:center}
 #calRev{max-height:30vmin;max-width:100%;border-radius:1.2vmin;box-shadow:0 .8vmin 2.4vmin rgba(15,36,64,.25);margin-bottom:1vmin}
 #calDesigns{display:flex;flex-wrap:wrap;gap:1vmin;justify-content:center;margin-bottom:1.4vmin}
@@ -727,6 +736,7 @@ body.portrait #calKinds .btn{min-height:20vmin}
     <div class="side">
       <h2>Looks good?</h2>
       <div id="calDesignBox" style="display:none"><img id="calRev" alt="Your calendar design"><div class="aiNote" style="margin:0 0 .6vmin">Pick a design</div><div id="calDesigns"></div></div>
+      <div id="mpBox" style="display:none"><div id="mpTitle"></div><div id="mpLine"></div><div class="aiNote" id="mpPickNote" style="margin:0 0 .6vmin">Try another painting</div><div id="mpPick"></div></div>
       <button class="btn" id="printBtn">Print</button>
       <button class="btn alt" id="aiQrBtn" style="display:none">Scan QR to get it on your phone</button>
       <button class="btn ghost" id="aiAgainBtn" style="display:none">New AI picture</button>
@@ -805,6 +815,7 @@ const MODE_INFO = {
   aifun: ["AI Photo Fun", "Be a king, an astronaut and more"],
   video: ["Video Guestbook", "Record a short video greeting"],
   calendar: ["Calendar", "Your photo on a calendar"],
+  masterpiece: ["Masterpiece Me", "Your face in a famous old painting"],
 };
 const CAL_KIND_INFO = {
   month: ["1 month", "One pose. One month is printed, plus a colored copy on your phone"],
@@ -1055,11 +1066,30 @@ function render(){
   modeTiles($("modeTiles"), m => { if (S.privacy_on && !consented){ pendingMode = m; render(); } else act("mode", {mode: m}); });
   const ai = S.mode === "aifun" && S.ai;
   const vid = S.mode === "video";
-  const stepNames = S.cal ? ["Pick", "Photo", "Check", S.cal.kind === "year" ? "Phone" : "Print"] : ai ? ["Pick", "Photo", "AI", "Print"] : vid ? ["Start", "Record", "Save", "Phone"] : ["Who", "Photo", "Check", "Print"];
+  const mp = S.mp || null;
+  document.body.classList.toggle("mp", !!mp);
+  const stepNames = mp ? ["Start", "Photo", "Painting", "Print"] : S.cal ? ["Pick", "Photo", "Check", S.cal.kind === "year" ? "Phone" : "Print"] : ai ? ["Pick", "Photo", "AI", "Print"] : vid ? ["Start", "Record", "Save", "Phone"] : ["Who", "Photo", "Check", "Print"];
   document.querySelectorAll("#steps li").forEach((li, i) => { if (li.textContent !== stepNames[i]) li.textContent = stepNames[i]; });
   const cal = S.cal || null, calYear = !!cal && cal.kind === "year";
   $("doneTitle").textContent = calYear ? "Your calendar is ready!" : cal ? (cal.kind === "twelve" ? "Take your 12 calendar pages!" : "Take your calendar!")
-    : ai ? "Take your AI photo!" : S.mode === "event" ? "Take your photo strip!" : "Take your receipt!";
+    : mp ? "Take your masterpiece!" : ai ? "Take your AI photo!" : S.mode === "event" ? "Take your photo strip!" : "Take your receipt!";
+  const mbox = $("mpBox"), mz = mp && S.state === "review";
+  mbox.style.display = mz ? "" : "none";
+  if (mz){
+    $("mpTitle").textContent = mp.title || ""; $("mpLine").textContent = mp.line || "";
+    const list = mp.paintings || [], sig = mp.id + "|" + list.map(p => p.id).join(",");
+    $("mpPickNote").style.display = $("mpPick").style.display = list.length > 1 ? "" : "none";
+    if (mbox.dataset.sig !== sig){
+      mbox.dataset.sig = sig;
+      $("mpPick").replaceChildren(...list.map(p => {
+        const b = document.createElement("button"); b.type = "button"; if (p.id === mp.id) b.className = "on";
+        b.title = p.title; b.setAttribute("aria-label", p.title);
+        const im = document.createElement("img"); im.loading = "lazy"; im.alt = p.title;
+        im.src = "/api/kiosk/mp/" + encodeURIComponent(p.id) + ".jpg";
+        b.append(im); b.onclick = () => { if (p.id !== mp.id) act("masterpiece", {id: p.id}); }; return b;
+      }));
+    }
+  } else mbox.dataset.sig = "";
   const dbox = $("calDesignBox"), dz = cal && cal.designs && cal.designs.length && S.state === "review";
   dbox.style.display = dz ? "" : "none";
   if (dz){
@@ -1077,7 +1107,7 @@ function render(){
     }
   } else dbox.dataset.sig = "";
   $("printBtn").textContent = calYear ? "Make my calendar" : "Print";
-  $("printingTitle").textContent = calYear ? "Making your calendar..." : cal && cal.kind === "twelve" ? "Printing your 12 months..." : cal ? "Printing your calendar..." : "Printing your receipt...";
+  $("printingTitle").textContent = mp ? "Printing your masterpiece..." : calYear ? "Making your calendar..." : cal && cal.kind === "twelve" ? "Printing your 12 months..." : cal ? "Printing your calendar..." : "Printing your receipt...";
   if (calYear && S.state === "done" && cal.ready){ if ($("calPrev").dataset.k !== "1"){ $("calPrev").dataset.k = "1"; $("calPrev").src = "/api/kiosk/calendar.jpg?t=" + Date.now(); } $("calPrev").style.display = "block"; }
   else { $("calPrev").style.display = "none"; $("calPrev").dataset.k = ""; }
   $("idlePerf").style.display = $("idleTotal").style.display = $("startBtn").style.display = both ? "none" : "";
@@ -1533,12 +1563,13 @@ function buildTpls(){
 }
 function evShoot(first){
   placeGuide();
-  const key = S.frame_i + "/" + S.frames_done;
+  const key = S.frame_i + "/" + S.frames_done + (S.mp ? "/" + S.mp.misses : "");     // no face found: count down again
   if (evKey === key) return;
   evKey = key; counting = false; clearTimeout(evT);
   const MN = ["January","February","March","April","May","June","July","August","September","October","November","December"];
   const label = "Photo " + (S.frame_i + 1) + " of " + S.frames_total + (S.cal && S.cal.kind === "twelve" ? " - " + MN[S.frame_i] : "");
-  $("shootTip").textContent = label + " - fit inside the frame and smile!"; $("shootTip").style.opacity = 1;
+  $("shootTip").textContent = S.mp ? "Look straight at the camera, face the light, and smile!"
+    : label + " - fit inside the frame and smile!"; $("shootTip").style.opacity = 1;
   $("stk").classList.remove("locked"); updateStkUi();
   const pickFirst = !!(S.online_look && S.online_look.on && S.online_look.count > 1);   // online strip: time to pick the AI look
   const manual = (S.snap_mode === "tap" || pickFirst) && S.frames_done === 0;          // only the first photo waits for a tap
@@ -1643,17 +1674,19 @@ let evSig = "";
 function buildEvFrames(){
   if (S.mode !== "event") return;
   const box = $("evFrames");
-  const sig = S.frame_ready.join(",") + "|" + S.retakes_left + "|" + S.bg + "|" + S.pf + "|" + JSON.stringify(S.frame_views || []);
+  const sig = S.frame_ready.join(",") + "|" + S.retakes_left + "|" + S.bg + "|" + S.pf + "|" + JSON.stringify(S.frame_views || []) + "|" + (S.mp ? S.mp.id : "");
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
   box.replaceChildren(...S.frame_ready.map((ok, i) => {
     const f = document.createElement("figure");
     const im = document.createElement("img"); im.src = "/api/kiosk/frame/" + i + ".jpg?t=" + Date.now(); im.alt = "Photo " + (i + 1);
     f.append(im);
-    const mv = document.createElement("button"); mv.className = "btn ghost"; mv.textContent = "Move / zoom " + (i + 1);
-    mv.onclick = () => openAdjust(i); f.append(mv);
+    if (!S.mp){                                           // a painting is shown whole: nothing to move or zoom
+      const mv = document.createElement("button"); mv.className = "btn ghost"; mv.textContent = "Move / zoom " + (i + 1);
+      mv.onclick = () => openAdjust(i); f.append(mv);
+    }
     if (S.retakes_left > 0){
-      const b = document.createElement("button"); b.className = "btn ghost"; b.textContent = "Retake " + (i + 1);
+      const b = document.createElement("button"); b.className = "btn ghost"; b.textContent = S.mp ? "Retake photo" : "Retake " + (i + 1);
       b.onclick = () => { counting = false; act("retake", {index: i}); }; f.append(b);
     }
     return f;

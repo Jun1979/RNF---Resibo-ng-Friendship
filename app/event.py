@@ -9,6 +9,7 @@ unless it is a brand new style.
 """
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import sys
 from pathlib import Path
@@ -76,6 +77,17 @@ def calendar_template(kind: str, year: int, month: int = 1) -> dict:
         raise KeyError(kind)
     calendar_art.check_period(year, month)
     return {**CAL_TEMPLATES[kind], "cal_year": year, "cal_month": month}
+
+
+# Masterpiece Me (not in TEMPLATES either): one picture, the painting with the customer's face in it, in a drawn
+# gallery frame with a small plaque (the painting's title and "after <painter>, <year>"). The frame takes the
+# painting's own shape, so `ratio` is set for each painting.
+def masterpiece_template(ratio: float, title: str = "", line: str = "") -> dict:
+    ratio = min(max(float(ratio), 0.5), 1.8)
+    return {"id": "masterpiece", "name": "Masterpiece Me", "frames": 1, "cols": 1, "ratio": ratio,
+            "style": "masterpiece", "mp_title": str(title)[:60], "mp_line": str(line)[:90]}
+
+
 BY_ID = {t["id"]: t for t in TEMPLATES}
 GAP = 12
 DECOR_STYLES = ("bunting", "ribbon", "elegant", "scrap", "arch")
@@ -132,6 +144,10 @@ def _frame_size(tpl: dict, p: "R._Page") -> tuple[int, int]:
             else ((room - DECOR_GAP * (cols - 1)) // cols // 8) * 8
     elif tpl["style"] == "magazine":                 # the cover uses the whole paper width
         fw = (p.avail // 8) * 8
+    elif tpl["style"] == "masterpiece":              # room on both sides for the drawn gallery frame
+        fw = (int(p.avail * 0.8) // 8) * 8
+        if fw * tpl["ratio"] > p.avail * 1.25:      # a very tall painting: keep the print a sensible length
+            fw = (int(p.avail * 1.25 / tpl["ratio"]) // 8) * 8
     elif cols == 1:
         fw = (int(p.avail * (0.82 if tpl["style"] in ("film", "polaroid") else 0.9)) // 8) * 8
     else:
@@ -385,6 +401,38 @@ def render_strip(tpl: dict, photos: list, when: dt.datetime, *, name: str = "", 
         p.gap(6)
         _place(p, tpl, photos, fw, fh)
         calendar_art.draw_month_1bit(p, tpl["cal_year"], tpl["cal_month"])
+        _footer(p, when, name, footer, brand)
+    elif style == "masterpiece":                                   # the painting in a gallery frame, with its plaque
+        if name:
+            _name_line(p, name)
+        p.gap(10)
+        x = (p.w - fw) // 2
+        y = p.y + 18
+        for k, wd in ((18, 3), (11, 1), (5, 2)):               # outer moulding, inner line, slip next to the picture
+            p.d.rectangle([x - k, y - k, x + fw + k - 1, y + fh + k - 1], outline=0, width=wd)
+        for cx, cy in ((x - 18, y - 18), (x + fw + 17, y - 18), (x - 18, y + fh + 17), (x + fw + 17, y + fh + 17)):
+            p.d.rectangle([cx - 4, cy - 4, cx + 4, cy + 4], fill=0)        # corner blocks
+        # an old painting is dark on purpose: no automatic brightening and only half the local contrast, so the
+        # dark background stays dark and the face stands out (the owner's brightness and contrast still apply)
+        tune = dataclasses.replace(p.look.tune, lift=False, local=p.look.tune.local // 2)
+        p.img.paste(_tile(photos[0] if photos else None, fw, fh, tune), (x, y))
+        p.slots.append((x, y, fw, fh, 0, "fit"))
+        p.y = y + fh + 18 + 14
+        title, line = tpl.get("mp_title", ""), tpl.get("mp_line", "")
+        if title or line:                                          # the museum plaque
+            top = p.y
+            p.gap(8)
+            if title:
+                p.center(title, p.fb)
+            if line:
+                p.center(line, p.fi)
+            p.gap(6)
+            widest = max((p.d.textlength(t, font=f) for t, f in ((title, p.fb), (line, p.fi)) if t), default=0)
+            pw = min(p.avail, max(int(fw * 0.6), int(widest) + 28))      # the plaque always holds both lines
+            p.d.rectangle([(p.w - pw) // 2, top, (p.w + pw) // 2, p.y], outline=0, width=2)
+            p.gap(8)
+        if tagline:
+            p.center(tagline, p.fi)
         _footer(p, when, name, footer, brand)
     elif style == "magazine":                                      # the cover carries its own title
         x = (p.w - fw) // 2

@@ -179,6 +179,11 @@ DEFAULTS: dict = {
     "cal_month_price": -1,        # -1 = same as the photo price, 0 = free, otherwise its own price in pesos
     "cal_twelve_price": -1,
     "cal_year_price": -1,
+    "mp_on": False,               # Masterpiece Me tile: the customer's face put into a famous old painting
+    "mp_price": -1,               # -1 = same as the photo price, 0 = free, otherwise its own price in pesos
+    "mp_style": "blend",          # blend = the face is painted into the picture; cutout = the funny cut-out eyes and mouth
+    "mp_pick": True,              # the customer can change the painting on the review screen
+    "mp_off": [],                 # painting ids the owner switched off
     "video_seconds": 20,          # longest recording; the guest can tap Done to stop sooner
     "video_qr_seconds": 120,      # how long the QR screen (and the phone link) stays up after the video
     "video_prompt": "",           # short line on the record screen; empty = built-in
@@ -565,7 +570,17 @@ def validate_patch(patch: dict, themes: tuple = ()) -> dict:
             out[key] = _bool(v, key)
         elif key in ("cal_month_on", "cal_twelve_on", "cal_year_on"):
             out[key] = _bool(v, key)
-        elif key in ("video_price", "cal_month_price", "cal_twelve_price", "cal_year_price"):
+        elif key in ("mp_on", "mp_pick"):
+            out[key] = _bool(v, key)
+        elif key == "mp_style":
+            if v not in ("blend", "cutout"):
+                raise ValueError("mp_style: blend or cutout")
+            out[key] = v
+        elif key == "mp_off":
+            if not isinstance(v, list) or len(v) > 200 or not all(isinstance(x, str) and re.match(r"^[a-z0-9][a-z0-9-]{0,39}$", x) for x in v):
+                raise ValueError("mp_off: a list of painting ids")
+            out[key] = sorted(set(v))
+        elif key in ("video_price", "cal_month_price", "cal_twelve_price", "cal_year_price", "mp_price"):
             out[key] = _int(v, key, -1, 1000)     # -1 = same as the photo price, 0 = free
         elif key == "video_seconds":
             out[key] = _int(v, key, 5, 60)

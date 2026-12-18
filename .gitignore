@@ -4,6 +4,8 @@ captures/
 *.jpg
 *.jpeg
 !docs/**/*.jpg
+# Masterpiece Me: the built-in public-domain paintings (listed in content/masterpieces/CREDITS.md)
+!content/masterpieces/*.jpg
 
 # Secrets and local config
 .env

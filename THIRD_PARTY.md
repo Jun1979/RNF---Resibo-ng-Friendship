@@ -59,6 +59,21 @@ Its art-specific assets (fortune text, mascot, voice clips, artist QR) must not 
 - Modification: the model was converted from TFLite to ONNX (same weights, float16 stored as float32) with `tools/convert_selfie_seg.py`, so it runs with OpenCV `cv2.dnn`. The result is `app/models/selfie_seg.onnx`, used by the Event background changer. Checked against the original: largest output difference 0.00005.
 - Keep this notice and the license file when the model is shipped.
 
+## MediaPipe BlazeFace short-range face detector (Google, Apache-2.0)
+
+- Source: https://github.com/google-ai-edge/mediapipe (model `face_detection_short_range.tflite`).
+- License: Apache License 2.0. The full text is in `app/models/LICENSE-mediapipe-Apache-2.0.txt`.
+- Modification: only the weights were taken out of the TFLite file (`tools/convert_face_detect.py`, read with
+  OpenCV `cv2.dnn`) and stored as `app/models/face_detect.npz`. The network itself is re-written in plain numpy in
+  `app/facefind.py`, so it runs offline with no extra library. Used by Masterpiece Me to find the guest's eyes and
+  mouth.
+- Keep this notice and the license file when the model is shipped.
+
+## Masterpiece Me paintings (public domain)
+
+The built-in paintings in `content/masterpieces/` are old works in the public domain. Each one's title, painter,
+museum page and rights are listed in `content/masterpieces/CREDITS.md`.
+
 ## Handwriting and script fonts (bundled, optional title fonts)
 
 - Files: `app/fonts/Pacifico-Regular.ttf`, `GreatVibes-Regular.ttf`, `Cookie-Regular.ttf`, `Courgette-Regular.ttf`, `Kalam-Regular.ttf`, `Handlee-Regular.ttf`, `PatrickHand-Regular.ttf`. License texts in `app/fonts/licenses/OFL-*.txt`.
