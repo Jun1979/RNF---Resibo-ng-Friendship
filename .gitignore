@@ -33,3 +33,7 @@ data/
 
 # Credit server data (booth code hashes and credits)
 relay/credits.json
+
+# Rust supervisor build output and the exe that run_windows.bat picks up
+rust/**/target/
+bin/
