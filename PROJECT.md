@@ -740,7 +740,9 @@ New booth type: the guest's face is laid into a famous old painting and printed 
 - **Face finder** (`app/facefind.py`): MediaPipe BlazeFace short-range, run in plain numpy from
   `app/models/face_detect.npz` (offline, no new library, in every edition). Finds two eyes and the mouth.
 - **Compositing** (`app/masterpiece.py`): the photo is warped so its eyes and mouth land on the painting's, then
-  two looks: "Painted in" or "Cut-out" (sharp eye band and nose-mouth box, like the internet meme).
+  two looks: "Painted in" or "Cut-out" (sharp eye band and nose-mouth box, like the internet meme). Since Dec 24
+  the Cut-out patches take the painting's full skin tone and light (colour 1.0, shade 0.6, texture 0.6), so they
+  read as painted skin, not pale photo patches.
   "Painted in" (`_blend_in`, Dec 18 fix after a client test looked pasted on): the soft face mask is drawn on the
   photo's face and warped with it, so it follows a turned head. Inside it the painting's own skin colour and light
   (blurred painting) are kept, and only the guest's features (photo minus its blur, contrast matched to the

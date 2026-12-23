@@ -207,7 +207,9 @@ def compose(painting: Image.Image, paint_pts: dict, photo: Image.Image, face_pts
     face = np.asarray(warped, np.uint8)
     if style == "cutout":
         mask = cutout_mask((rw, rh), (x0, y0), paint_pts) * valid
-        out = _paint_in(region, face, mask, d, colour=0.35, texture=0.25, shade=0.0)
+        # full colour match plus the painting's own light, so the eye band and mouth box take the painted
+        # skin tone (like the internet meme) instead of looking like pale photo patches
+        out = _paint_in(region, face, mask, d, colour=1.0, texture=0.6, shade=0.6)
     else:
         # the face area is drawn on the PHOTO's face and bent with it, so on a turned head it follows the turn
         # and always covers the painting's own eyes and mouth (no second mouth or ghost eye left behind)
